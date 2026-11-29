@@ -260,7 +260,7 @@ namespace JunkRace
         /// Куда поставить машину при сбросе: ближайшая дорога, на back метров назад,
         /// с прежним смещением вбок, но не ближе edgeMargin к краю. Пропасть пропускаем.
         /// </summary>
-        public bool ResetPose(Vector3 from, float back, float edgeMargin, out Vector3 pos, out Vector3 forward)
+        public bool ResetPose(Vector3 from, float back, float edgeMargin, out Vector3 pos, out Vector3 forward, bool center = false)
         {
             pos = from;
             forward = Vector3.forward;
@@ -276,7 +276,7 @@ namespace JunkRace
             }
             // Ближе к середине: прежнее смещение вбок у развилки ставило машину прямо на край щели между ветками.
             float limit = Mathf.Min(Mathf.Max(0f, s.HalfWidth - edgeMargin), s.HalfWidth * 0.3f);
-            pos = s.Pos + s.Right * Mathf.Clamp(h.Lateral, -limit, limit);
+            pos = center ? s.Pos : s.Pos + s.Right * Mathf.Clamp(h.Lateral, -limit, limit);
             forward = s.Forward;
             return true;
         }

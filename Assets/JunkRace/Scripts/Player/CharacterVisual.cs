@@ -35,15 +35,15 @@ namespace JunkRace
         static bool loaded;
 
         /// <summary>Тёплый «пластилиновый» цвет человечка по умолчанию (соло и хост).</summary>
-        public static readonly Color DefaultColor = new Color(1f, 0.78f, 0.45f);
+        public static readonly Color DefaultColor = new Color(0.91f, 0.68f, 0.34f);
 
         /// <summary>Цвета игроков: по номеру в сети, одинаково у всех (хост — 0, клиенты — 1, 2, 3…).</summary>
         static readonly Color[] PlayerColors =
         {
             DefaultColor,                       // жёлтый
-            new Color(0.25f, 0.55f, 1f),        // синий
-            new Color(0.35f, 0.85f, 0.4f),      // зелёный
-            new Color(0.85f, 0.35f, 0.85f),     // фиолетовый
+            new Color(0.30f, 0.52f, 0.80f),        // синий
+            new Color(0.37f, 0.68f, 0.43f),      // зелёный
+            new Color(0.68f, 0.40f, 0.67f),     // фиолетовый
         };
 
         public static Color PlayerColor(ulong clientId) => PlayerColors[(int)(clientId % (ulong)PlayerColors.Length)];
@@ -399,16 +399,17 @@ namespace JunkRace
         static readonly System.Collections.Generic.Dictionary<Color, Material> materials =
             new System.Collections.Generic.Dictionary<Color, Material>();
 
-        static Material Material(Color color)
+        internal static Material Material(Color color)
         {
             if (materials.TryGetValue(color, out var m) && m != null) return m;
-            var shader = Shader.Find("Toon Shaders Pro/URP/Toon");
-            Color c = color;
-            // Этот шейдер умножает на цвет дважды — компенсируем корнем.
-            if (shader != null) c = new Color(Mathf.Sqrt(color.r), Mathf.Sqrt(color.g), Mathf.Sqrt(color.b), color.a);
-            if (shader == null) shader = Shader.Find("JunkRace/Toon");
-            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
-            m = new Material(shader) { color = c, name = "Человечек" };
+            var shader = Shader.Find("JunkRace/Toon") ?? Shader.Find("Universal Render Pipeline/Lit");
+            m = new Material(shader) { color = color, name = "Человечек" };
+            if (m.HasProperty("_ObjectFinish"))
+            {
+                m.SetFloat("_ObjectFinish", 1f);
+                m.SetFloat("_NoiseStrength", 0f);
+                m.SetFloat("_RampSoftness", 0.24f);
+            }
             materials[color] = m;
             return m;
         }

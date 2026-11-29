@@ -141,13 +141,7 @@ namespace JunkRace
 
         static void Paint(GameObject go, Color color)
         {
-            var shader = Shader.Find("Toon Shaders Pro/URP/Toon");
-            // Этот шейдер умножает на цвет дважды — компенсируем корнем.
-            if (shader != null) color = new Color(Mathf.Sqrt(color.r), Mathf.Sqrt(color.g), Mathf.Sqrt(color.b), color.a);
-            if (shader == null) shader = Shader.Find("JunkRace/Toon");
-            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
-            if (shader == null) shader = Shader.Find("Standard");
-            go.GetComponent<Renderer>().material = new Material(shader) { color = color };
+            go.GetComponent<Renderer>().sharedMaterial = CharacterVisual.Material(color);
         }
     }
 }

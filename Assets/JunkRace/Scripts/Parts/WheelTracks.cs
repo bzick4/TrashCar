@@ -95,7 +95,7 @@ namespace JunkRace
         /// <summary>
         /// Колесо стоит на земле в точке point. halfWidth — полуширина шины, surface — цвет поверхности под ней.
         /// </summary>
-        public static void Touch(Trail t, Vector3 point, Vector3 normal, Vector3 velocity, float halfWidth, Color surface)
+        public static void Touch(Trail t, Vector3 point, Vector3 normal, Vector3 velocity, float halfWidth, Color surface, float intensity)
         {
             if (t == null) return;
             Vector3 flat = Vector3.ProjectOnPlane(velocity, normal);
@@ -109,12 +109,12 @@ namespace JunkRace
             if (step < MinStep) return;
             if (step > MaxStep) { t.L = l; t.R = r; t.V = 0f; return; }
             float v = t.V + step / TreadTile;
-            Instance.Push(t.L, t.R, r, l, t.V, v, Tint(surface));
+            Instance.Push(t.L, t.R, r, l, t.V, v, Tint(surface, intensity));
             t.L = l; t.R = r; t.V = v % 64f;   // остаток — без потери точности на длинной трассе
         }
 
         /// <summary>Цвет следа: снег продавлен в голубую тень, грунт — темнее, трава — чуть-чуть.</summary>
-        static Color32 Tint(Color s)
+        static Color32 Tint(Color s, float intensity)
         {
             float lum = s.r * 0.3f + s.g * 0.59f + s.b * 0.11f;
             bool snow = lum > 0.7f;
@@ -124,7 +124,7 @@ namespace JunkRace
             if (snow) { c = new Color(0.45f, 0.52f, 0.66f); a = 0.75f; }
             else if (grass) { c = s * 0.45f; a = 0.3f; }
             else { c = s * 0.4f; a = 0.45f; }
-            c.a = a;
+            c.a = a * Mathf.Lerp(0.24f, 1f, intensity);
             return c;
         }
 

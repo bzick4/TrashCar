@@ -58,6 +58,8 @@ namespace JunkRace
         bool hostPrepared;
 
         /// <summary>Кто на сборке нажал «Готов» (у всех одинаково — рассылает хост).</summary>
+        const float SoloBotWait = 4f;
+        float soloStartAt = float.PositiveInfinity;
         readonly HashSet<ulong> buildReady = new HashSet<ulong>();
         public bool IsBuildReady(ulong id) => buildReady.Contains(id);
         /// <summary>Сменился список «готов» на сборке (только на авторитете) — сеть рассылает.</summary>
@@ -69,7 +71,10 @@ namespace JunkRace
         {
             if (Phase != MatchPhase.Build) return;
             bool changed = ready ? buildReady.Add(id) : buildReady.Remove(id);
-            if (changed) BuildReadyChanged?.Invoke();
+            if (!changed) return;
+            if (SoloRacerBot.EnabledForRace && id == World.LocalId)
+                soloStartAt = ready ? Time.time + SoloBotWait : float.PositiveInfinity;
+            BuildReadyChanged?.Invoke();
         }
 
         /// <summary>Клиент: список «готов» с хоста.</summary>
@@ -198,7 +203,8 @@ namespace JunkRace
                 }
                 case MatchPhase.Build:
                     // Старт — когда все нажали «Готов» (G) или кончилось время. Просто сесть в машину — не старт.
-                    if (AllBuildReady() || (Remaining <= 0f && !GameSession.IsDevRoom && !GameSession.IsTutorial)) EnterRaceLoading();
+                    if (AllBuildReady() || Time.time >= soloStartAt ||
+                        (Remaining <= 0f && !GameSession.IsDevRoom && !GameSession.IsTutorial)) EnterRaceLoading();
                     break;
                 case MatchPhase.RaceLoading:
                 {
@@ -244,6 +250,11 @@ namespace JunkRace
             racers.Clear();
             foreach (var a in new List<IAvatar>(World.All()))
             {
+                if (SoloRacerBot.EnabledForRace && a.ClientId != World.LocalId && CarProblem(a.ClientId) != null)
+                {
+                    if (a.Held != null) World.ServerRelease(a.ClientId, null, Vector3.zero);
+                    continue;
+                }
                 var v = World.ServerSeatForRace(a);
                 if (v == null) continue;
                 racers.Add(new Racer { Id = a.ClientId, Name = a.DisplayName });
@@ -294,6 +305,7 @@ namespace JunkRace
             r.Parts = v.PartCount;
             if (firstFinish < 0f) firstFinish = Time.time;
             Finished?.Invoke(r);
+            if (GameSession.Mode == GameMode.Solo && id == World.LocalId) EndRace();
         }
 
         Racer Find(ulong id)
@@ -665,9 +677,7 @@ namespace JunkRace
             float t = Remaining;
             ulong me = World.LocalId;
             bool dev = GameSession.IsDevRoom || GameSession.IsTutorial;   // без таймера
-            string hint = dev ? "Все детали разложены рядами. Собери машину и нажми G — поехать на трассу"
-                : buildReady.Contains(me) ? "Ты готов. Ждём остальных (G — отменить)"
-                : "Собери машину и нажми G — «Готов». Когда готовы все — старт";
+            string hint = BuildHint(me);
             string problem = CarProblem(me);
 
             if (!LoadHud())
@@ -699,6 +709,10 @@ namespace JunkRace
                 DOTween.To(() => warnShow, v => warnShow = v, need ? 1f : 0f, need ? 0.35f : 0.25f)
                     .SetEase(need ? Ease.OutBack : Ease.InBack).SetUpdate(true).SetId(WarnTween);
             }
+            if (SoloRacerBot.EnabledForRace && buildReady.Contains(me))
+                paint.Label(new Rect(0, sign.yMax + 46f * k, w, 32f * k), hint,
+                    StyleRowCenter.With(Mathf.RoundToInt(22f * k)));
+
             if (warnShow > 0.01f && warnMsg != null)
             {
                 var st = StyleHudWarn.With(Mathf.RoundToInt(16f * k));
@@ -720,7 +734,10 @@ namespace JunkRace
 
         /// <summary>Подсказка на сборке (для окна Tab).</summary>
         public string BuildHint(ulong id) =>
-            GameSession.IsDevRoom ? "Все детали разложены рядами. Собери машину и нажми G — поехать на трассу"
+            GameSession.IsDevRoom || GameSession.IsTutorial ? "Все детали разложены рядами. Собери машину и нажми G — поехать на трассу"
+            : SoloRacerBot.EnabledForRace && id == World.LocalId ? buildReady.Contains(id)
+                ? $"Старт через {Mathf.CeilToInt(Mathf.Max(0f, soloStartAt - Time.time))} с (G — отменить)"
+                : "Собери машину и нажми G — старт"
             : buildReady.Contains(id) ? "Ты готов. Ждём остальных (G — отменить)"
             : "Собери машину и нажми G — «Готов». Когда готовы все — старт";
 
@@ -1002,7 +1019,8 @@ namespace JunkRace
                     GameSession.RestartTrack();
             }
             else paint.Label(new Rect(box.x, box.y + bh - 86, bw, 34), "Ждём, когда хост запустит ещё заезд…", StyleRowCenter);
-            paint.Label(new Rect(box.x, box.y + bh - 40, bw, 30), "Esc — меню", StyleRowCenter);
+            if (paint.Button(new Rect(box.x + (bw - 320f) / 2f, box.y + bh - 39f, 320f, 36f), "В главное меню"))
+                GameSession.ReturnToMenu();
         }
 
         /// <summary>Итоги на ржавой табличке с флагами: медали за 1–3 места, время, деталей; под табличкой — кнопка.</summary>
@@ -1042,7 +1060,9 @@ namespace JunkRace
                     GameSession.RestartTrack();
             }
             else paint.Label(new Rect(0, by, w, 40f * k), "Ждём, когда хост запустит ещё заезд…", StyleRowCenter);
-            paint.Label(new Rect(0, by + 70f * k, w, 30f * k), "Esc — меню", StyleRowCenter);
+            if (paint.Button(new Rect((w - 340f * k) / 2f, by + 70f * k, 340f * k, 52f * k),
+                "В главное меню", Mathf.RoundToInt(24f * k)))
+                GameSession.ReturnToMenu();
         }
 
         static Texture2D goTex, resultsPanel;

@@ -32,14 +32,14 @@ namespace JunkRace
             col.enabled = true;
             var g = new Gradient();
             g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-                      grow ? new[] { new GradientAlphaKey(0.55f, 0f), new GradientAlphaKey(0.35f, 0.4f), new GradientAlphaKey(0f, 1f) }
+                      grow ? new[] { new GradientAlphaKey(0.48f, 0f), new GradientAlphaKey(0.23f, 0.4f), new GradientAlphaKey(0f, 1f) }
                            : new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 0.7f), new GradientAlphaKey(0f, 1f) });
             col.color = g;
             if (grow)
             {
                 var size = ps.sizeOverLifetime;
                 size.enabled = true;
-                size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.EaseInOut(0f, 0.6f, 1f, 2.4f));
+                size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.EaseInOut(0f, 0.7f, 1f, 1.95f));
                 var vel = ps.limitVelocityOverLifetime;
                 vel.enabled = true;
                 vel.dampen = 0.15f;
@@ -93,23 +93,24 @@ namespace JunkRace
         /// Колесо катится по земле: amount — сколько частиц выпустить (может быть дробным, копится снаружи),
         /// velocity — скорость колеса, color — цвет поверхности.
         /// </summary>
-        public static void Emit(Vector3 at, Vector3 velocity, Vector3 up, Color color, int count, bool stones)
+        public static void Emit(Vector3 at, Vector3 velocity, Vector3 up, Color color, int count, bool stones, float intensity)
         {
             if (count <= 0) return;
             if (dust == null) dust = Make("Пыль_колёс", -0.05f, true);
-            if (gravel == null) gravel = Make("Камешки_колёс", 2.2f, false);
+            if (stones && gravel == null) gravel = Make("Камешки_колёс", 2.2f, false);
 
             float speed = velocity.magnitude;
             Vector3 back = speed > 0.1f ? -velocity / speed : Vector3.zero;
-            Color dustColor = Color.Lerp(color, Color.white, 0.25f);
+            Color dustColor = Color.Lerp(color, Color.white, 0.15f);
+            dustColor.a = Mathf.Lerp(0.55f, 0.93f, intensity);
             for (int i = 0; i < count; i++)
             {
                 var p = new ParticleSystem.EmitParams
                 {
                     position = at + Random.insideUnitSphere * 0.15f + up * 0.1f,
-                    velocity = back * Random.Range(0.5f, 1.5f) + up * Random.Range(0.4f, 1.2f) + Random.insideUnitSphere * 0.5f,
-                    startSize = Random.Range(0.35f, 0.75f) * Mathf.Lerp(0.8f, 1.6f, Mathf.Clamp01(speed / 20f)),
-                    startLifetime = Random.Range(0.7f, 1.4f),
+                    velocity = back * Random.Range(0.55f, 1.65f) + up * Random.Range(0.23f, 0.72f) + Random.insideUnitSphere * 0.5f,
+                    startSize = Random.Range(0.29f, 0.58f) * Mathf.Lerp(0.8f, 1.45f, intensity),
+                    startLifetime = Random.Range(0.46f, 0.91f),
                     startColor = dustColor,
                     rotation = Random.Range(0f, 360f),
                 };
@@ -133,6 +134,8 @@ namespace JunkRace
             }
         }
 
+        static readonly int LandscapeSurfaceId = Shader.PropertyToID("_LandscapeSurface");
+        static MaterialPropertyBlock landscapeProperties;
         static readonly System.Collections.Generic.Dictionary<long, Color> surfaceCache = new System.Collections.Generic.Dictionary<long, Color>();
 
         /// <summary>Цвет поверхности под колесом: материал той части меша, куда попал луч.</summary>
@@ -163,13 +166,27 @@ namespace JunkRace
                 else if (m != null && m.HasProperty("_Color")) color = m.color;
                 // У текстурной поверхности (дорога, трава) цвет материала белый — берём средний цвет картинки.
                 var tex = m != null && m.HasProperty("_BaseMap") ? m.GetTexture("_BaseMap") : null;
-                if (tex != null) color *= Average(tex);
+                landscapeProperties ??= new MaterialPropertyBlock();
+                if (mats.Length == 0) landscapeProperties.Clear();
+                else r.GetPropertyBlock(landscapeProperties, Mathf.Min(sub, mats.Length - 1));
+                var landscape = landscapeProperties.GetVector(LandscapeSurfaceId);
+                if (landscape.x >= 1f && landscape.x <= 3f)
+                    color = LandscapeDustColor((Biome)(int)landscape.y, landscape.x == 1f);
+                else if (tex != null) color *= Average(tex);
             }
             color.a = 1f;
             if (surfaceCache.Count > 512) surfaceCache.Clear();
             surfaceCache[key] = color;
             return color;
         }
+
+        static Color LandscapeDustColor(Biome biome, bool offRoad) => biome switch
+        {
+            Biome.Snow => new Color(0.77f, 0.82f, 0.87f),
+            Biome.Desert => new Color(0.69f, 0.53f, 0.33f),
+            Biome.Mountains => new Color(0.55f, 0.50f, 0.43f),
+            _ => offRoad ? new Color(0.49f, 0.55f, 0.31f) : new Color(0.63f, 0.47f, 0.29f)
+        };
 
         static readonly System.Collections.Generic.Dictionary<Texture, Color> averages = new System.Collections.Generic.Dictionary<Texture, Color>();
 

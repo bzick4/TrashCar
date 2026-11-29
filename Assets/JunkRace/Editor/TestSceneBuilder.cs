@@ -316,7 +316,13 @@ namespace JunkRace.EditorTools
                 t.SetParent(parent, false);
                 t.SetPositionAndRotation(a + dir * (seg * (i + 0.5f)), rot);
                 // Чуть внахлёст — без щелей между секциями.
-                ModelFitter.Attach(model, t, new Vector3(0f, height / 2f, 0f), new Vector3(seg * 1.04f, height, 0.35f), false);
+                var view = ModelFitter.Attach(model, t, new Vector3(0f, height / 2f, 0f),
+                    new Vector3(seg * 1.04f, height, 0.35f), false);
+                if (view != null)
+                    foreach (var renderer in view.GetComponentsInChildren<MeshRenderer>())
+                        foreach (var material in renderer.sharedMaterials)
+                            if (material != null && material.HasProperty("_ObjectFinish"))
+                                material.SetFloat("_ObjectFinish", 3f);
                 foreach (var tr in t.GetComponentsInChildren<Transform>(true)) tr.gameObject.isStatic = true;
             }
         }

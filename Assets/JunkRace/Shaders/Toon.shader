@@ -27,6 +27,8 @@ Shader "JunkRace/Toon"
         _NoiseScale("Масштаб пятен", Float) = 1.2
         _NoiseStrength("Сила пятен", Range(0, 0.5)) = 0.1
 
+        [HideInInspector] _ObjectFinish("Object finish", Float) = 0
+        [HideInInspector] _LandscapeSurface("Landscape surface", Vector) = (0, 0, 0, 0)
         [HideInInspector] _Cutoff("Alpha Cutoff", Range(0, 1)) = 0.5
     }
 
@@ -57,6 +59,9 @@ Shader "JunkRace/Toon"
             #include "ToonInput.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
+            half _JRLandscapeLook;
+            float4 _JRForestBendView;
+
             struct Attributes
             {
                 float4 positionOS : POSITION;
@@ -72,6 +77,7 @@ Shader "JunkRace/Toon"
                 float3 positionWS : TEXCOORD1;
                 half3  normalWS   : TEXCOORD2;
                 half   fogFactor  : TEXCOORD3;
+                float3 positionOS : TEXCOORD4;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
                 UNITY_VERTEX_OUTPUT_STEREO
             };
@@ -87,6 +93,7 @@ Shader "JunkRace/Toon"
                 VertexNormalInputs nrm = GetVertexNormalInputs(input.normalOS);
                 o.positionCS = pos.positionCS;
                 o.positionWS = pos.positionWS;
+                o.positionOS = input.positionOS.xyz;
                 o.normalWS = nrm.normalWS;
                 o.uv = TRANSFORM_TEX(input.uv, _BaseMap);
                 o.fogFactor = ComputeFogFactor(pos.positionCS.z);
@@ -131,6 +138,37 @@ Shader "JunkRace/Toon"
                 return albedo * light.color * light.distanceAttenuation * LitAmount(light, n);
             }
 
+            void LandscapePalette(half biome, half patches, out half3 ground, out half3 dirt)
+            {
+                half3 groundDark = half3(0.37, 0.45, 0.27);
+                half3 groundLight = half3(0.54, 0.53, 0.34);
+                half3 dirtDark = half3(0.54, 0.39, 0.26);
+                half3 dirtLight = half3(0.68, 0.54, 0.37);
+                if (biome == 1)
+                {
+                    groundDark = half3(0.40, 0.41, 0.33);
+                    groundLight = half3(0.55, 0.54, 0.47);
+                    dirtDark = half3(0.46, 0.39, 0.33);
+                    dirtLight = half3(0.61, 0.53, 0.43);
+                }
+                else if (biome == 2)
+                {
+                    groundDark = half3(0.70, 0.78, 0.84);
+                    groundLight = half3(0.85, 0.89, 0.90);
+                    dirtDark = half3(0.54, 0.60, 0.66);
+                    dirtLight = half3(0.71, 0.75, 0.77);
+                }
+                else if (biome == 3)
+                {
+                    groundDark = half3(0.64, 0.49, 0.32);
+                    groundLight = half3(0.78, 0.65, 0.46);
+                    dirtDark = half3(0.58, 0.40, 0.28);
+                    dirtLight = half3(0.72, 0.54, 0.36);
+                }
+                ground = lerp(SRGBToLinear(groundDark), SRGBToLinear(groundLight), smoothstep(0.36, 0.77, patches));
+                dirt = lerp(SRGBToLinear(dirtDark), SRGBToLinear(dirtLight), patches);
+            }
+
             half4 Frag(Varyings input) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(input);
@@ -139,10 +177,112 @@ Shader "JunkRace/Toon"
                 half4 tex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv);
                 half3 albedo = tex.rgb * _BaseColor.rgb;
 
-                // Пятна «краски»: два слоя шума разного масштаба.
-                float3 np = input.positionWS * _NoiseScale;
+                half landscape = saturate(_JRLandscapeLook);
+                half surfaceType = _LandscapeSurface.x;
+                // Фактура движущихся деталей закреплена на модели.
+                float3 np = (landscape > 0.0 && surfaceType < 0.5 ? input.positionOS : input.positionWS) * _NoiseScale;
                 half noise = JR_Noise(np) * 0.65 + JR_Noise(np * 2.7 + 13.1) * 0.35;
                 albedo *= 1.0 + (noise - 0.5) * 2.0 * _NoiseStrength;
+
+                if (surfaceType < 0.5 && landscape > 0.0)
+                {
+                    half lightness = dot(albedo, half3(0.2126, 0.7152, 0.0722));
+                    half3 neutral = lightness * half3(1.06, 1.01, 0.91);
+                    // Яркие красно-оранжевые метки сохраняют контраст с окружением.
+                    half accent = smoothstep(0.28, 0.72, albedo.r - max(albedo.g, albedo.b));
+                    half desaturation = _ObjectFinish < 0.5 ? lerp(0.27, 0.11, accent) :
+                                        _ObjectFinish < 1.5 ? 0.16 : 0.31;
+                    half wear = _ObjectFinish < 0.5 ? 0.19 : _ObjectFinish < 1.5 ? 0.035 : 0.135;
+                    half3 matte = lerp(albedo, neutral, desaturation);
+                    matte *= 1.0 - smoothstep(0.36, 0.92, lightness) * 0.17;
+                    matte *= 1.0 + (noise - 0.5) * wear;
+                    if (_ObjectFinish > 2.5 && _ObjectFinish < 3.5)
+                    {
+                        half rust = smoothstep(0.035, 0.36, albedo.r - albedo.b);
+                        half3 zinc = SRGBToLinear(half3(0.38, 0.40, 0.37));
+                        half3 paint = SRGBToLinear(half3(0.55, 0.39, 0.28));
+                        matte = lerp(zinc, paint, rust) * (0.76 + lightness * 0.28 + noise * 0.17);
+                    }
+                    else if (_ObjectFinish > 3.5)
+                    {
+                        half3 coarse = SAMPLE_TEXTURE2D_BIAS(_BaseMap, sampler_BaseMap, input.uv, 3.2).rgb;
+                        half coarseLight = dot(coarse, half3(0.2126, 0.7152, 0.0722));
+                        half deep = smoothstep(0.04, 0.58, coarseLight);
+                        if (_ObjectFinish < 4.5)
+                        {
+                            half grain = JR_Noise(input.positionOS * float3(4.0, 0.7, 4.0));
+                            half3 wood = lerp(SRGBToLinear(half3(0.33, 0.25, 0.18)),
+                                              SRGBToLinear(half3(0.64, 0.51, 0.34)), deep);
+                            matte = lerp(wood, coarse, 0.18) * (0.88 + grain * 0.20);
+                        }
+                        else
+                        {
+                            half3 concrete = lerp(SRGBToLinear(half3(0.38, 0.38, 0.35)),
+                                                   SRGBToLinear(half3(0.62, 0.60, 0.53)), deep);
+                            matte = lerp(concrete, coarse, 0.15) * (0.94 + noise * 0.12);
+                        }
+                    }
+                    albedo = lerp(albedo, matte, landscape);
+                }
+                else if (surfaceType > 0.5 && landscape > 0.0)
+                {
+                    float3 world = input.positionWS;
+                    half biome = _LandscapeSurface.y;
+                    half from = _LandscapeSurface.z;
+                    half patches = JR_Noise(world * 0.16);
+                    half grain = JR_Noise(world * 2.5);
+                    half3 surface;
+                    if (surfaceType < 3.5)
+                    {
+                        half3 ground, dirt;
+                        LandscapePalette(biome, patches, ground, dirt);
+                        if (from != biome)
+                        {
+                            half3 previousGround, previousDirt;
+                            LandscapePalette(from, patches, previousGround, previousDirt);
+                            half transition = smoothstep(0.0, 1.0, input.uv.y);
+                            ground = lerp(ground, previousGround, transition);
+                            dirt = lerp(dirt, previousDirt, transition);
+                        }
+                        surface = ground;
+                        if (surfaceType > 1.5 && surfaceType < 2.5)
+                        {
+                            half edge = min(input.uv.x, 1.0 - input.uv.x);
+                            edge += (JR_Noise(world * 0.8) - 0.5) * 0.065;
+                            half shoulder = 1.0 - smoothstep(0.015, 0.155, edge);
+                            surface = lerp(dirt, ground, shoulder);
+                            surface *= lerp(1.0, 0.88, saturate((0.13 - abs(edge - 0.26)) * 7.5));
+                        }
+                        else if (surfaceType > 2.5) surface = dirt * 0.76;
+                    }
+                    else if (surfaceType < 4.5)
+                    {
+                        half leaf = smoothstep(0.035, 0.13, albedo.g - albedo.r);
+                        half3 pine = SRGBToLinear(half3(0.25, 0.38, 0.30));
+                        half3 sage = SRGBToLinear(half3(0.43, 0.53, 0.35));
+                        if (biome == 2) sage = SRGBToLinear(half3(0.39, 0.52, 0.48));
+                        if (biome == 3) sage = SRGBToLinear(half3(0.53, 0.54, 0.34));
+                        half3 canopy = lerp(pine, sage, JR_Noise(world * 0.09));
+                        surface = lerp(albedo * half3(0.86, 0.79, 0.72), canopy, leaf);
+                        grain = 0.5;
+                    }
+                    else if (surfaceType < 5.5)
+                    {
+                        surface = lerp(SRGBToLinear(half3(0.42, 0.32, 0.24)),
+                                       SRGBToLinear(half3(0.58, 0.47, 0.34)), patches);
+                    }
+                    else
+                    {
+                        half lightness = dot(albedo, half3(0.2126, 0.7152, 0.0722));
+                        half3 rock = lerp(SRGBToLinear(half3(0.34, 0.33, 0.35)),
+                                          SRGBToLinear(half3(0.58, 0.55, 0.50)), lightness);
+                        half warm = smoothstep(0.025, 0.35, albedo.r - albedo.b);
+                        rock = lerp(rock, rock * half3(1.22, 0.92, 0.72), warm);
+                        half snow = biome == 2 ? smoothstep(0.45, 0.76, min(albedo.r, min(albedo.g, albedo.b))) : 0.0;
+                        surface = lerp(lerp(albedo, rock, 0.83), albedo, snow);
+                    }
+                    albedo = lerp(albedo, surface * (0.92 + grain * 0.16), landscape);
+                }
 
                 half3 n = normalize(input.normalWS);
                 half3 v = GetWorldSpaceNormalizeViewDir(input.positionWS);
@@ -159,16 +299,18 @@ Shader "JunkRace/Toon"
                 #endif
 
                 // Тень не чёрная, а окрашенная: солнце «подмешивает» оттенок тени.
-                half3 color = albedo * (mainLight.color * lerp(_ShadowColor.rgb, half3(1, 1, 1), lit) + ambient);
+                half3 shade = lerp(_ShadowColor.rgb, half3(0.46, 0.50, 0.60), landscape);
+                half3 key = mainLight.color * lerp(half3(1, 1, 1), half3(1.0, 0.94, 0.84), landscape);
+                half3 color = albedo * (key * lerp(shade, half3(1, 1, 1), lit) + ambient);
 
                 // Маленький мультяшный блик.
                 half3 h = normalize(mainLight.direction + v);
                 half spec = smoothstep(1.0 - _SpecSize - 0.01, 1.0 - _SpecSize + 0.01, dot(n, h)) * lit;
-                color += mainLight.color * spec * _SpecStrength;
+                color += key * spec * _SpecStrength * lerp(1.0, 0.32, landscape);
 
                 // Ободок по силуэту — сильнее на освещённой стороне.
                 half rim = pow(1.0 - saturate(dot(n, v)), _RimPower) * _RimStrength * (0.35 + 0.65 * lit);
-                color += _RimColor.rgb * rim * mainLight.color;
+                color += _RimColor.rgb * rim * key * lerp(1.0, 0.55, landscape);
 
                 #if defined(_ADDITIONAL_LIGHTS)
                     InputData inputData = (InputData)0;
@@ -183,6 +325,16 @@ Shader "JunkRace/Toon"
                         color += AdditionalLight(GetAdditionalLight(lightIndex, input.positionWS, half4(1, 1, 1, 1)), albedo, n);
                     LIGHT_LOOP_END
                 #endif
+
+                if (_JRForestBendView.w > 0.5)
+                {
+                    half viewpoint = 1.0 - smoothstep(43.0, 78.0, distance(_WorldSpaceCameraPos.xz, _JRForestBendView.xz));
+                    half depth = smoothstep(27.0, 145.0, distance(_WorldSpaceCameraPos, input.positionWS));
+                    half3 warm = color * half3(1.035, 1.0, 0.95);
+                    half luminosity = dot(color, half3(0.2126, 0.7152, 0.0722));
+                    half3 distant = lerp(color, luminosity * half3(0.84, 0.96, 1.14), 0.36);
+                    color = lerp(color, lerp(warm, distant, depth), viewpoint);
+                }
 
                 color = MixFog(color, input.fogFactor);
                 return half4(color, 1.0);

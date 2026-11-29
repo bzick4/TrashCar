@@ -400,7 +400,11 @@ namespace JunkRace
         /// Сброс (кнопка R): ставит машину на колёса носом по направлению дороги,
         /// на пару метров назад, на землю (или на воду, если там река).
         /// </summary>
-        public void Flip()
+        public void Flip() => ResetOnRoute(false);
+
+        internal void RecoverBot() => ResetOnRoute(true);
+
+        void ResetOnRoute(bool center)
         {
             if (!Authority.IsAuthority) return;
 
@@ -410,7 +414,8 @@ namespace JunkRace
             {
                 Vector3 start = Body.position;
                 if ((start.y < fallResetY || !route.OnRoad(start, ShortcutTolerance)) && hasSafePosition) start = lastSafePosition;
-                if (route.ResetPose(start, resetBack, ResetMargin, out Vector3 rp, out Vector3 rf))
+                float back = center ? Mathf.Max(resetBack, 12f) : resetBack;
+                if (route.ResetPose(start, back, ResetMargin, out Vector3 rp, out Vector3 rf, center))
                 {
                     // Высота дороги известна из маршрута — не лучом (луч зацепит дерево или валун на дороге).
                     PlaceForReset(new Vector3(rp.x, rp.y + resetHeight, rp.z), rf);

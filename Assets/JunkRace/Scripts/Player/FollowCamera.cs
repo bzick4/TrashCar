@@ -24,6 +24,9 @@ namespace JunkRace
         [SerializeField] float distance = 7f;
         [SerializeField] float drivingDistanceMultiplier = 1.6f;
         [SerializeField] float height = 1.5f;
+        [SerializeField] bool drivingLookAhead = true;
+        [SerializeField] float drivingHeightBoost = 0.45f;
+        [SerializeField] float drivingDistanceBoost = 1.35f;
 
         [Header("Чувствительность")]
         [SerializeField] float mouseSensitivity = 0.15f;
@@ -34,6 +37,7 @@ namespace JunkRace
         float yaw, pitch = 15f, currentDistance;
         float driveYaw;                 // поворот головы относительно машины
         bool wasDriving;
+        float manualViewUntil, nextRouteLook, routeLook, currentRouteLook;
         PlayerCarry carry;
         Vector3 holdDefaultPos;
         Renderer[] bodyRenderers;
@@ -74,6 +78,11 @@ namespace JunkRace
             {
                 firstPerson = !firstPerson;
                 pitch = firstPerson ? 5f : 15f;
+                if (!firstPerson && drivingLookAhead && player.CurrentVehicle is Vehicle vehicle)
+                {
+                    yaw = vehicle.transform.eulerAngles.y;
+                    manualViewUntil = 0f;
+                }
                 ApplyMode();
             }
 
@@ -89,7 +98,15 @@ namespace JunkRace
             bool driving = player.InVehicle;
             if (driving != wasDriving)
             {
-                if (driving) driveYaw = 0f;                                  // сели — смотрим вперёд по машине
+                if (driving)
+                {
+                    driveYaw = 0f;
+                    if (!firstPerson && drivingLookAhead && player.CurrentVehicle is Vehicle vehicle)
+                    {
+                        yaw = vehicle.transform.eulerAngles.y;
+                        manualViewUntil = 0f;
+                    }
+                }
                 else yaw = player.transform.eulerAngles.y;                   // вышли — смотрим туда же, куда машина
                 wasDriving = driving;
             }
@@ -102,6 +119,8 @@ namespace JunkRace
             else
             {
                 yaw += dx;
+                if (!firstPerson && driving && Mathf.Abs(dx) + Mathf.Abs(dy) > 0.05f)
+                    manualViewUntil = Time.time + 1.45f;
                 pitch = firstPerson ? Mathf.Clamp(pitch - dy, -80f, 80f) : Mathf.Clamp(pitch - dy, -10f, 70f);
             }
 
@@ -132,14 +151,56 @@ namespace JunkRace
                 return;
             }
 
+            var vehicle = player.CurrentVehicle;
+            bool followRoad = drivingLookAhead && vehicle != null;
             float wanted = player.InVehicle ? distance * drivingDistanceMultiplier : distance;
-            Vector3 target = player.transform.position + Vector3.up * height;
-            Quaternion rot = Quaternion.Euler(pitch, yaw, 0f);
+            if (followRoad) wanted += drivingDistanceBoost;
+            Vector3 target = player.transform.position + Vector3.up * (height + (followRoad ? drivingHeightBoost : 0f));
+            if (followRoad) UpdateDrivingLook(vehicle);
+            Quaternion rot = Quaternion.Euler(pitch + (followRoad ? 2.5f : 0f), yaw, 0f);
             // Камера не проходит сквозь стены (ущелье, тоннель, скалы): если между игроком и камерой
             // препятствие — сразу встаём перед ним, а когда путь свободен — плавно отъезжаем обратно.
             float allowed = Obstacle(target, -(rot * Vector3.forward), wanted);
             currentDistance = allowed < currentDistance ? allowed : Mathf.Lerp(currentDistance, allowed, Time.deltaTime * 3f);
-            transform.SetPositionAndRotation(target - rot * Vector3.forward * currentDistance, rot);
+            var aim = followRoad ? Quaternion.AngleAxis(currentRouteLook, Vector3.up) * rot : rot;
+            transform.SetPositionAndRotation(target - rot * Vector3.forward * currentDistance, aim);
+        }
+
+        void UpdateDrivingLook(Vehicle vehicle)
+        {
+            float factor = 1f - Mathf.Exp(-4.2f * Time.deltaTime);
+            if (Time.time < manualViewUntil || InGameMenu.Blocked)
+            {
+                currentRouteLook = Mathf.Lerp(currentRouteLook, 0f, factor);
+                return;
+            }
+
+            var forward = Vector3.ProjectOnPlane(vehicle.transform.forward, Vector3.up);
+            if (forward.sqrMagnitude < 0.16f) return;
+            forward.Normalize();
+            float heading = Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
+            yaw = Mathf.LerpAngle(yaw, heading, factor);
+            if (Time.time >= nextRouteLook)
+            {
+                nextRouteLook = Time.time + 0.11f;
+                routeLook = DrivingRouteLook(vehicle, forward);
+            }
+            currentRouteLook = Mathf.Lerp(currentRouteLook, routeLook, factor);
+        }
+
+        static float DrivingRouteLook(Vehicle vehicle, Vector3 forward)
+        {
+            var map = RouteMap.Current;
+            float speed = vehicle.ForwardSpeed;
+            if (speed < 3f || map == null || !map.Nearest(vehicle.transform.position, true, out var hit) ||
+                !hit.Path.BuildMesh || hit.Distance > hit.Sample.HalfWidth + 1f ||
+                Mathf.Abs(hit.Below) > 3.5f || Vector3.Dot(forward, hit.Sample.Forward) < 0.65f) return 0f;
+
+            float lookDistance = Mathf.Clamp(7f + speed * 0.65f, 9f, 24f);
+            var ahead = hit.Path.At(hit.Along + lookDistance);
+            if (!ahead.Road) return 0f;
+            float curve = Vector3.SignedAngle(hit.Sample.Forward, ahead.Forward, Vector3.up);
+            return Mathf.Clamp(curve * 0.31f, -7f, 7f) * Mathf.InverseLerp(3f, 10f, speed);
         }
 
         /// <summary>

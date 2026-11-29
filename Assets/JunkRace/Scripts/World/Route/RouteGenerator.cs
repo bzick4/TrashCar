@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.AI;
 using UnityEngine.Rendering;
 
 namespace JunkRace
@@ -12,7 +13,7 @@ namespace JunkRace
     ///
     /// Мир открытый (ограждений нет), но далеко от дороги не уехать — машину вернёт на трассу.
     /// </summary>
-    public class RouteGenerator : MonoBehaviour
+    public partial class RouteGenerator : MonoBehaviour
     {
         public static RouteGenerator Instance { get; private set; }
 
@@ -151,6 +152,67 @@ namespace JunkRace
         const int BiomeCount = 4;
         const int RoadSubs = BiomeCount * 2;
 
+        static readonly int LandscapeLookId = Shader.PropertyToID("_JRLandscapeLook");
+        static readonly int LandscapeSurfaceId = Shader.PropertyToID("_LandscapeSurface");
+        MaterialPropertyBlock landscapeProperties;
+        readonly Dictionary<(Material, LandscapeSurface, Biome), Material> landscapeMaterials = new();
+
+        enum LandscapeSurface { Ground = 1, Road, Cut, Foliage, Rock = 6 }
+
+        void SetLandscapeSurface(Renderer renderer, LandscapeSurface surface, Biome biome,
+                                 int materialIndex = 0, Biome? transitionFrom = null)
+        {
+            landscapeProperties ??= new MaterialPropertyBlock();
+            renderer.GetPropertyBlock(landscapeProperties, materialIndex);
+            landscapeProperties.SetVector(LandscapeSurfaceId,
+                new Vector4((int)surface, (int)biome, (int)(transitionFrom ?? biome), 0f));
+            renderer.SetPropertyBlock(landscapeProperties, materialIndex);
+        }
+
+        NavMeshData yardNavigation;
+        NavMeshDataInstance yardNavigationInstance;
+
+        void BuildYardNavigation()
+        {
+            Vector3 gate = transform.position;
+            var bounds = new Bounds(gate + new Vector3(0f, 0f, -YardShuffle.YardDepth / 2f),
+                new Vector3(YardShuffle.YardHalf * 2f + 12f, 20f, YardShuffle.YardDepth + 12f));
+            var sources = new List<NavMeshBuildSource>();
+            Physics.SyncTransforms();
+            NavMeshBuilder.CollectSources(bounds, Physics.DefaultRaycastLayers, NavMeshCollectGeometry.PhysicsColliders,
+                0, new List<NavMeshBuildMarkup>(), sources);
+            // Детали и машины двигаются во время сборки. Их учитывают коллайдеры бота на ходу.
+            sources.RemoveAll(source => source.component is Collider collider &&
+                (collider.isTrigger || collider.attachedRigidbody != null || collider is CharacterController));
+
+            // В Player NavMeshBuilder не может читать геометрию таких импортированных мешей.
+            // Сохраняем их как препятствия по габаритам, не меняя импорт и физические коллайдеры.
+            int notWalkable = NavMesh.GetAreaFromName("Not Walkable");
+            for (int i = 0; i < sources.Count; i++)
+            {
+                var source = sources[i];
+                if (source.shape != NavMeshBuildSourceShape.Mesh ||
+                    source.sourceObject is not Mesh mesh || mesh.isReadable) continue;
+
+                var meshBounds = mesh.bounds;
+                sources[i] = new NavMeshBuildSource
+                {
+                    shape = NavMeshBuildSourceShape.Box,
+                    transform = source.transform * Matrix4x4.Translate(meshBounds.center),
+                    size = meshBounds.size,
+                    area = notWalkable
+                };
+            }
+
+            var settings = NavMesh.GetSettingsByIndex(0);
+            settings.agentRadius = 0.38f;
+            settings.agentHeight = 1.7f;
+            settings.agentClimb = 0.32f;
+            var localBounds = new Bounds(bounds.center - gate, bounds.size);
+            yardNavigation = NavMeshBuilder.BuildNavMeshData(settings, sources, localBounds, gate, Quaternion.identity);
+            if (yardNavigation != null) yardNavigationInstance = NavMesh.AddNavMeshData(yardNavigation);
+        }
+
         void Awake()
         {
             Instance = this;
@@ -159,9 +221,14 @@ namespace JunkRace
 
         void OnDestroy()
         {
+            foreach (var material in landscapeMaterials.Values) Destroy(material);
+            yardNavigationInstance.Remove();
+            if (yardNavigation != null) Destroy(yardNavigation);
             if (Instance != this) return;
             Instance = null;
             RouteMap.Current = null;
+            Shader.SetGlobalFloat(LandscapeLookId, 0f);
+            ReleaseForestBend();
         }
 
         void Start()
@@ -187,9 +254,15 @@ namespace JunkRace
             if (YardReady) return;
             Seed = seed;
             Players = Mathf.Clamp(players, 1, 4);
+            Shader.SetGlobalFloat(LandscapeLookId, 1f);
             BuildSurroundings();
             YardShuffle.Apply(seed, transform.position, Players);
             YardReady = true;
+            if (SoloRacerBot.EnabledForRace)
+            {
+                BuildYardNavigation();
+                SoloRacerBot.Spawn(transform.position);
+            }
             StartRouteJob();             // трасса начинает строиться в фоне, пока собирают машины
             DayNightCycle.Begin(seed);   // сутки идут с этого момента: час старта и восток — по сиду
             TestCarBuilder.Begin();      // тестовая трасса: машину соберёт сама
@@ -227,20 +300,17 @@ namespace JunkRace
             float backLen = far - yardDepth;
             GroundPiece("Земля_Зад", new Vector3(g.x, GroundY - 1f, g.z - yardDepth - backLen / 2f), new Vector3(yardHalf * 2f, 2f, backLen), BaseBiome);
 
+            Gate(g, 0f, 14f, new Color(0.74f, 0.53f, 0.26f), yardExit: true);
+
             // Временное — до трассы.
             tempRoot = new GameObject("До_старта").transform;
             tempRoot.SetParent(transform, false);
             root = tempRoot;
             GroundPiece("Земля_впереди", new Vector3(g.x, GroundY - 1f, g.z + 40f - 0.5f), new Vector3(yardHalf * 2f + far * 2f, 2f, 80f), BaseBiome);
-            var boom = Piece("Шлагбаум", cube, new Vector3(g.x, 0.6f, g.z + BoomZ), Quaternion.identity, new Vector3(14f, 1.2f, 0.4f), new Color(0.9f, 0.15f, 0.1f), Col.Box);
-            if (Any(boomModels))
-            {
-                // Одна арка-ворота во всю ширину выезда. Коробка — только коллайдер (стартовая блокировка).
-                Hidden(boom);
-                Model(boomModels, new Vector3(g.x, 0f, g.z + BoomZ), Quaternion.identity, new Vector3(15f, 4f, 0.9f * 2f), Decor.Solid);
-            }
-            else
-                Piece("Шлагбаум_полоса", cube, new Vector3(g.x, 0.6f, g.z + BoomZ - 0.22f), Quaternion.identity, new Vector3(14.02f, 0.3f, 0.02f), Color.white, Col.None);
+            Piece("Шлагбаум", cube, new Vector3(g.x, 0.6f, g.z + BoomZ), Quaternion.identity,
+                new Vector3(14f, 1.2f, 0.4f), new Color(0.48f, 0.31f, 0.19f), Col.Box);
+            Piece("Шлагбаум_полоса", cube, new Vector3(g.x, 0.66f, g.z + BoomZ - 0.21f), Quaternion.identity,
+                new Vector3(14f, 0.32f, 0.02f), new Color(0.83f, 0.63f, 0.32f), Col.None);
             root = null;
         }
 
@@ -307,6 +377,7 @@ namespace JunkRace
 
         static int CountPlayers()
         {
+            if (SoloRacerBot.EnabledForRace) return 1 + SoloRacerBot.Count;
             var nm = Unity.Netcode.NetworkManager.Singleton;
             int n = nm != null && nm.IsListening && nm.IsServer ? nm.ConnectedClientsIds.Count : 1;
             return Mathf.Clamp(n, 1, 4);
@@ -382,7 +453,8 @@ namespace JunkRace
             main = map.NewPath("Дорога");
             AddSample(main);
             map.Start = main.Samples[0];
-            Gate(pos, 0f, 14f, new Color(0.95f, 0.75f, 0.15f));
+            // Выезд уже стоит на свалке. Сохраняем последовательность генерации для старых сидов.
+            if (Any(archModels)) rng.Next(archModels.Length);
             Run(main, 24f, 0f, 0f, ForestWidth);
 
             // Участки. Первые три — все биомы в случайном порядке (каждый есть на каждой трассе), дальше — любой,
@@ -439,6 +511,7 @@ namespace JunkRace
             foreach (var f in forkFills) BuildForkFill(f.left, f.right);
             forkFills.Clear();
             yield return null;
+            FindForestBend();
             int firstDecoration = root.childCount;
             var deco = DecorateSteps();
             while (deco.MoveNext()) yield return null;
@@ -464,7 +537,7 @@ namespace JunkRace
             {
                 int layer = LayerMask.NameToLayer(TreeLayer);
                 if (layer >= 0) railway.gameObject.layer = layer;
-                var railwayBuild = railway.Build(map, GroundY);
+                var railwayBuild = railway.Build(map, GroundY, NearRiver);
                 while (railwayBuild.MoveNext()) yield return null;
             }
             RouteAirTraffic.Build(root, map, toReverse, seed);
@@ -472,6 +545,7 @@ namespace JunkRace
         }
 
         Transform routeRoot;
+        internal RouteRailway ActiveRailway { get; private set; }
 
         /// <summary>Трасса достроена: включить её и всё, что от неё зависит (солнце, холмы, погода).</summary>
         void FinalizeRoute()
@@ -481,11 +555,23 @@ namespace JunkRace
             StopRouteDriver();
             job?.Dispose();
             job = null;
-            if (tempRoot != null) { Destroy(tempRoot.gameObject); tempRoot = null; }   // шлагбаум и заглушка — прочь
+            if (tempRoot != null)
+            {
+                tempRoot.gameObject.SetActive(false);
+                Destroy(tempRoot.gameObject);
+                tempRoot = null;
+            }
             int seed = jobSeed;
             var names = jobNames ?? new List<string>();
             routeRoot.gameObject.SetActive(true);
             ApplyPickedSun();
+            ApplyForestBend();
+            ActiveRailway = routeRoot.GetComponentInChildren<RouteRailway>();
+            if (ActiveRailway != null)
+            {
+                Physics.SyncTransforms();
+                ActiveRailway.DressForestCrossing(map);
+            }
 
             // Веб (телефон в Telegram): склейка копирует меши всей трассы разом — пик памяти, на котором
             // браузер убивает страницу. Там обходимся без неё (URP и так группирует отрисовку через SRP Batcher).
@@ -2036,7 +2122,20 @@ namespace JunkRace
             mats.Add(Mat(PortalWood));   // настил моста
             for (int k = 0; k < BiomeCount; k++) mats.Add(BankMaterial((Biome)k, false));   // брод под водой
             if (mats.Count > subs.Length) mats.RemoveRange(subs.Length, mats.Count - subs.Length);
-            go.AddComponent<MeshRenderer>().sharedMaterials = mats.ToArray();
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterials = mats.ToArray();
+            for (int i = 0; i < BiomeCount; i++)
+            {
+                if (subs[i * 2].Count > 0) SetLandscapeSurface(renderer, LandscapeSurface.Road, (Biome)i, i * 2);
+                if (subs[i * 2 + 1].Count > 0) SetLandscapeSurface(renderer, LandscapeSurface.Cut, (Biome)i, i * 2 + 1);
+            }
+            if (roadTransitions != null)
+                for (int i = 0; i < roadTransitions.Length && RoadSubs + i < subs.Length; i++)
+                {
+                    if (subs[RoadSubs + i].Count == 0) continue;
+                    var transition = roadTransitions[i];
+                    SetLandscapeSurface(renderer, LandscapeSurface.Road, transition.To, RoadSubs + i, transition.From);
+                }
             go.AddComponent<MeshCollider>().sharedMesh = mesh;
             go.isStatic = true;
         }
@@ -2273,6 +2372,7 @@ namespace JunkRace
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterials = new[] { grass, sand, wet };
+            SetLandscapeSurface(mr, LandscapeSurface.Ground, biomeHere);
             mr.shadowCastingMode = ShadowCastingMode.Off;
             go.AddComponent<MeshCollider>().sharedMesh = mesh;
             go.isStatic = true;
@@ -2318,7 +2418,10 @@ namespace JunkRace
             var go = new GameObject("Ущелье");
             go.transform.SetParent(root, false);
             go.AddComponent<MeshFilter>().sharedMesh = view;
-            go.AddComponent<MeshRenderer>().sharedMaterials = new[] { groundMat, wallMat };
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterials = new[] { groundMat, wallMat };
+            SetLandscapeSurface(renderer, LandscapeSurface.Ground, c.Biome);
+            SetLandscapeSurface(renderer, LandscapeSurface.Cut, c.Biome, 1);
             go.isStatic = true;
 
             BuildTunnel(c, wallMat, groundMat);
@@ -2496,6 +2599,8 @@ namespace JunkRace
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterials = new[] { wallMat, floorMat };
+            SetLandscapeSurface(mr, LandscapeSurface.Cut, c.Biome);
+            SetLandscapeSurface(mr, LandscapeSurface.Cut, c.Biome, 1);
             mr.shadowCastingMode = ShadowCastingMode.Off;   // тень даёт земля сверху — в тоннеле темно, горят фонари
             go.isStatic = true;
 
@@ -2616,7 +2721,9 @@ namespace JunkRace
             Color fallback = GroundColor(biome);
             var go = Piece(name, cube, position, Quaternion.identity, size, fallback, Col.Box, Decor.Far);
             var src = GroundMaterial(biome);
-            if (src != null) go.GetComponent<MeshRenderer>().sharedMaterial = Tiled(src, new Vector2(size.x / GroundTile, size.z / GroundTile));
+            var renderer = go.GetComponent<MeshRenderer>();
+            if (src != null) renderer.sharedMaterial = Tiled(src, new Vector2(size.x / GroundTile, size.z / GroundTile));
+            SetLandscapeSurface(renderer, LandscapeSurface.Ground, biome);
             return go;
         }
 
@@ -2669,7 +2776,7 @@ namespace JunkRace
                 if (k >= 0 && zn.z - h > from + 0.1f && zn.z + h < z1)
                 {
                     Plate(from, zn.z - h, cur);
-                    TransitionPlate(b, zn.z - h, zn.z + h, groundTransitions[k].Material, flip);
+                    TransitionPlate(b, zn.z - h, zn.z + h, groundTransitions[k], flip);
                     from = zn.z + h;
                 }
                 else
@@ -2761,6 +2868,7 @@ namespace JunkRace
             var renderer = go.AddComponent<MeshRenderer>();
             var material = GroundMaterial(biome);
             renderer.sharedMaterial = material != null ? Tiled(material, Vector2.one) : Mat(GroundColor(biome));
+            SetLandscapeSurface(renderer, LandscapeSurface.Ground, biome);
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             go.AddComponent<MeshCollider>().sharedMesh = mesh;
             go.isStatic = true;
@@ -2784,7 +2892,7 @@ namespace JunkRace
         /// Полоса-переход земли: плоский меш со своими UV (вдоль x — повтор каждые GroundBlend м,
         /// по z — картинка один раз: верх картинки — биом «до», ближе к свалке) и коллайдер-плита под ним.
         /// </summary>
-        void TransitionPlate(Bounds b, float z0, float z1, Material mat, bool flip)
+        void TransitionPlate(Bounds b, float z0, float z1, RoadTransition transition, bool flip)
         {
             Hidden(Piece("Земля_переход", cube, new Vector3(b.center.x, GroundY - 1f, (z0 + z1) / 2f), Quaternion.identity,
                          new Vector3(b.size.x, 2f, z1 - z0), Grass, Col.Box, Decor.Far));
@@ -2801,7 +2909,8 @@ namespace JunkRace
             go.transform.SetParent(root, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = mat;
+            mr.sharedMaterial = transition.Material;
+            SetLandscapeSurface(mr, LandscapeSurface.Ground, transition.To, transitionFrom: transition.From);
             mr.shadowCastingMode = ShadowCastingMode.Off;
             go.isStatic = true;
         }
@@ -2840,7 +2949,8 @@ namespace JunkRace
                         Vector3 p = s.Pos + s.Right * k * Mathf.Max(0f, s.HalfWidth - postInset);
                         if (Any(postModels))
                         {
-                            Model(postModels, p, Quaternion.LookRotation(s.Forward), Vector3.one * 0.9f, Decor.Small, true);
+                            var post = Model(postModels, p, Quaternion.LookRotation(s.Forward), Vector3.one * 0.9f, Decor.Small, true);
+                            if (InForestBend(path, d)) bendContacts.Add(post.transform);
                             continue;
                         }
                         Piece("Столбик", cube, p + Vector3.up * 0.4f, Quaternion.identity, new Vector3(0.15f, 0.8f, 0.15f), Color.white, Col.None, Decor.Small);
@@ -2852,6 +2962,15 @@ namespace JunkRace
                 {
                     if (d > 0f && Mathf.RoundToInt(d) % 60 == 0) yield return null;   // по ~60 м за шаг
                     var s = path.At(d);
+                    if (InForestBend(path, d) && s.Biome == Biome.Forest && s.Road && !s.Bridge && !UnderWater(s.Pos))
+                    {
+                        var trackRandom = rng;
+                        rng = new System.Random(unchecked(jobSeed * 397 ^ Mathf.RoundToInt(d * 10f)));
+                        DressForestBend(s, d, -1);
+                        DressForestBend(s, d, 1);
+                        rng = trackRandom;
+                        continue;
+                    }
                     for (int k = -1; k <= 1; k += 2)
                     {
                         switch (s.Biome)
@@ -3267,7 +3386,7 @@ namespace JunkRace
         // Арка-модель: просвет между башнями — 42% ширины, его середина — на 47% ширины слева (модель чуть несимметрична).
         const float ArchGap = 0.42f, ArchGapCenter = 0.47f;
 
-        void Gate(Vector3 at, float yawDeg, float span, Color color)
+        void Gate(Vector3 at, float yawDeg, float span, Color color, bool yardExit = false)
         {
             var rot = Quaternion.Euler(0f, yawDeg, 0f);
             Vector3 r = rot * Vector3.right;
@@ -3284,10 +3403,11 @@ namespace JunkRace
             }
             // Просвет арки — во всю ширину дороги; по высоте сжимаем (иначе арка выше леса), башни чуть шире — мультяшно.
             float w = (span + 1.2f) / ArchGap;
-            float h = Mathf.Min(w * 0.73f, span * 0.85f);
+            float h = Mathf.Min(w * 0.73f, span * (yardExit ? 0.68f : 0.85f));
             float d = h * 0.3f;
             var c = at - r * (ArchGapCenter - 0.5f) * w;
-            Model(archModels, c, rot, new Vector3(w, h, d * 2f), Decor.Solid);
+            var arch = Model(archModels, c, rot, new Vector3(w, h, d * 2f), Decor.Solid);
+            if (yardExit) arch.name = "Арка_выезда";
         }
 
         void Finish(RouteSample s)
@@ -3327,7 +3447,39 @@ namespace JunkRace
                 foreach (var r in go.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = ShadowCastingMode.Off;
             go.SetActive(true);
             if (solid) FitBox(go);
+            if (set == treeModels || set == bushModels || set == pineModels ||
+                set == snowPineModels || set == desertTreeModels)
+            {
+                var foliageBiome = set == snowPineModels ? Biome.Snow :
+                    set == desertTreeModels ? Biome.Desert : set == pineModels ? Biome.Mountains : Biome.Forest;
+                ApplyLandscapeMaterials(go, LandscapeSurface.Foliage, foliageBiome);
+            }
+            else if (set == mountainModels || set == snowMountainModels || set == rockModels)
+                ApplyLandscapeMaterials(go, LandscapeSurface.Rock, set == snowMountainModels ? Biome.Snow : Biome.Mountains);
             return go;
+        }
+
+        void ApplyLandscapeMaterials(GameObject model, LandscapeSurface surface, Biome biome)
+        {
+            foreach (var renderer in model.GetComponentsInChildren<Renderer>())
+            {
+                var materials = renderer.sharedMaterials;
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    var source = materials[i];
+                    if (source == null || !source.HasProperty(LandscapeSurfaceId)) continue;
+                    var key = (source, surface, biome);
+                    if (!landscapeMaterials.TryGetValue(key, out var material))
+                    {
+                        material = new Material(source) { name = source.name + " · " + biome };
+                        material.SetVector(LandscapeSurfaceId,
+                            new Vector4((int)surface, (int)biome, (int)biome, 0f));
+                        landscapeMaterials.Add(key, material);
+                    }
+                    materials[i] = material;
+                }
+                renderer.sharedMaterials = materials;
+            }
         }
 
         /// <summary>

@@ -13,10 +13,13 @@ namespace JunkRace
     {
         [Tooltip("Куда садится игрок (центр капсулы игрока).")]
         [SerializeField] Transform sitPoint;
+        [SerializeField] float mountedYaw;
 
         /// <summary>Кто сидит. Выставляет World.ApplySit / ApplyLeaveSeat.</summary>
         public IAvatar Occupant { get; internal set; }
         public Transform SitPoint => sitPoint != null ? sitPoint : transform;
+
+        public override Quaternion MountRotation(AttachPoint point) => Quaternion.Euler(0f, mountedYaw, 0f);
 
         public override SlotType NativeSlot => SlotType.Seat;
         public override bool WorksInBody => true;   // кресло на кузове — тоже место

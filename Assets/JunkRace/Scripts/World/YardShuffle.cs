@@ -15,8 +15,8 @@ namespace JunkRace
         public const float YardHalf = 29.5f, YardDepth = 56f;   // было 21 × 40, увеличено на 40%
         const float PileRadius = 4.5f;        // модель кучи ~7.6 м + запас
         const float PileGap = 9.5f;           // между центрами куч
-        const float CorridorHalf = 6.5f;      // решётка ±3.5 м + полкорпуса + запас
-        const float CorridorDepth = 22f;      // от арки назад: два ряда решётки и разгон
+        const float CorridorHalf = 7.5f;      // решётка ±3.5 м + полкорпуса + запас
+        const float CorridorDepth = 26f;      // от арки назад: два ряда решётки и разгон
         const float PileReach = 5.3f;         // как у кучи (PileWidth / 2 + 1.5)
 
         // Место появления игроков (x от 0 до 7.5 при z = -32) и руль с креслом у старта.
@@ -289,7 +289,7 @@ namespace JunkRace
                 if (Nearest(p, piles) < PileRadius + 2f || HitsObstacle(p, 2f)) continue;
                 return p;
             }
-            return RandomInYard(rng, 2f);
+            return PickYardSide(rng, 2f);
         }
 
         /// <summary>Мелочь — вокруг случайной кучи (как раньше), но не на старте.</summary>
@@ -304,7 +304,14 @@ namespace JunkRace
                 if (!InYard(p, 1f) || BlocksStart(p, 0.5f) || HitsObstacle(p, 0.4f, 0f)) continue;
                 return p;
             }
-            return RandomInYard(rng, 1f);
+            return PickYardSide(rng, 1f);
+        }
+
+        static Vector2 PickYardSide(System.Random rng, float margin)
+        {
+            float side = rng.Next(2) == 0 ? -1f : 1f;
+            float x = Mathf.Lerp(CorridorHalf + margin, YardHalf - margin, (float)rng.NextDouble());
+            return new Vector2(side * x, Mathf.Lerp(-YardDepth + margin, -margin, (float)rng.NextDouble()));
         }
 
         /// <summary>Мешает старту: коридор решётки перед аркой или место появления игроков.</summary>

@@ -45,9 +45,8 @@ namespace JunkRace.EditorTools
         static Material CreateMaterial(Color color)
         {
             var pro = Shader.Find(ProToonShaderName);
-            if (pro != null) return MakeProMaterial(pro, color);
-
             var shader = Shader.Find(ToonShaderName);
+            if (shader == null && pro != null) return MakeProMaterial(pro, color);
             if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
             if (shader == null) shader = Shader.Find("Standard");
             return new Material(shader) { color = color };
@@ -74,7 +73,13 @@ namespace JunkRace.EditorTools
             var own = Shader.Find(ToonShaderName);
             var m = own != null ? new Material(own) { color = color } : CreateMaterial(color);
             if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", tex);
-            if (own != null) m.SetFloat("_NoiseStrength", 0f);   // у текстуры свои пятна
+            if (own != null)
+            {
+                m.SetFloat("_NoiseStrength", 0f);
+                string path = AssetDatabase.GetAssetPath(tex);
+                if (path == "Assets/Junkyard models/Models/Reel/Reel.png") m.SetFloat("_ObjectFinish", 4f);
+                if (path == "Assets/Junkyard models/Models/Block/Block.png") m.SetFloat("_ObjectFinish", 5f);
+            }
             m.name = ProMaterialName + " " + src.name;
             return m;
         }

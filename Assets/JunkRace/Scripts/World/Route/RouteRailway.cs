@@ -8,7 +8,7 @@ using UnityEngine.Rendering;
 namespace JunkRace
 {
     /// <summary>Железная дорога вдоль сгенерированной трассы. Поезд движется по общему времени хоста.</summary>
-    public sealed class RouteRailway : MonoBehaviour
+    public sealed partial class RouteRailway : MonoBehaviour
     {
         const float CrossingApproach = 28f;
         const float MaxRailGrade = 0.075f;
@@ -18,14 +18,15 @@ namespace JunkRace
         const float RailSurfaceOffset = 0.035f;
         const float YardClearance = 18f;
         const float YardApproachSide = 95f;
-        const float YardApproachBack = 280f;
+        const float PortalBehindYard = 100f;
+        const float PortalDepth = 44f;
+        const float YardApproachBack = YardShuffle.YardDepth + PortalBehindYard + PortalDepth;
         const float TrackStep = 3f;
         const float TrainScale = 2.6f;
         const float CarSpacing = 8.7f;
         const float TrackSpacing = 5.5f;
-        const int TrackCount = 3;
-        const int ReverseTrack = 2;
-        const float SecondEntryDistance = 105f;
+        const int TrackCount = 2;
+        const int ReverseTrack = 1;
         const int WagonsPerTrain = 9;
         const float Speed = 76.5f;
         const float MaxDetour = 34f;
@@ -41,10 +42,9 @@ namespace JunkRace
         readonly List<Mesh> trackMeshes = new List<Mesh>();
         Mesh trackMesh;
         (GameObject engine, GameObject wagon)[] trainModels;
-        Material material, concrete;
-        bool loop, networked;
+        Material material, trainMaterial, concrete, tunnelRock;
+        bool networked;
         float phase;
-        float secondEntryLimit = SecondEntryDistance;
         double soloStart;
 
         public int CrossingCount => crossings.Count;
@@ -70,8 +70,7 @@ namespace JunkRace
                 return null;
             }
 
-            // Ворота свалки стоят в начале трассы. Держим весь путь впереди ворот
-            // с запасом на габарит состава, включая дуги и замыкание кольца.
+            // Переезды начинаются впереди ворот. Подход к ним идёт отдельно сбоку от свалки.
             float minTrackZ = map.Start.Pos.z + YardClearance;
             var spine = BuildSpine(map, reversed, minTrackZ, out var openRoad);
             if (spine.Length < 80f) return null;
@@ -87,6 +86,10 @@ namespace JunkRace
             railway.material = new Material(Shader.Find("JunkRace/Toon")) { name = "Палитра железной дороги" };
             railway.material.SetTexture("_BaseMap", palette);
             railway.material.SetFloat("_NoiseStrength", 0f);
+            railway.trainMaterial = new Material(railway.material) { name = "Матовая палитра поездов" };
+            railway.trainMaterial.SetFloat("_ObjectFinish", 2f);
+            railway.trainMaterial.SetFloat("_NoiseScale", 2.8f);
+            railway.trainMaterial.SetFloat("_RampSoftness", 0.22f);
             railway.concrete = new Material(railway.material.shader) { color = new Color(0.48f, 0.43f, 0.38f) };
             railway.PlanSafeTrack(map, spine, openRoad, crossingSite, target, ground, minTrackZ);
             return railway;
@@ -99,20 +102,18 @@ namespace JunkRace
             int minimum = target == 4 ? 3 : target;
             var best = new List<RouteSample>();
             var bestCrossings = new List<RouteSample>();
-            bool bestLoop = false;
             int count = target;
             while (count > 0)
             {
                 var selected = PickCrossings(spine, openRoad, crossingSite, count);
                 count = selected.Count;
                 if (count == 0) break;
-                loop = map.Circuit && count % 2 == 0;
                 bool found = false;
                 for (int side = -1; side <= 1; side += 2)
                 {
                     ResetLayout();
                     LaySpine(map, spine, selected, ground, minTrackZ, side);
-                    if (!IsTrackClear(road)) continue;
+                    if (!IsTrackClear(road, map.Start.Pos)) continue;
                     if (count >= minimum)
                     {
                         PlanEntries(map);
@@ -120,7 +121,6 @@ namespace JunkRace
                     }
                     best.AddRange(rail.Samples);
                     bestCrossings.AddRange(crossings);
-                    bestLoop = loop;
                     found = true;
                     break;
                 }
@@ -143,19 +143,17 @@ namespace JunkRace
                 bestCrossings.Clear();
                 best.AddRange(rail.Samples);
                 bestCrossings.AddRange(crossings);
-                bestLoop = loop;
             }
             if (best.Count == 0)
             {
                 if (!map.Circuit) LayRoadside(map, road, ground);
-                if (map.Circuit || !IsTrackClear(road)) LayOutsideRoad(map, ground);
+                if (map.Circuit || !IsTrackClear(road, map.Start.Pos)) LayOutsideRoad(map, ground);
             }
             else
             {
                 ResetLayout();
                 foreach (var sample in best) rail.Add(sample);
                 crossings.AddRange(bestCrossings);
-                loop = bestLoop;
             }
             PlanEntries(map);
         }
@@ -173,7 +171,6 @@ namespace JunkRace
             // Сначала проверяем каждый прямой переезд независимо. Безопасные переезды
             // соединяем широкими дугами поочерёдно с двух внешних сторон трассы.
             var candidates = new List<RouteSample>();
-            loop = false;
             for (int i = 1; i + 1 < spine.Samples.Count; i++)
             {
                 var sample = spine.Samples[i];
@@ -182,7 +179,7 @@ namespace JunkRace
                 if (candidates.Exists(site => Mathf.Abs(site.Pos.z - sample.Pos.z) < 14f)) continue;
                 ResetLayout();
                 AddStraightCrossing(sample, 1, ground, reach);
-                if (IsTrackClear(road)) candidates.Add(sample);
+                if (IsTrackClear(road, map.Start.Pos)) candidates.Add(sample);
             }
 
             candidates.Sort((a, b) => a.Pos.z.CompareTo(b.Pos.z));
@@ -222,8 +219,12 @@ namespace JunkRace
                             heading = -heading;
                         }
                         if (!map.Circuit && rail.Last.Pos.z - rail.Samples[0].Pos.z < rail.Length * 0.6f) continue;
-                        if (!IsTrackClear(road)) continue;
-                        secondEntryLimit = Mathf.Min(54f, reach - 38f);
+                        var line = rail.Samples.ToArray();
+                        rail.Samples.Clear();
+                        rail.Dist.Clear();
+                        AddYardApproach(map.Start.Pos, line[0], ground, map.Circuit);
+                        foreach (var sample in line) rail.Add(sample);
+                        if (!IsTrackClear(road, map.Start.Pos)) continue;
                         return true;
                     }
                 }
@@ -267,7 +268,7 @@ namespace JunkRace
 
         static GameObject LoadTrainModel(string name) => Resources.Load<GameObject>("Railway/" + name);
 
-        static float TrackOffset(int index) => (index - 1) * TrackSpacing;
+        static float TrackOffset(int index) => (index - (TrackCount - 1) * 0.5f) * TrackSpacing;
 
         static RoutePath BuildSpine(RouteMap map, List<RoutePath> reversed, float minTrackZ, out List<bool> openRoad)
         {
@@ -477,7 +478,7 @@ namespace JunkRace
             return index;
         }
 
-        bool IsTrackClear(Dictionary<int, List<RoadStrip>> road)
+        bool IsTrackClear(Dictionary<int, List<RoadStrip>> road, Vector3 yardGate)
         {
             int steps = Mathf.CeilToInt(rail.Length / RoadScanStep);
             var positions = new Vector2[TrackCount][];
@@ -487,6 +488,11 @@ namespace JunkRace
                 for (int i = 0; i <= steps; i++)
                 {
                     var point = TrackPosition(rail.Length * i / steps, TrackOffset(lane));
+                    var yardOffset = point - yardGate;
+                    const float trainMargin = 5f;
+                    if (Mathf.Abs(yardOffset.x) < YardShuffle.YardHalf + trainMargin &&
+                        yardOffset.z > -YardShuffle.YardDepth - trainMargin && yardOffset.z < trainMargin)
+                        return false;
                     var flat = new Vector2(point.x, point.z);
                     positions[lane][i] = flat;
                     if (!road.TryGetValue(Mathf.FloorToInt(point.z / RoadBucketSize), out var strips)) continue;
@@ -530,7 +536,6 @@ namespace JunkRace
         void LayRoadside(RouteMap map, Dictionary<int, List<RoadStrip>> road, float ground)
         {
             ResetLayout();
-            loop = false;
             const float step = 6f;
             const int radius = 6;
             float startZ = map.Start.Pos.z - YardApproachBack;
@@ -584,7 +589,6 @@ namespace JunkRace
         void LayOutsideRoad(RouteMap map, float ground)
         {
             // Если рельеф не позволяет проложить безопасные переезды, оставляем поезда сбоку от карты.
-            loop = false;
             crossings.Clear();
             rail.Samples.Clear();
             rail.Dist.Clear();
@@ -673,14 +677,11 @@ namespace JunkRace
             }
 
             track.SmoothForwards();
-            if (!loop)
-                AddYardApproach(map.Start.Pos, track.Samples[0], ground, map.Circuit);
+            AddYardApproach(map.Start.Pos, track.Samples[0], ground, map.Circuit);
             foreach (var sample in track.Samples) rail.Add(sample);
 
             var last = track.Last;
-            if (loop)
-                rail.Add(rail.Samples[0]);
-            else if (!map.Circuit)
+            if (!map.Circuit)
             {
                 last.Pos += last.Forward * 50f;
                 last.Pos.z = Mathf.Max(minTrackZ, last.Pos.z);
@@ -732,32 +733,7 @@ namespace JunkRace
 
         void PlanEntries(RouteMap map)
         {
-            if (loop)
-            {
-                // Три разных укрытия на кольце, по возможности вдали от дороги и друг от друга.
-                for (int track = 0; track < TrackCount; track++)
-                {
-                    float target = rail.Length * (track + 0.5f) / TrackCount;
-                    float best = float.NegativeInfinity;
-                    entries[track] = target;
-                    for (int i = 1; i + 1 < rail.Samples.Count; i += 3)
-                    {
-                        float along = rail.Dist[i];
-                        if (Mathf.Abs(along - target) > rail.Length / (TrackCount * 3f)) continue;
-                        var position = TrackPosition(along, TrackOffset(track));
-                        if (!map.Nearest(position, true, out var road)) continue;
-                        float score = road.Distance - road.Sample.HalfWidth - Mathf.Abs(along - target) * 0.03f;
-                        if (score <= best) continue;
-                        best = score;
-                        entries[track] = along;
-                    }
-                }
-            }
-            else
-            {
-                entries[1] = Mathf.Min(secondEntryLimit, rail.Length * 0.29f);
-                entries[ReverseTrack] = map.Circuit ? FindReverseEntry(map) : rail.Length;
-            }
+            entries[ReverseTrack] = map.Circuit ? FindReverseEntry(map) : rail.Length;
 
             if (crossings.Count == 0) return;
             // Сохраняем разнесение составов у среднего переезда, независимо от точки начала рейса.
@@ -775,7 +751,7 @@ namespace JunkRace
             for (int track = 0; track < TrackCount; track++)
             {
                 float offset = (crossingDistance - entries[track]) * Direction(track);
-                crossingOffsets[track] = loop ? Mathf.Repeat(offset, rail.Length) : offset;
+                crossingOffsets[track] = offset;
             }
         }
 
@@ -817,14 +793,15 @@ namespace JunkRace
         void AddYardApproach(Vector3 yardGate, RouteSample join, float ground, bool circuit)
         {
             // Линия идёт за пределами двора и начинает поворачивать к трассе уже у ворот.
-            float side = circuit ? 1f : Mathf.Sign(join.Pos.x - yardGate.x);
+            float side = Mathf.Sign(join.Pos.x - yardGate.x);
             var far = new Vector3(yardGate.x + side * YardApproachSide, ground + RailSurfaceOffset, yardGate.z - YardApproachBack);
-            var bend = far + Vector3.forward * 250f;
+            float straightLength = YardApproachBack - 30f;
+            var bend = far + Vector3.forward * straightLength;
             var control = bend + Vector3.forward * (circuit ? 66f : 20f);
             var joinControl = join.Pos - join.Forward * 28f;
             joinControl.z = Mathf.Max(yardGate.z - 10f, joinControl.z);
 
-            for (float distance = 0f; distance < 250f; distance += TrackStep)
+            for (float distance = 0f; distance < straightLength; distance += TrackStep)
             {
                 var straight = join;
                 straight.Pos = far + Vector3.forward * distance;
@@ -839,12 +816,67 @@ namespace JunkRace
                 var c = Vector3.Lerp(joinControl, join.Pos, t);
                 sample.Pos = Vector3.Lerp(Vector3.Lerp(a, b, t), Vector3.Lerp(b, c, t), t);
                 float nearGate = Mathf.InverseLerp(yardGate.z + YardClearance, yardGate.z + 6f, sample.Pos.z);
-                float sideClearance = (YardShuffle.YardHalf + 12f) * Mathf.SmoothStep(0f, 1f, nearGate);
+                float sideClearance = (YardShuffle.YardHalf + 20f) * Mathf.SmoothStep(0f, 1f, nearGate);
                 float lateral = (sample.Pos.x - yardGate.x) * side;
                 if (lateral < sideClearance && nearGate > 0f)
                     sample.Pos.x = yardGate.x + side * sideClearance;
                 rail.Add(sample);
             }
+        }
+
+        void BuildYardTunnel()
+        {
+            var tunnel = new GameObject("Гора с железнодорожным тоннелем");
+            tunnel.transform.SetParent(transform, false);
+            tunnel.transform.position = rail.At(0f).Pos;
+            var rock = new Material(concrete) { color = new Color(0.36f, 0.35f, 0.32f) };
+            tunnelRock = rock;
+            rock.SetFloat("_NoiseStrength", 0.24f);
+            rock.SetFloat("_NoiseScale", 0.32f);
+
+            // Единая горная порода вокруг двух открытых порталов.
+            var vertices = new List<Vector3>();
+            var indices = new List<int>();
+            float[] widths = { 29f, 39f, 36f, 29f, 19f };
+            float[] heights = { 16f, 28f, 32f, 22f, 11f };
+            float[] depths = { -12f, 2f, 20f, 35f, PortalDepth };
+            for (int row = 0; row < depths.Length; row++)
+            {
+                float width = widths[row], height = heights[row], z = depths[row];
+                vertices.Add(new Vector3(-width, -3f, z));
+                vertices.Add(new Vector3(-12f, 8f, z));
+                vertices.Add(new Vector3(-width * 0.38f, height * 0.85f, z));
+                vertices.Add(new Vector3(width * 0.12f, height, z));
+                vertices.Add(new Vector3(width * 0.62f, height * 0.68f, z));
+                vertices.Add(new Vector3(12f, 8f, z));
+                vertices.Add(new Vector3(width, -3f, z));
+                if (row == 0) continue;
+                for (int column = 0; column < 6; column++)
+                {
+                    int a = (row - 1) * 7 + column;
+                    indices.AddRange(new[] { a, a + 7, a + 1, a + 1, a + 7, a + 8 });
+                }
+            }
+            FillPortalFace(vertices, indices);
+            var mesh = new Mesh { name = "Скала над железнодорожным тоннелем" };
+            mesh.SetVertices(vertices);
+            mesh.SetTriangles(indices, 0);
+            mesh.RecalculateNormals();
+            trackMeshes.Add(mesh);
+            tunnel.AddComponent<MeshFilter>().sharedMesh = mesh;
+            tunnel.AddComponent<MeshRenderer>().sharedMaterial = rock;
+
+            CoverPiece(tunnel.transform, new Vector3(0f, 3f, -6f), new Vector3(28f, 12f, 2f));
+            for (int track = 0; track < TrackCount; track++)
+            {
+                float x = TrackOffset(track);
+                CoverPiece(tunnel.transform, new Vector3(x, 7.5f, PortalDepth - 0.5f), new Vector3(5.5f, 2f, 3f));
+                CoverPiece(tunnel.transform, new Vector3(x - 2.45f, 3.25f, PortalDepth - 0.5f), new Vector3(0.6f, 6.5f, 3f));
+                CoverPiece(tunnel.transform, new Vector3(x + 2.45f, 3.25f, PortalDepth - 0.5f), new Vector3(0.6f, 6.5f, 3f));
+            }
+            CoverPiece(tunnel.transform, new Vector3(-10.5f, 3f, PortalDepth - 9f), new Vector3(5.5f, 8f, 19f));
+            CoverPiece(tunnel.transform, new Vector3(10.5f, 3f, PortalDepth - 9f), new Vector3(5.5f, 8f, 19f));
+            BuildTunnelLining(tunnel.transform);
         }
 
         void BuildEntryCover(int track)
@@ -856,19 +888,18 @@ namespace JunkRace
             cover.transform.SetPositionAndRotation(position, rotation);
             const float width = 5.2f;
             CoverPiece(cover.transform, new Vector3(0f, 4f, 0f), new Vector3(width, 8f, 16f));
-            if (loop) return;
             CoverPiece(cover.transform, new Vector3(0f, 7.5f, 16f), new Vector3(width, 2f, 16f));
             CoverPiece(cover.transform, new Vector3(-width / 2f + 0.4f, 3.5f, 16f), new Vector3(0.8f, 7f, 16f));
             CoverPiece(cover.transform, new Vector3(width / 2f - 0.4f, 3.5f, 16f), new Vector3(0.8f, 7f, 16f));
         }
 
-        void CoverPiece(Transform cover, Vector3 position, Vector3 size)
+        void CoverPiece(Transform cover, Vector3 position, Vector3 size, Material surface = null)
         {
             var piece = GameObject.CreatePrimitive(PrimitiveType.Cube);
             piece.transform.SetParent(cover, false);
             piece.transform.localPosition = position;
             piece.transform.localScale = size;
-            piece.GetComponent<MeshRenderer>().sharedMaterial = concrete;
+            piece.GetComponent<MeshRenderer>().sharedMaterial = surface != null ? surface : concrete;
             var collider = piece.GetComponent<Collider>();
             collider.enabled = false;
             Destroy(collider);
@@ -904,20 +935,21 @@ namespace JunkRace
             return false;
         }
 
-        internal IEnumerator Build(RouteMap map, float ground)
+        internal IEnumerator Build(RouteMap map, float ground, Func<Vector3, float, bool> nearRiver)
         {
             for (int i = 0; i < TrackCount; i++)
             {
-                var build = BuildTrack(map, ground, i);
+                var build = BuildTrack(map, ground, i, nearRiver);
                 while (build.MoveNext()) yield return null;
-                BuildEntryCover(i);
+                if (i == ReverseTrack) BuildEntryCover(i);
             }
 
+            BuildYardTunnel();
             foreach (var crossing in crossings) BuildCrossbucks(crossing);
             int rotations = Mathf.CeilToInt((rail.Length + WagonsPerTrain * CarSpacing) / (ServiceSpacing * TrackCount));
             for (int i = 0; i < rotations * TrackCount; i++)
             {
-                var model = trainModels[i % TrackCount];
+                var model = trainModels[(i + (int)phase) % trainModels.Length];
                 var train = new Rigidbody[WagonsPerTrain + 1];
                 train[0] = MakeCar(model.engine);
                 for (int car = 1; car < train.Length; car++)
@@ -926,7 +958,7 @@ namespace JunkRace
             }
         }
 
-        IEnumerator BuildTrack(RouteMap map, float ground, int track)
+        IEnumerator BuildTrack(RouteMap map, float ground, int track, Func<Vector3, float, bool> nearRiver)
         {
             var sourceVertices = trackMesh.vertices;
             var sourceNormals = trackMesh.normals;
@@ -935,10 +967,12 @@ namespace JunkRace
             var bounds = trackMesh.bounds;
             var pillars = new List<Bounds>();
             float trackOffset = TrackOffset(track);
-            float trackStart = !loop && Direction(track) > 0 ? entries[track] : 0f;
+            float trackStart = Direction(track) > 0 ? entries[track] : 0f;
             float length = TravelLength(track);
             int tiles = Mathf.CeilToInt(length / TrackStep);
             float tileLength = length / tiles;
+            var deckVertices = new List<Vector3>();
+            var deckTriangles = new List<int>();
             for (int first = 0; first < tiles; first += 32)
             {
                 int count = Mathf.Min(32, tiles - first);
@@ -980,6 +1014,10 @@ namespace JunkRace
                     indices[index] = v0; indices[index + 1] = v0 + 1; indices[index + 2] = v0 + 2;
                     indices[index + 3] = v0; indices[index + 4] = v0 + 2; indices[index + 5] = v0 + 3;
 
+                    if (nearRiver(sleeper, tileLength * 0.5f + 1.5f))
+                        AddBridgePanel(middle - tileLength * 0.5f, middle + tileLength * 0.5f,
+                            trackOffset, deckVertices, deckTriangles);
+
                     if ((first + tile) % 4 == 0 && sleeper.y > ground + 0.8f && map.IsClear(sleeper, 2f))
                     {
                         float height = sleeper.y - ground + 1f;
@@ -1003,6 +1041,20 @@ namespace JunkRace
                 yield return null;
             }
 
+            if (deckTriangles.Count > 0)
+            {
+                var mesh = new Mesh { name = "Плоский настил железнодорожного моста" };
+                mesh.SetVertices(deckVertices);
+                mesh.SetTriangles(deckTriangles, 0);
+                mesh.RecalculateNormals();
+                trackMeshes.Add(mesh);
+                var bridge = new GameObject("Железнодорожный мост");
+                bridge.layer = gameObject.layer;
+                bridge.transform.SetParent(transform, false);
+                bridge.AddComponent<MeshFilter>().sharedMesh = mesh;
+                bridge.AddComponent<MeshRenderer>().sharedMaterial = concrete;
+            }
+
             foreach (var pillar in pillars)
             {
                 var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -1016,6 +1068,39 @@ namespace JunkRace
                 collider.enabled = false;
                 Destroy(collider);
             }
+        }
+
+        void AddBridgePanel(float from, float to, float trackOffset, List<Vector3> vertices, List<int> triangles)
+        {
+            Pose(from, trackOffset, out var a, out var aRotation);
+            Pose(to, trackOffset, out var b, out var bRotation);
+            var leftA = aRotation * Vector3.left * 1.58f;
+            var leftB = bRotation * Vector3.left * 1.58f;
+            Vector3 top = Vector3.down * 0.045f;
+            Vector3 bottom = Vector3.down * 0.27f;
+            var al = a + leftA + top;
+            var ar = a - leftA + top;
+            var bl = b + leftB + top;
+            var br = b - leftB + top;
+            AddDeckFace(al, bl, br, ar, vertices, triangles);
+            AddDeckFace(al, al + bottom, bl + bottom, bl, vertices, triangles);
+            AddDeckFace(ar, br, br + bottom, ar + bottom, vertices, triangles);
+        }
+
+        static void AddDeckFace(Vector3 a, Vector3 b, Vector3 c, Vector3 d,
+                                List<Vector3> vertices, List<int> triangles)
+        {
+            int i = vertices.Count;
+            vertices.Add(a);
+            vertices.Add(b);
+            vertices.Add(c);
+            vertices.Add(d);
+            triangles.Add(i);
+            triangles.Add(i + 1);
+            triangles.Add(i + 2);
+            triangles.Add(i);
+            triangles.Add(i + 2);
+            triangles.Add(i + 3);
         }
 
         void BuildCrossbucks(RouteSample crossing)
@@ -1057,7 +1142,7 @@ namespace JunkRace
             {
                 bounds.Encapsulate(renderer.bounds);
                 var materials = renderer.sharedMaterials;
-                for (int i = 0; i < materials.Length; i++) materials[i] = material;
+                for (int i = 0; i < materials.Length; i++) materials[i] = trainMaterial;
                 renderer.sharedMaterials = materials;
             }
 
@@ -1069,7 +1154,6 @@ namespace JunkRace
                 var box = car.AddComponent<BoxCollider>();
                 box.center = car.transform.InverseTransformPoint(bounds.center);
                 box.size = bounds.size / TrainScale * 0.88f;
-                body.interpolation = RigidbodyInterpolation.Interpolate;
                 body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
             }
             car.SetActive(false);
@@ -1092,15 +1176,54 @@ namespace JunkRace
                 DriveServices(net.ServerTime.Time, false);
         }
 
+        internal float BotSpeedLimit(Vector3 position, Vector3 forward, float speed)
+        {
+            float limit = float.PositiveInfinity;
+            foreach (var crossing in crossings)
+            {
+                Vector3 offset = crossing.Pos - position;
+                float distance = Vector3.Dot(offset, forward);
+                if (distance < 2f || distance > Mathf.Max(40f, speed * 3f) ||
+                    offset.sqrMagnitude - distance * distance > 16f * 16f) continue;
+                double clock = Time.fixedTimeAsDouble - soloStart;
+                float eta = distance / Mathf.Max(speed, 9f);
+                bool busy = false;
+                for (float look = Mathf.Max(0f, eta - 1.4f); look <= eta + 1.1f && !busy; look += 0.25f)
+                {
+                    for (int service = 0; service < services.Count && !busy; service++)
+                    {
+                        int track = service % TrackCount;
+                        float head = ServiceDistance(clock + look, service, track);
+                        for (int car = 0; car < services[service].Length; car++)
+                        {
+                            float along = head - car * CarSpacing;
+                            if (along < 0f || along > TravelLength(track)) continue;
+                            Vector3 train = TrackPosition(entries[track] + Direction(track) * along, TrackOffset(track));
+                            if ((train - crossing.Pos).sqrMagnitude > 14f * 14f) continue;
+                            busy = true;
+                            break;
+                        }
+                    }
+                }
+                if (busy) limit = Mathf.Min(limit, Mathf.Sqrt(9f * Mathf.Max(0f, distance - 12f)));
+            }
+            return limit;
+        }
+
+        float ServiceDistance(double clock, int service, int track)
+        {
+            float cycleLength = ServiceSpacing * services.Count;
+            double distance = clock * Speed + phase - ServiceSpacing * service + crossingOffsets[track];
+            return (float)(distance - Math.Floor(distance / cycleLength) * cycleLength);
+        }
+
         void DriveServices(double clock, bool simulatePhysics)
         {
             if (services.Count == 0) return;
-            float cycleLength = ServiceSpacing * services.Count;
             for (int i = 0; i < services.Count; i++)
             {
                 int track = i % TrackCount;
-                double distance = clock * Speed + phase - ServiceSpacing * i + crossingOffsets[track];
-                float head = (float)(distance - Math.Floor(distance / cycleLength) * cycleLength);
+                float head = ServiceDistance(clock, i, track);
                 var train = services[i];
                 for (int car = 0; car < train.Length; car++)
                 {
@@ -1120,26 +1243,29 @@ namespace JunkRace
 
             TrainPose(track, along, out var position, out var rotation);
             position += Vector3.up * 0.1f;
-            if (!simulatePhysics)
+            if (!simulatePhysics || !car.gameObject.activeSelf || (car.position - position).sqrMagnitude > 100f)
             {
+                // При появлении сбрасываем буфер интерполяции и синхронизируем Transform
+                // до включения рендереров. Старый кадр больше не возвращает вагон к началу сцены.
+                car.interpolation = RigidbodyInterpolation.None;
                 car.transform.SetPositionAndRotation(position, rotation);
                 if (!car.gameObject.activeSelf) car.gameObject.SetActive(true);
+                if (simulatePhysics)
+                {
+                    car.position = position;
+                    car.rotation = rotation;
+                }
+                return;
             }
-            else if (!car.gameObject.activeSelf || (car.position - position).sqrMagnitude > 100f)
-            {
-                car.position = position;
-                car.rotation = rotation;
-                car.gameObject.SetActive(true);
-            }
-            else
-            {
-                car.MovePosition(position);
-                car.MoveRotation(rotation);
-            }
+
+            if (car.interpolation != RigidbodyInterpolation.Interpolate)
+                car.interpolation = RigidbodyInterpolation.Interpolate;
+            car.MovePosition(position);
+            car.MoveRotation(rotation);
         }
 
         float TravelLength(int track) =>
-            loop ? rail.Length : Direction(track) < 0 ? entries[track] : rail.Length - entries[track];
+            Direction(track) < 0 ? entries[track] : rail.Length - entries[track];
 
         void TrainPose(int track, float along, out Vector3 position, out Quaternion rotation)
         {
@@ -1150,14 +1276,13 @@ namespace JunkRace
 
         Vector3 TrackPosition(float along, float trackOffset)
         {
-            float distance = loop ? Mathf.Repeat(along, rail.Length) : along;
-            var tangent = RoutePoint(distance + 6f) - RoutePoint(distance - 6f);
+            var tangent = RoutePoint(along + 6f) - RoutePoint(along - 6f);
             tangent.y = 0f;
             var right = Vector3.Cross(Vector3.up, tangent.normalized);
-            return rail.At(distance).Pos + right * trackOffset;
+            return rail.At(along).Pos + right * trackOffset;
         }
 
-        Vector3 RoutePoint(float along) => rail.At(loop ? Mathf.Repeat(along, rail.Length) : along).Pos;
+        Vector3 RoutePoint(float along) => rail.At(along).Pos;
 
         void Pose(float along, float trackOffset, out Vector3 position, out Quaternion rotation)
         {
@@ -1170,7 +1295,12 @@ namespace JunkRace
         {
             foreach (var mesh in trackMeshes) Destroy(mesh);
             if (material != null) Destroy(material);
+            if (trainMaterial != null) Destroy(trainMaterial);
             if (concrete != null) Destroy(concrete);
+            if (tunnelRock != null) Destroy(tunnelRock);
+            if (tunnelLining != null) Destroy(tunnelLining);
+            if (railBedMaterial != null) Destroy(railBedMaterial);
+            if (vergeGrass != null) Destroy(vergeGrass);
         }
     }
 }

@@ -132,29 +132,55 @@ namespace JunkRace
             Vector3 wheelBottom = p - Vector3.up * radius * 0.6f;
             if (WaterZone.TryGetDepth(wheelBottom, out float waterDepth))
                 WaterFx.WheelSpray(wheelBottom + Vector3.up * waterDepth, vel, radius, dt);
-            if (!grounded || hit.collider == null || IsWater(hit.collider)) { dustDebt = 0f; WheelTracks.Break(trail); return; }
             float speed = vel.magnitude;
-            if (speed > 0.5f) WheelTracks.Touch(trail, hit.point, hit.normal, vel, halfWidth > 0f ? halfWidth : radius * 0.4f, WheelDust.SurfaceColor(hit));
-            // Разгон — сглаженное ускорение колеса: на старте и при наборе скорости пыли много, в ровной езде — чуть-чуть.
-            float accel = dt > 1e-4f ? (speed - lastSpeed) / dt : 0f;
+            if (!grounded || hit.collider == null || IsWater(hit.collider) || speed > 80f ||
+                (hit.collider.name.StartsWith("Дорога_", System.StringComparison.Ordinal) &&
+                 RouteGenerator.Instance != null &&
+                 RouteGenerator.Instance.ActiveRailway?.IsWoodenCrossing(hit.point) == true))
+            {
+                dustDebt = 0f;
+                lastSpeed = speed > 80f ? 0f : speed;
+                dustAccel = 0f;
+                WheelTracks.Break(trail);
+                return;
+            }
+
+            var flat = Vector3.ProjectOnPlane(vel, hit.normal);
+            speed = flat.magnitude;
+            var car = Vehicle.transform;
+            var steering = Quaternion.AngleAxis(wheelSteerAngle, car.up);
+            var forward = Vector3.ProjectOnPlane(steering * car.forward, hit.normal).normalized;
+            float forwardSpeed = Vector3.Dot(flat, forward);
+            float slideSpeed = (flat - forward * forwardSpeed).magnitude;
+            float acceleration = dt > 1e-4f ? (speed - lastSpeed) / dt : 0f;
             lastSpeed = speed;
-            dustAccel = Mathf.Lerp(dustAccel, Mathf.Max(0f, accel), 1f - Mathf.Exp(-dt * 6f));
-            if (speed < 1f || speed > 80f) { dustDebt = 0f; return; }
+            float throttle = Vehicle.HasDriver ? Vehicle.Input.Throttle : 0f;
+            bool braking = throttle * forwardSpeed < -0.5f ||
+                (Vehicle.HasDriver && Vehicle.Input.Handbrake &&
+                 car.InverseTransformPoint(p).z < Vehicle.Body.centerOfMass.z);
+            float launch = Mathf.Max(0f, acceleration) * Mathf.Abs(throttle);
+            dustAccel = Mathf.Lerp(dustAccel, launch, 1f - Mathf.Exp(-dt * 8f));
+
+            float slide = Mathf.InverseLerp(1.1f, 5.5f, slideSpeed);
+            float brake = braking ? Mathf.InverseLerp(1f, 8f, speed) : 0f;
+            float action = WheelAction(dustAccel, slide, brake);
+            if (speed < 0.55f) { dustDebt = 0f; return; }
+
+            Color surface = WheelDust.SurfaceColor(hit);
+            WheelTracks.Touch(trail, hit.point, hit.normal, flat, halfWidth > 0f ? halfWidth : radius * 0.4f, surface, action);
             float size = Mathf.Clamp(radius / 0.4f, 0.6f, 1.6f);
-            float cruise = Mathf.Clamp(speed - 4f, 0f, 20f) * 0.35f;   // ~2 облачка/с на 36 км/ч
-            float launch = Mathf.Min(dustAccel, 12f) * 4f;             // разгон 5 м/с² → ~20 облачков/с
-            dustDebt += (cruise + launch) * size * dt;
-            int n = Mathf.FloorToInt(dustDebt);
-            if (n <= 0) return;
-            dustDebt -= n;
-            Color c = WheelDust.SurfaceColor(hit);
-            // Серое (гравий, щебёнка) — с камешками; зелёное (трава) — без пыли столбом, только немного.
-            float sat = Mathf.Max(c.r, Mathf.Max(c.g, c.b)) - Mathf.Min(c.r, Mathf.Min(c.g, c.b));
-            bool grass = c.g > c.r * 1.1f && c.g > c.b;
-            bool stones = sat < 0.12f || c.r > c.g * 1.15f;
-            if (grass) n = Mathf.Max(1, n / 3);
-            WheelDust.Emit(hit.point, vel, hit.normal, c, n, stones);
+            bool grass = surface.g > surface.r * 1.1f && surface.g > surface.b;
+            float cruise = Mathf.Clamp(speed - 3f, 0f, 18f) * 0.22f;
+            dustDebt += (cruise + action * 19f) * size * (grass ? 0.35f : 1f) * dt;
+            int count = Mathf.Min(6, Mathf.FloorToInt(dustDebt));
+            if (count <= 0) return;
+            dustDebt -= count;
+            bool stones = !grass && action > 0.5f && surface.r > surface.g * 1.12f;
+            WheelDust.Emit(hit.point, flat, hit.normal, surface, count, stones, action);
         }
+
+        static float WheelAction(float acceleration, float slide, float brake) =>
+            Mathf.Max(Mathf.InverseLerp(1.2f, 8f, acceleration) * 0.88f, Mathf.Max(slide, brake * 0.8f));
 
         /// <summary>
         /// Сдвиг шины к корпусу: точка крепления — на MountOutset от борта, а тонкая шина (люк) туда не дотягивается

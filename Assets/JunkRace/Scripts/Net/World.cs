@@ -166,7 +166,7 @@ namespace JunkRace
         /// <summary>
         /// Хост: машина становится этого игрока. У игрока одна машина — прежнюю отпускаем (её может взять другой).
         /// </summary>
-        static void ServerClaim(ulong id, Vehicle v)
+        internal static void ServerClaim(ulong id, Vehicle v)
         {
             if (v == null || v.OwnerId == id) return;
             foreach (var other in Vehicle.All)

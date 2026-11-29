@@ -1688,6 +1688,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 5
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -4772,6 +4773,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -4849,6 +4851,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -6495,6 +6498,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -8662,6 +8666,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -8707,6 +8712,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -8922,6 +8928,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 5
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -11179,6 +11186,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -11632,6 +11640,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 4
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -12899,11 +12908,10 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: JR Toon
-  m_Shader: {fileID: 4800000, guid: 1035ba4200ea08f41befac01b4c9d952, type: 3}
+  m_Shader: {fileID: 4800000, guid: 3805d05efa3124386b1c820f759f22db, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords:
-  - _RECEIVE_SHADOWS_ON
+  m_ValidKeywords: []
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
@@ -12966,7 +12974,7 @@ Material:
     - _WorkflowMode: 1
     - _ZWrite: 1
     m_Colors:
-    - _BaseColor: {r: 1, g: 0.7416199, b: 0.31622776, a: 1}
+    - _BaseColor: {r: 1, g: 0.5500001, b: 0.1, a: 1}
     - _DiffuseThresholds: {r: -0.05, g: 0.1, b: 0, a: 0}
     - _LightTint: {r: 1, g: 1, b: 1, a: 1}
     - _MiddleTint: {r: 0.75, g: 0.75, b: 0.8, a: 1}
@@ -13963,6 +13971,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -19863,6 +19872,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -20330,6 +20340,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -21038,6 +21049,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -23291,6 +23303,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -23923,6 +23936,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -24807,11 +24821,10 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: JR Toon
-  m_Shader: {fileID: 4800000, guid: 1035ba4200ea08f41befac01b4c9d952, type: 3}
+  m_Shader: {fileID: 4800000, guid: 3805d05efa3124386b1c820f759f22db, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords:
-  - _RECEIVE_SHADOWS_ON
+  m_ValidKeywords: []
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
@@ -26242,6 +26255,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -26677,6 +26691,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -28038,6 +28053,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -28608,6 +28624,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -33015,6 +33032,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 4
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -33126,6 +33144,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -33171,6 +33190,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -36701,6 +36721,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -37490,11 +37511,10 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: JR Toon
-  m_Shader: {fileID: 4800000, guid: 1035ba4200ea08f41befac01b4c9d952, type: 3}
+  m_Shader: {fileID: 4800000, guid: 3805d05efa3124386b1c820f759f22db, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords:
-  - _RECEIVE_SHADOWS_ON
+  m_ValidKeywords: []
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
@@ -37557,7 +37577,7 @@ Material:
     - _WorkflowMode: 1
     - _ZWrite: 1
     m_Colors:
-    - _BaseColor: {r: 0.70710677, g: 0.70710677, b: 0.70710677, a: 1}
+    - _BaseColor: {r: 0.5, g: 0.5, b: 0.5, a: 1}
     - _DiffuseThresholds: {r: -0.05, g: 0.1, b: 0, a: 0}
     - _LightTint: {r: 1, g: 1, b: 1, a: 1}
     - _MiddleTint: {r: 0.75, g: 0.75, b: 0.8, a: 1}
@@ -37598,6 +37618,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -40405,6 +40426,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 4
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -42634,11 +42656,10 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: JR Toon
-  m_Shader: {fileID: 4800000, guid: 1035ba4200ea08f41befac01b4c9d952, type: 3}
+  m_Shader: {fileID: 4800000, guid: 3805d05efa3124386b1c820f759f22db, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords:
-  - _RECEIVE_SHADOWS_ON
+  m_ValidKeywords: []
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
@@ -45850,6 +45871,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -45927,6 +45949,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -46566,6 +46589,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -47262,6 +47286,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 4
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -47429,6 +47454,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -48485,6 +48511,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -49183,6 +49210,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -49276,6 +49304,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -50750,6 +50779,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -51193,6 +51223,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 4
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -53512,11 +53543,10 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: JR Toon
-  m_Shader: {fileID: 4800000, guid: 1035ba4200ea08f41befac01b4c9d952, type: 3}
+  m_Shader: {fileID: 4800000, guid: 3805d05efa3124386b1c820f759f22db, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords:
-  - _RECEIVE_SHADOWS_ON
+  m_ValidKeywords: []
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
@@ -54902,6 +54932,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -58983,6 +59014,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -61213,6 +61245,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -61486,6 +61519,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -62701,6 +62735,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -63975,6 +64010,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -65398,6 +65434,7 @@ MonoBehaviour:
     \u0414\u0435\u0440\u0436\u0438\u0442\u0441\u044F \u0441\u0440\u0435\u0434\u043D\u0435.
     \u0412\u044B\u0433\u043B\u044F\u0434\u0438\u0442\u2026 \u0441\u043C\u0435\u043B\u043E."
   sitPoint: {fileID: 669447418}
+  mountedYaw: 180
 --- !u!54 &1089126880
 Rigidbody:
   m_ObjectHideFlags: 0
@@ -68730,6 +68767,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 4
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -68872,6 +68910,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -69029,6 +69068,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 4
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -69560,6 +69600,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -73117,6 +73158,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -73550,6 +73592,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -76493,6 +76536,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -81962,6 +82006,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -83249,6 +83294,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 5
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -86194,6 +86240,7 @@ MonoBehaviour:
     \u0414\u0435\u0440\u0436\u0438\u0442\u0441\u044F \u0441\u0440\u0435\u0434\u043D\u0435.
     \u0412\u044B\u0433\u043B\u044F\u0434\u0438\u0442\u2026 \u0441\u043C\u0435\u043B\u043E."
   sitPoint: {fileID: 769000616}
+  mountedYaw: 180
 --- !u!54 &1427556666
 Rigidbody:
   m_ObjectHideFlags: 0
@@ -86577,6 +86624,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -87626,6 +87674,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 4
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -90498,11 +90547,10 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: JR Toon
-  m_Shader: {fileID: 4800000, guid: 1035ba4200ea08f41befac01b4c9d952, type: 3}
+  m_Shader: {fileID: 4800000, guid: 3805d05efa3124386b1c820f759f22db, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords:
-  - _RECEIVE_SHADOWS_ON
+  m_ValidKeywords: []
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
@@ -90565,7 +90613,7 @@ Material:
     - _WorkflowMode: 1
     - _ZWrite: 1
     m_Colors:
-    - _BaseColor: {r: 0.591608, g: 0.591608, b: 0.591608, a: 0.7}
+    - _BaseColor: {r: 0.35, g: 0.35, b: 0.35, a: 0.7}
     - _DiffuseThresholds: {r: -0.05, g: 0.1, b: 0, a: 0}
     - _LightTint: {r: 1, g: 1, b: 1, a: 1}
     - _MiddleTint: {r: 0.75, g: 0.75, b: 0.8, a: 1}
@@ -91791,6 +91839,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 5
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -92571,6 +92620,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -92844,6 +92894,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -94032,6 +94083,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -95317,6 +95369,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -95891,6 +95944,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -98367,6 +98421,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 5
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -101002,6 +101057,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 5
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -101127,6 +101183,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -101266,6 +101323,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -102405,6 +102463,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -103182,6 +103241,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 5
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -106789,6 +106849,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 4
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -107853,6 +107914,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -110079,6 +110141,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -111142,6 +111205,7 @@ MonoBehaviour:
     \u0414\u0435\u0440\u0436\u0438\u0442\u0441\u044F \u0441\u0440\u0435\u0434\u043D\u0435.
     \u0412\u044B\u0433\u043B\u044F\u0434\u0438\u0442\u2026 \u0441\u043C\u0435\u043B\u043E."
   sitPoint: {fileID: 1219658600}
+  mountedYaw: 180
 --- !u!54 &1840384502
 Rigidbody:
   m_ObjectHideFlags: 0
@@ -112814,6 +112878,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -113705,6 +113770,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -114212,6 +114278,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 5
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -116223,6 +116290,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 5
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -118517,6 +118585,7 @@ Material:
     - _SpecSize: 0.03
     - _SpecStrength: 0.15
     m_Colors:
+    - _LandscapeSurface: {r: 5, g: 0, b: 0, a: 0}
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
     - _RimColor: {r: 1, g: 0.95, b: 0.85, a: 1}
     - _ShadowColor: {r: 0.41999996, g: 0.45, b: 0.65, a: 1}
@@ -121561,6 +121630,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -121606,6 +121676,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _ObjectFinish: 3
     - _AmbientStrength: 0.6
     - _Cutoff: 0.5
     - _NoiseScale: 1.2
@@ -127002,11 +127073,10 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: JR Toon
-  m_Shader: {fileID: 4800000, guid: 1035ba4200ea08f41befac01b4c9d952, type: 3}
+  m_Shader: {fileID: 4800000, guid: 3805d05efa3124386b1c820f759f22db, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords:
-  - _RECEIVE_SHADOWS_ON
+  m_ValidKeywords: []
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
@@ -127069,7 +127139,7 @@ Material:
     - _WorkflowMode: 1
     - _ZWrite: 1
     m_Colors:
-    - _BaseColor: {r: 0.9909252, g: 0.7668933, b: 0.4115431, a: 1}
+    - _BaseColor: {r: 0.9819328, g: 0.5881253, b: 0.1693677, a: 1}
     - _DiffuseThresholds: {r: -0.05, g: 0.1, b: 0, a: 0}
     - _LightTint: {r: 1, g: 1, b: 1, a: 1}
     - _MiddleTint: {r: 0.75, g: 0.75, b: 0.8, a: 1}
@@ -128104,11 +128174,10 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: JR Toon
-  m_Shader: {fileID: 4800000, guid: 1035ba4200ea08f41befac01b4c9d952, type: 3}
+  m_Shader: {fileID: 4800000, guid: 3805d05efa3124386b1c820f759f22db, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords:
-  - _RECEIVE_SHADOWS_ON
+  m_ValidKeywords: []
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
@@ -128171,7 +128240,7 @@ Material:
     - _WorkflowMode: 1
     - _ZWrite: 1
     m_Colors:
-    - _BaseColor: {r: 0.78614974, g: 0.62919086, b: 0.4700173, a: 1}
+    - _BaseColor: {r: 0.6180314, g: 0.3958811, b: 0.2209163, a: 1}
     - _DiffuseThresholds: {r: -0.05, g: 0.1, b: 0, a: 0}
     - _LightTint: {r: 1, g: 1, b: 1, a: 1}
     - _MiddleTint: {r: 0.75, g: 0.75, b: 0.8, a: 1}
@@ -130426,11 +130495,10 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: JR Toon
-  m_Shader: {fileID: 4800000, guid: 1035ba4200ea08f41befac01b4c9d952, type: 3}
+  m_Shader: {fileID: 4800000, guid: 3805d05efa3124386b1c820f759f22db, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords:
-  - _RECEIVE_SHADOWS_ON
+  m_ValidKeywords: []
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
@@ -130493,7 +130561,7 @@ Material:
     - _WorkflowMode: 1
     - _ZWrite: 1
     m_Colors:
-    - _BaseColor: {r: 0.80414975, g: 0.6984263, b: 0.5184164, a: 1}
+    - _BaseColor: {r: 0.6466568, g: 0.4877993, b: 0.2687556, a: 1}
     - _DiffuseThresholds: {r: -0.05, g: 0.1, b: 0, a: 0}
     - _LightTint: {r: 1, g: 1, b: 1, a: 1}
     - _MiddleTint: {r: 0.75, g: 0.75, b: 0.8, a: 1}
