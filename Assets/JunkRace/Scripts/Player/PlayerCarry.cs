@@ -153,6 +153,7 @@ namespace JunkRace
 
         void OnDestroy()
         {
+            PartHighlight.Clear();
             paint?.Destroy();
             foreach (var m in markers) if (m) Destroy(m);
             if (ghost) Destroy(ghost.gameObject);
@@ -168,6 +169,7 @@ namespace JunkRace
             {
                 if (searchPile != null && !waitingResult) CancelSearch(null);
                 LookTarget = null;
+                PartHighlight.Set(null);
                 LookPile = null;
                 snapTarget = null;
                 shownPoints.Clear();
@@ -177,6 +179,7 @@ namespace JunkRace
             }
 
             LookTarget = Held == null ? FindGrabbable() : null;
+            PartHighlight.Set(LookTarget);   // деталь под прицелом подсвечиваем — видно, что можно взять
             LookPile = Held == null && LookTarget == null ? FindPile() : null;
             CollectFreePoints();
             snapTarget = Held != null ? FindSnapTarget() : null;

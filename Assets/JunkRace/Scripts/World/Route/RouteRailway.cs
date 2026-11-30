@@ -1299,8 +1299,7 @@ namespace JunkRace
             if (concrete != null) Destroy(concrete);
             if (tunnelRock != null) Destroy(tunnelRock);
             if (tunnelLining != null) Destroy(tunnelLining);
-            if (railBedMaterial != null) Destroy(railBedMaterial);
-            if (vergeGrass != null) Destroy(vergeGrass);
+            foreach (var m in dressingMaterials) if (m != null) Destroy(m);
         }
     }
 }

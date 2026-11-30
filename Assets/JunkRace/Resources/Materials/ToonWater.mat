@@ -25,15 +25,21 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _DepthMax: 1.8
-    - _FoamDistance: 0.45
+    - _DepthMax: 2.1
+    - _FoamDistance: 0.38
     - _RippleScale: 0.45
     - _RippleSpeed: 0.55
-    - _RippleStrength: 0.35
+    - _RippleStrength: 0.3
     - _Sparkle: 1
+    - _ShoreDepth: 0.75
+    - _BandCount: 2.6
+    - _BandSpeed: 0.3
+    - _BandNoise: 0.3
+    - _SwashSpeed: 0.1
+    - _CellScale: 1.6
     m_Colors:
-    - _DeepColor: {r: 0.06999998, g: 0.32999998, b: 0.68, a: 0.93}
-    - _FoamColor: {r: 1, g: 1, b: 1, a: 0.95}
-    - _ShallowColor: {r: 0.35999998, g: 0.86, b: 0.86, a: 0.55}
+    - _DeepColor: {r: 0.11, g: 0.38, b: 0.62, a: 0.9}
+    - _FoamColor: {r: 0.97, g: 0.98, b: 0.99, a: 0.85}
+    - _ShallowColor: {r: 0.38, g: 0.82, b: 0.8, a: 0.55}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

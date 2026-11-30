@@ -44,6 +44,8 @@ namespace JunkRace
         bool bodyHidden;
         UiPainter crossPaint;   // прицел — через UGUI (IMGUI в Linear выбеливал)
         static readonly UiPainter.Style CrossStyle = new UiPainter.Style(22, new Color(1f, 1f, 1f, 0.8f), TextAnchor.MiddleCenter, wrap: false);
+        /// <summary>Тёплый прицел, когда под ним деталь, которую можно взять.</summary>
+        static readonly UiPainter.Style CrossHotStyle = new UiPainter.Style(24, new Color(1f, 0.78f, 0.35f, 0.95f), TextAnchor.MiddleCenter, wrap: false);
 
         void Start()
         {
@@ -325,7 +327,11 @@ namespace JunkRace
             crossPaint ??= new UiPainter("Прицел", 12);
             crossPaint.Begin();
             if (firstPerson && !InGameMenu.IsOpen && player != null)
-                crossPaint.Label(new Rect(Screen.width / 2f - 20f, Screen.height / 2f - 20f, 40f, 40f), "+", CrossStyle);
+            {
+                bool hot = carry != null && carry.LookTarget != null;
+                crossPaint.Label(new Rect(Screen.width / 2f - 20f, Screen.height / 2f - 20f, 40f, 40f), "+",
+                    hot ? CrossHotStyle : CrossStyle);
+            }
             crossPaint.End();
         }
 

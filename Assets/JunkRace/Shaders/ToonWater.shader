@@ -124,33 +124,36 @@ Shader "JunkRace/Toon Water"
                 float2 xz = input.positionWS.xz * _RippleScale;
                 float n1 = Noise(xz + float2(t, t * 0.6));
                 float n2 = Noise(xz * 1.7 - float2(t * 0.8, -t * 0.5));
-                float ripple = n1 + n2;   // 0..2
 
                 // Цвет по глубине: мелко — бирюза, глубоко — синь; две ступени — мультяшно, без «грязной» середины.
                 float dt = saturate(depth / _DepthMax);
                 dt = smoothstep(0.0, 1.0, dt);
                 half4 water = lerp(_ShallowColor, _DeepColor, dt);
 
-                // Прожилки ряби: узкие светлые полосы на гребнях шума.
-                half streak = smoothstep(1.18, 1.24, ripple) * (1.0 - smoothstep(1.34, 1.42, ripple));
+                // Прожилки ряби: мягкие полосы, вытянутые вдоль течения.
+                // Растянутый шум даёт длинные волосяные линии вместо колец-контуров.
+                float2 sPos = float2(xz.x * 0.5 - t * 1.3, xz.y * 2.4);
+                float sN = Noise(sPos) + 0.6 * Noise(sPos * 2.1 + 5.0);
+                half streak = smoothstep(0.98, 1.1, sN) * (1.0 - smoothstep(1.18, 1.38, sN));
                 water.rgb = lerp(water.rgb, half3(0.85, 0.97, 1.0), streak * _RippleStrength);
 
-                // Пена у кромки и вокруг всего, что торчит из воды: чем мельче, тем больше; край рваный.
+                // Пена у кромки и вокруг всего, что торчит из воды: чем мельче, тем больше; край мягкий и рваный.
                 float edge = 1.0 - saturate(depth / _FoamDistance);
-                half foam = step(0.55 + (n1 - 0.5) * 0.6, edge);
+                half foam = smoothstep(0.5, 0.9, edge + (n1 - 0.5) * 0.5);
 
                 // Береговая линия: 0 — глубоко, 1 — у самой кромки.
                 float shore = 1.0 - saturate(depth / _ShoreDepth);
-                // Накатывающие полосы: бегут к берегу, рваные от шума, у кромки ярче; дальше — распадаются пятнами.
-                float x = shore + (n1 - 0.5) * _BandNoise;
+                // Накатывающие полосы: бегут к берегу; сдвиг по мировой x рвёт кольца вокруг ям.
+                float x = shore + (n1 - 0.5) * _BandNoise + input.positionWS.x * 0.015;
                 float b = frac(x * _BandCount - _Time.y * _BandSpeed);
                 half band = smoothstep(0.0, 0.06, b) * (1.0 - smoothstep(0.12, 0.22, b));
                 band *= smoothstep(0.12, 0.65, shore);
                 float cells = Cells(input.positionWS.xz * _CellScale + float2(t * 0.3, 0.0));
-                band *= step(0.3, cells + shore * 0.55);
+                band *= smoothstep(0.2, 0.5, cells + shore * 0.55);
                 // Прибой: кромка пены набегает и откатывается.
                 float wave = cos(_Time.y * _SwashSpeed * 6.2831853) * 0.5 + 0.5;
-                half swash = step(lerp(0.8, 0.95, wave), shore + (n2 - 0.5) * 0.08);
+                float swashEdge = lerp(0.8, 0.95, wave);
+                half swash = smoothstep(swashEdge - 0.06, swashEdge + 0.06, shore + (n2 - 0.5) * 0.1);
                 foam = max(foam, max(band, swash));
 
                 // Свет: солнце (или луна) сверху + окружающий; вода сама немного светится цветом неба.

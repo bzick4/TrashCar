@@ -570,7 +570,7 @@ namespace JunkRace
             if (ActiveRailway != null)
             {
                 Physics.SyncTransforms();
-                ActiveRailway.DressForestCrossing(map);
+                ActiveRailway.DressCrossings(map);
             }
 
             // Веб (телефон в Telegram): склейка копирует меши всей трассы разом — пик памяти, на котором

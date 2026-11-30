@@ -6,25 +6,32 @@ namespace JunkRace
 {
     public sealed partial class RouteRailway
     {
-        Material railBedMaterial;
         Material tunnelLining;
-        Material vergeGrass;
-        readonly List<Vector3> crossingBedCenters = new();
-        Bounds crossingBedBounds;
+        readonly List<Material> dressingMaterials = new();
+        readonly List<Vector3> dressedCrossings = new();
+        readonly List<List<Vector3>> dressedBedCenters = new();
+        readonly List<Bounds> dressedBedBounds = new();
 
-        internal void DressForestCrossing(RouteMap map)
+        /// <summary>
+        /// Оформить все переезды: щебень и деревянный настил поверх дороги, траву по краям.
+        /// Цвета — по биому переезда; над тоннелем и над обрывом (рельсы сильно выше/ниже дороги) не оформляем.
+        /// </summary>
+        internal void DressCrossings(RouteMap map)
         {
             var shader = Resources.Load<Shader>("Environment/RailBed");
             if (shader == null) return;
 
             foreach (var crossing in crossings)
             {
-                if (crossing.Biome != Biome.Forest || !map.Nearest(crossing.Pos, true, out var road)
+                if (!map.Nearest(crossing.Pos, true, out var road)
                     || !road.Sample.Road || road.Sample.Bridge) continue;
-
                 float along = Mathf.Clamp(NearestRailDistance(crossing.Pos), 0f, rail.Length);
-                BuildRailBed(map, along, shader);
-                break;
+                // Над тоннелем рельсы уходят глубоко под дорогу — настил там не нужен.
+                if (Mathf.Abs(rail.At(along).Pos.y - crossing.Pos.y) > 3f) continue;
+                // Дубликаты одной и той же точки (обе ветки планировщика могли добавить переезд).
+                if (dressedCrossings.Exists(p => (p - crossing.Pos).sqrMagnitude < 15f * 15f)) continue;
+                BuildRailBed(map, along, shader, crossing.Biome);
+                dressedCrossings.Add(crossing.Pos);
             }
         }
 
@@ -44,14 +51,43 @@ namespace JunkRace
             return along;
         }
 
-        void BuildRailBed(RouteMap map, float crossingDistance, Shader shader)
+        /// <summary>Палитра переезда по биому: щебень, доски настила, трава у края.</summary>
+        static void BedPalette(Biome biome, out Color bed, out Color board, out Color grass)
         {
+            switch (biome)
+            {
+                case Biome.Snow:
+                    bed = new Color(0.76f, 0.80f, 0.85f);
+                    board = new Color(0.46f, 0.42f, 0.39f);
+                    grass = new Color(0.84f, 0.87f, 0.90f);
+                    break;
+                case Biome.Mountains:
+                    bed = new Color(0.50f, 0.49f, 0.47f);
+                    board = new Color(0.45f, 0.39f, 0.34f);
+                    grass = new Color(0.34f, 0.36f, 0.25f);
+                    break;
+                case Biome.Desert:
+                    bed = new Color(0.67f, 0.59f, 0.45f);
+                    board = new Color(0.58f, 0.47f, 0.34f);
+                    grass = new Color(0.60f, 0.54f, 0.30f);
+                    break;
+                default: // лес — как в пробе
+                    bed = new Color(0.49f, 0.445f, 0.38f);
+                    board = new Color(0.48f, 0.37f, 0.27f);
+                    grass = new Color(0.36f, 0.42f, 0.22f);
+                    break;
+            }
+        }
+
+        void BuildRailBed(RouteMap map, float crossingDistance, Shader shader, Biome biome)
+        {
+            BedPalette(biome, out var bedColor, out var boardColor, out var grassColor);
             const float reach = 31f, step = 0.8f;
             float start = Mathf.Max(0f, crossingDistance - reach);
             float end = Mathf.Min(rail.Length, crossingDistance + reach);
             int count = Mathf.CeilToInt((end - start) / step);
             if (count == 0) return;
-            crossingBedCenters.Clear();
+            var centers = new List<Vector3>();
 
             var vertices = new List<Vector3>();
             var uv = new List<Vector2>();
@@ -64,7 +100,7 @@ namespace JunkRace
                 float distance = Mathf.Lerp(start, end, row / (float)count);
                 float endFade = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(Mathf.Min(row, count - row) / 8f));
                 Pose(distance, 0f, out var center, out var rotation);
-                if (endFade >= 0.55f) crossingBedCenters.Add(center);
+                if (endFade >= 0.55f) centers.Add(center);
                 for (int column = 0; column < offsets.Length; column++)
                 {
                     float offset = offsets[column];
@@ -88,42 +124,51 @@ namespace JunkRace
                 }
             }
 
-            var mesh = new Mesh { name = "Щебень и настил лесного переезда" };
+            var mesh = new Mesh { name = "Щебень и настил переезда" };
             mesh.SetVertices(vertices);
             mesh.SetUVs(0, uv);
             mesh.SetColors(colors);
             mesh.SetTriangles(indices, 0);
-            crossingBedBounds = mesh.bounds;
-            crossingBedBounds.Expand(Vector3.up * 1.1f);
+            var bounds = mesh.bounds;
+            bounds.Expand(Vector3.up * 1.1f);
+            dressedBedBounds.Add(bounds);
+            dressedBedCenters.Add(centers);
             trackMeshes.Add(mesh);
             var go = new GameObject(mesh.name);
             go.transform.SetParent(transform, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            railBedMaterial = new Material(shader) { name = "Щебень и дерево переезда" };
+            var bedMaterial = new Material(shader) { name = "Щебень и дерево переезда" };
+            bedMaterial.SetVector("_Bed", bedColor);
+            bedMaterial.SetVector("_Board", boardColor);
+            dressingMaterials.Add(bedMaterial);
             var renderer = go.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = railBedMaterial;
+            renderer.sharedMaterial = bedMaterial;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
-            BuildVergeGrass(map, go.transform, start, end, hits);
+            BuildVergeGrass(map, go.transform, start, end, hits, grassColor);
         }
 
         internal bool IsWoodenCrossing(Vector3 point)
         {
-            if (!crossingBedBounds.Contains(point)) return false;
             const float visibleBedHalfWidth = 4.15f;
-            for (int i = 1; i < crossingBedCenters.Count; i++)
+            for (int b = 0; b < dressedBedBounds.Count; b++)
             {
-                var a = crossingBedCenters[i - 1];
-                var delta = crossingBedCenters[i] - a;
-                var offset = point - a;
-                delta.y = offset.y = 0f;
-                float t = Mathf.Clamp01(Vector3.Dot(offset, delta) / Mathf.Max(delta.sqrMagnitude, 0.001f));
-                if ((offset - delta * t).sqrMagnitude > visibleBedHalfWidth * visibleBedHalfWidth) continue;
-                if (Mathf.Abs(point.y - Mathf.Lerp(a.y, crossingBedCenters[i].y, t)) < 0.34f) return true;
+                if (!dressedBedBounds[b].Contains(point)) continue;
+                var centers = dressedBedCenters[b];
+                for (int i = 1; i < centers.Count; i++)
+                {
+                    var a = centers[i - 1];
+                    var delta = centers[i] - a;
+                    var offset = point - a;
+                    delta.y = offset.y = 0f;
+                    float t = Mathf.Clamp01(Vector3.Dot(offset, delta) / Mathf.Max(delta.sqrMagnitude, 0.001f));
+                    if ((offset - delta * t).sqrMagnitude > visibleBedHalfWidth * visibleBedHalfWidth) continue;
+                    if (Mathf.Abs(point.y - Mathf.Lerp(a.y, centers[i].y, t)) < 0.34f) return true;
+                }
             }
             return false;
         }
 
-        void BuildVergeGrass(RouteMap map, Transform parent, float start, float end, RaycastHit[] hits)
+        void BuildVergeGrass(RouteMap map, Transform parent, float start, float end, RaycastHit[] hits, Color grassColor)
         {
             var vertices = new List<Vector3>();
             var triangles = new List<int>();
@@ -163,9 +208,10 @@ namespace JunkRace
             var go = new GameObject(mesh.name);
             go.transform.SetParent(parent, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            vergeGrass = new Material(concrete) { name = "Сухая трава у рельсов", color = new Color(0.36f, 0.42f, 0.22f) };
+            var grassMaterial = new Material(concrete) { name = "Трава у рельсов", color = grassColor };
+            dressingMaterials.Add(grassMaterial);
             var renderer = go.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = vergeGrass;
+            renderer.sharedMaterial = grassMaterial;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
         }
 
