@@ -100,6 +100,23 @@ namespace JunkRace
         public IPartInput Input => Driver ?? NullPartInput.Instance;
         public Transform Seat => seat != null ? seat : transform;
 
+        /// <summary>Поставить точку посадки (корпус переезжают на раму — кресло едет с ним).</summary>
+        public void SetSeat(Transform t) => seat = t;
+
+        /// <summary>Передать детали другой машине (корпус → рама), не отрывая их от иерархии.</summary>
+        public void AbsorbPartsFrom(Vehicle from)
+        {
+            if (from == null || from == this) return;
+            var list = new List<Part>(from.parts);
+            foreach (var p in list)
+            {
+                if (p == null || p == from.RootPart) continue;
+                p.Vehicle = this;
+                if (!parts.Contains(p)) parts.Add(p);
+            }
+            massDirty = true;
+        }
+
         public event Action<Part> PartAttached;
         public event Action<Part> PartDetached;
         public static event Action<Vehicle> AnyDriverEntered;
@@ -218,6 +235,50 @@ namespace JunkRace
                 && point.Accepts(part);
         }
 
+        /// <summary>Можно ли защёлкнуть корпус на этой точке Body универсальной рамы.</summary>
+        public bool CanInstallHull(ChassisFrame frame, Part hull, AttachPoint bodyPoint)
+        {
+            return frame != null && hull != null && bodyPoint != null
+                && bodyPoint.Owner == frame && frame.Vehicle == this
+                && !bodyPoint.Occupied
+                && hull.GetComponent<Vehicle>() != null   // корпус — свободный корень
+                && hull.Vehicle != null && hull.Vehicle.RootPart == hull
+                && !hull.IsCarried && hull.MountedOn == null
+                && frame.CanInstall(hull);
+        }
+
+        /// <summary>
+        /// Корпус → точка Body рамы. Сначала колёса корпуса переезжают на точки рамы,
+        /// затем детали корпуса переходят в эту машину, корпус теряет свой Vehicle
+        /// и защёлкивается в Body. Клиенты — по EvtAttach → ApplyAttach → OnBodyInstalled.
+        /// </summary>
+        public void ApplyInstallHull(ChassisFrame frame, Part hull, AttachPoint bodyPoint)
+        {
+            if (frame == null || hull == null || bodyPoint == null) return;
+            if (bodyPoint.Occupant != null && bodyPoint.Occupant != hull) return;
+            if (frame.Vehicle != this) return;
+
+            var hullVehicle = hull.GetComponent<Vehicle>();
+            if (hullVehicle == null || hullVehicle == this) return;
+
+            // 1. Колёса корпуса — на точки рамы (пока у корпуса ещё свой Vehicle).
+            frame.TransferWheelsFrom(hull);
+
+            // 2. Остальные детали (мотор, руль, кресло) остаются детьми корпуса, но в этой машине.
+            AbsorbPartsFrom(hullVehicle);
+            if (hullVehicle.Driver != null) hullVehicle.SetDriver(null);
+
+            // 3. Снимаем Vehicle корпуса — дальше он обычная деталь.
+            DestroyImmediate(hullVehicle);
+
+            // 4. Корпус → Body рамы; OnBodyInstalled применит конфигурацию (визуал, колёса, коллайдер).
+            ApplyAttach(hull, bodyPoint);
+
+            // Кресло корпуса — точка посадки машины рамы.
+            var seat = hull.transform.Find("Seat");
+            if (seat != null) SetSeat(seat);
+        }
+
         /// <summary>Прикрутить (только авторитет). Клиенты получают событие и вызывают ApplyAttach.</summary>
         public bool Attach(Part part, AttachPoint point)
         {
@@ -245,10 +306,13 @@ namespace JunkRace
             point.Occupant = part;
             part.MountedOn = point;
             part.Vehicle = this;
-            parts.Add(part);
+            if (!parts.Contains(part)) parts.Add(part);
             massDirty = true;
 
             part.OnAttached();
+            // Корпус встал на Body рамы — рама применяет конфигурацию (и на клиентах).
+            if (point.Owner is ChassisFrame chassis && point.Slot == SlotType.Body)
+                chassis.OnBodyInstalled(part);
             PartAttached?.Invoke(part);
         }
 
@@ -371,11 +435,16 @@ namespace JunkRace
             }
 
             if (part.MountedOn != null) part.MountedOn.Occupant = null;
+            var mount = part.MountedOn;
             part.MountedOn = null;
             part.Vehicle = null;
             parts.Remove(part);
             part.transform.SetParent(null, true);
             part.SetMountedPhysics(false);
+
+            // Корпус сняли с рамы — рама возвращается в компакт.
+            if (mount != null && mount.Owner is ChassisFrame chassis && mount.Slot == SlotType.Body)
+                chassis.OnBodyDetached(part);
 
             var rb = part.gameObject.AddComponent<Rigidbody>();
             rb.mass = part.Mass;

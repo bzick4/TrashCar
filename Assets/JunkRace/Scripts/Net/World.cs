@@ -228,6 +228,42 @@ namespace JunkRace
             }
         }
 
+        /// <summary>Установить корпус на универсальную раму (E, держа раму у совместимого корпуса).</summary>
+        public static void RequestInstallChassis(ChassisFrame frame, Part hull)
+        {
+            if (Local == null || frame == null || hull == null) return;
+            if (IsRemoteClient) Net.SendInstallRequest(frame, hull);
+            else ServerInstallChassis(LocalId, frame, hull);
+        }
+
+        public static void ServerInstallChassis(ulong id, ChassisFrame frame, Part hull)
+        {
+            var a = Get(id);
+            if (a == null || frame == null || hull == null) return;
+            if (RaceTimer.InteractionLocked) return;
+            // Раму несут или она на земле рядом с корпусом — сначала отпускаем.
+            if (a.Held == frame) ApplyRelease(a, Vector3.zero);
+            if (Net != null) Net.BroadcastRelease(id);
+
+            float maxD = 3.5f;
+            if ((frame.transform.position - hull.transform.position).sqrMagnitude > maxD * maxD) return;
+            if (!MayUse(id, frame.Vehicle)) return;
+            if (!frame.TryInstall(hull, frame.Vehicle)) return;
+            ServerClaim(id, frame.Vehicle);
+            if (Net != null) Net.BroadcastInstallChassis(frame, hull);
+        }
+
+        /// <summary>Клиент/хост: применить установку без проверок (по событию).</summary>
+        public static void ApplyInstallChassis(ChassisFrame frame, Part hull)
+        {
+            if (frame == null || hull == null) return;
+            var v = frame.Vehicle;
+            if (v == null) return;
+            var body = frame.FindBodyPoint();
+            if (body == null || body.Occupied) return;
+            v.ApplyInstallHull(frame, hull, body);
+        }
+
         public static void ServerSearch(ulong id, JunkPile pile)
         {
             var a = Get(id);
@@ -253,6 +289,8 @@ namespace JunkRace
             var a = Get(id);
             if (a == null || vehicle == null || a.Held != null || a.Driving != null || a.Seat != null || vehicle.HasDriver
                 || vehicle.RootPart.IsCarried) return;   // в машину, которую несут, не садятся
+            // Пустую раму (без корпуса) не водим — сначала установи кузов.
+            if (vehicle.RootPart is ChassisFrame ch && !ch.IsConfigured) return;
             if (!MayUse(id, vehicle) || vehicle.TrainRecoveryPending) return;
             if (RaceTimer.InteractionLocked) return;
             ServerClaim(id, vehicle);

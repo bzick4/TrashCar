@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 493a302faa1a4473cbe6763c73b6802b, type: 3}
+  m_Name: cabinet_hauler
+  m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ChassisConfig
+  hullDisplayName: "\u0428\u043A\u0430\u0444"
+  chassisModel: cabinet_hauler
+  wheelFrontLeft: {x: -0.75, y: -1.095, z: 0.296}
+  wheelFrontRight: {x: 0.75, y: -1.095, z: 0.296}
+  wheelRearLeft: {x: -0.785, y: 1.095, z: 0.352}
+  wheelRearRight: {x: 0.785, y: 1.095, z: 0.352}
+  bodyOffset: {x: 0, y: 0, z: 0}
+  bodyEuler: {x: 0, y: 0, z: 0}
+  colliderCenter: {x: -0.015209079, y: -0.07128799, z: 1.0189937}
+  colliderSize: {x: 1.5973942, y: 1.6217959, z: 2.7433443}

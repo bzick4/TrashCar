@@ -65,9 +65,15 @@ namespace JunkRace.EditorTools
             if (src == null) return MakeMaterial(Color.white);
             Color color = src.HasProperty("_BaseColor") ? src.GetColor("_BaseColor")
                         : src.HasProperty("_Color") ? src.GetColor("_Color") : Color.white;
-            Texture tex = src.HasProperty("_BaseMap") ? src.GetTexture("_BaseMap")
-                        : src.HasProperty("_MainTex") ? src.GetTexture("_MainTex") : null;
-            if (tex == null) return MakeMaterial(color);   // без текстуры — общий по цвету
+            Texture tex = FindMainTexture(src);
+            if (tex == null)
+            {
+                // Без текстуры — уникальный экземпляр (не из кэша по цвету): BindOwnTextures
+                // привяжет карту из FBX по имени слота, общий кэшный материал сломал бы все слоты.
+                var plain = CreateMaterial(color);
+                plain.name = string.IsNullOrEmpty(src.name) ? "Material" : src.name;
+                return plain;
+            }
             // С текстурой — наш JunkRace/Toon: шейдер ассета умножает на цвет дважды,
             // и для цвета мы это компенсируем, а для текстуры нельзя — она бы потемнела.
             var own = Shader.Find(ToonShaderName);
@@ -82,6 +88,44 @@ namespace JunkRace.EditorTools
             }
             m.name = ProMaterialName + " " + src.name;
             return m;
+        }
+
+        /// <summary>
+        /// Основная карта материала. FBX (Blender/URP/Standard) кладёт её в разные слоты —
+        /// перебираем все текстурные свойства, иначе мультиматериал схлопывается в цвет.
+        /// Дефолтные белые/серые карты шейдера не считаем текстурой модели.
+        /// </summary>
+        public static Texture FindMainTexture(Material src)
+        {
+            string[] prefer = { "_BaseMap", "_MainTex", "_BaseColorMap", "_Albedo", "_MainTexture", "_Diffuse" };
+            foreach (var p in prefer)
+                if (src.HasProperty(p))
+                {
+                    var t = src.GetTexture(p);
+                    if (IsRealTexture(t)) return t;
+                }
+            // Последний шанс: любое текстурное свойство, кроме карт нормалей/металличности.
+            string[] skip = { "normal", "bump", "metal", "rough", "spec", "emiss", "occlusion", "height", "detail" };
+            foreach (var p in src.GetTexturePropertyNames())
+            {
+                bool bad = false;
+                foreach (var k in skip) if (p.ToLowerInvariant().Contains(k)) { bad = true; break; }
+                if (bad) continue;
+                var t = src.GetTexture(p);
+                if (IsRealTexture(t)) return t;
+            }
+            return null;
+        }
+
+        /// <summary>Настоящая карта, а не builtin-заглушка шейдера (white/gray/bump/noise).</summary>
+        public static bool IsRealTexture(Texture t)
+        {
+            if (t == null) return false;
+            string path = AssetDatabase.GetAssetPath(t);
+            if (!string.IsNullOrEmpty(path)) return true;           // ассет в проекте
+            string n = t.name.ToLowerInvariant();                   // builtin: White, Gray, Bump, Red, …
+            return !(n == "white" || n == "gray" || n == "black" || n == "bump"
+                     || n == "red" || n == "green" || n == "blue" || n == "white texture");
         }
 
         static Material MakeProMaterial(Shader shader, Color color)

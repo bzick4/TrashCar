@@ -67,9 +67,11 @@ namespace JunkRace
             }
 
             // 3. Корпуса: на виду — по одному на игрока (но не меньше двух), остальные спрятаны в кучах.
+            // Рамы (ChassisFrame) — не корпуса: всегда на виду, не прячем.
             var hulls = new List<Part>();
             foreach (var part in parts)
-                if (part.gameObject.activeInHierarchy && part.GetComponent<Vehicle>() != null && IsLoose(part)) hulls.Add(part);
+                if (part.gameObject.activeInHierarchy && !(part is ChassisFrame)
+                    && part.GetComponent<Vehicle>() != null && IsLoose(part)) hulls.Add(part);
             var hullRng = new System.Random(seed ^ 0x4011);
             for (int i = hulls.Count - 1; i > 0; i--)
             {
@@ -88,14 +90,16 @@ namespace JunkRace
                 if (Spawn.Contains(local)) continue;   // руль и кресло у старта — для быстрой сборки
 
                 var r = new System.Random(seed * 31 + i * 7919);
-                bool hull = part.GetComponent<Vehicle>() != null;
-                bool hide = piles.Count > 0 && (hull ? !shownHulls.Contains(part) : r.NextDouble() < 0.5);
+                bool isFrame = part is ChassisFrame;
+                bool hull = !isFrame && part.GetComponent<Vehicle>() != null;
+                // Раму не прячем — она нужна для сборки; расставляем как корпус, чтобы была на виду.
+                bool hide = !isFrame && piles.Count > 0 && (hull ? !shownHulls.Contains(part) : r.NextDouble() < 0.5);
                 if (hide)
                 {
                     piles[r.Next(piles.Count)].Stash(part);
                     continue;
                 }
-                Vector2 spot = hull ? PickHullSpot(r, placed) : PickNearPile(r, placed);
+                Vector2 spot = (hull || isFrame) ? PickHullSpot(r, placed) : PickNearPile(r, placed);
                 var pos = new Vector3(gate.x + spot.x, part.transform.position.y + 0.3f, gate.z + spot.y);
                 var rot = Quaternion.Euler(0f, (float)r.NextDouble() * 360f, 0f);
                 part.transform.SetPositionAndRotation(pos, rot);
@@ -146,7 +150,7 @@ namespace JunkRace
             foreach (var part in Sorted(Object.FindObjectsByType<Part>(FindObjectsSortMode.None)))
             {
                 if (!IsLoose(part)) continue;
-                string key = (part.GetComponent<Vehicle>() != null ? 0 : 1 + (int)part.Category) + "|" + part.DisplayName;
+                string key = (part is ChassisFrame ? -1 : part.GetComponent<Vehicle>() != null ? 0 : 1 + (int)part.Category) + "|" + part.DisplayName;
                 if (!kinds.TryGetValue(key, out var list)) kinds[key] = list = new List<Part>();
                 list.Add(part);
             }

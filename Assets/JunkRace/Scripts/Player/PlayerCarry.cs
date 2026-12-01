@@ -183,6 +183,9 @@ namespace JunkRace
             LookPile = Held == null && LookTarget == null ? FindPile() : null;
             CollectFreePoints();
             snapTarget = Held != null ? FindSnapTarget() : null;
+            // Рама у совместимого корпуса — установка, а не прикрутка к точке кузова.
+            chassisInstallTarget = Held is ChassisFrame frame ? FindChassisInstallTarget(frame) : null;
+            if (chassisInstallTarget != null) snapTarget = null;
             UpdateMarkers();
             UpdateGhost();
             if (searchPile != null) UpdateSearch();
@@ -203,6 +206,11 @@ namespace JunkRace
 
             if (Held != null)
             {
+                if (Held is ChassisFrame ch && chassisInstallTarget != null)
+                {
+                    World.RequestInstallChassis(ch, chassisInstallTarget);
+                    return;
+                }
                 Vector3 throwVelocity = snapTarget != null ? Vector3.zero : transform.forward * throwSpeed + Vector3.up * 2f;
                 World.RequestRelease(snapTarget, throwVelocity);
             }
@@ -210,6 +218,28 @@ namespace JunkRace
             {
                 if (LookTarget != null && World.MayUse(World.LocalId, LookTarget.Vehicle)) World.RequestGrab(LookTarget);
             }
+        }
+
+        Part chassisInstallTarget;
+
+        /// <summary>Совместимый свободный корпус рядом с несёмой рамой.</summary>
+        Part FindChassisInstallTarget(ChassisFrame frame)
+        {
+            if (frame == null || frame.InstalledBody != null) return null;
+            Part best = null;
+            float bestD = snapRadius * snapRadius;
+            Vector3 pos = frame.transform.position;
+            foreach (var col in Physics.OverlapSphere(pos, snapRadius, ~0, QueryTriggerInteraction.Ignore))
+            {
+                var part = col.GetComponentInParent<Part>();
+                if (part == null || part == frame || part is ChassisFrame) continue;
+                if (!frame.CanInstall(part)) continue;
+                if (!Tutorial.AllowInstallChassis(frame, part)) continue;
+                if (part.IsCarried || part.MountedOn != null) continue;
+                float d = (col.ClosestPoint(pos) - pos).sqrMagnitude;
+                if (d < bestD) { bestD = d; best = part; }
+            }
+            return best;
         }
 
         /// <summary>Луч прицела (центр экрана) — только от первого лица.</summary>
@@ -371,6 +401,8 @@ namespace JunkRace
         {
             shownPoints.Clear();
             if (Held == null) return;
+            // Рама ставится установкой на корпус, а не в точки кузова — мест не показываем.
+            if (Held is ChassisFrame) return;
             Vector3 me = transform.position;
             float r2 = showPointsRadius * showPointsRadius;
             foreach (var p in AttachPoint.All)
@@ -555,6 +587,8 @@ namespace JunkRace
                     : LookTarget != null && LookTarget.GetComponent<HullFlip>() != null
                     ? $"E — взять «{LookTarget.DisplayName}»   R — перевернуть   F — сесть в машину"
                     : "E — взять деталь   F — сесть в машину   V — вид")
+                : Held is ChassisFrame && chassisInstallTarget != null
+                ? $"E — установить «{chassisInstallTarget.DisplayName}» на раму"
                 : Held.GetComponent<HullFlip>() != null && snapTarget == null ? $"E — бросить «{Held.DisplayName}»   R — перевернуть"
                 : snapTarget != null ? $"E — прикрутить «{Held.DisplayName}» → {snapTarget.Label} ({AttachPoint.SlotName(snapTarget.Slot)})"
                 : shownPoints.Count > 0 ? $"E — бросить «{Held.DisplayName}»   ({(player.FirstPersonView ? "наведи прицел на зелёное место" : "поднеси к зелёному месту")}, чтобы прикрутить)"

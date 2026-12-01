@@ -23,7 +23,7 @@ namespace JunkRace
 
         enum Step
         {
-            Welcome, WalkToHull, GrabWheel, AttachWheel, SecondWheel,
+            Welcome, WalkToHull, InstallFrame, GrabWheel, AttachWheel, SecondWheel,
             SearchFirst, SearchAgain, AttachThird, SearchSecondPile, AttachFourth,
             Engine, Steering, Seat, EnterCar, Ready, WaitRace, RaceIntro, Racing, Done
         }
@@ -42,6 +42,7 @@ namespace JunkRace
         // Что разложено под обучение.
         Vehicle car;
         Part hull, engine, steering, seat;
+        ChassisFrame frame;
         readonly List<Part> wheels = new List<Part>();          // 0,1 — на виду, 2 — в куче A, 3 — в куче B
         JunkPile pileA, pileB;
         readonly HashSet<Part> unlocked = new HashSet<Part>();  // что уже можно брать
@@ -94,7 +95,8 @@ namespace JunkRace
             var all = FindObjectsByType<Part>(FindObjectsSortMode.None).Where(p => p != null && p.gameObject.activeInHierarchy).ToList();
 
             // Корпус: 4 места под колёса, мотор, руль и водительское кресло — чтобы рассказать про всё.
-            var hulls = all.Where(p => p.TryGetComponent(out Vehicle v) && v.PartCount <= 1 && !p.IsCarried).ToList();
+            // Раму (ChassisFrame) корпусом не считаем.
+            var hulls = all.Where(p => p.TryGetComponent(out Vehicle v) && !(p is ChassisFrame) && v.PartCount <= 1 && !p.IsCarried).ToList();
             int Score(Part h)
             {
                 var pts = PointsOf(h);
@@ -110,7 +112,19 @@ namespace JunkRace
             var fwd = Vector3.forward;
             Place(hull, gate + new Vector3(3f, 1.2f, -20f), Quaternion.LookRotation(fwd));
 
-            var loose = all.Where(p => p != hull && p.GetComponent<Vehicle>() == null && p.Vehicle == null && p.MountedOn == null).ToList();
+            // Рама: компактный квадрат рядом с корпусом (для урока — ванна, если не выбран другой).
+            var frames = all.OfType<ChassisFrame>().Where(f => f != null && f.ConfigFor(hull) != null && !f.IsCarried).ToList();
+            frame = frames.OrderBy(f => (f.transform.position - hull.transform.position).sqrMagnitude).FirstOrDefault();
+            if (frame == null)
+            {
+                Debug.LogWarning("[JunkRace] Обучение: совместимой рамы нет — шаг установки пропустим");
+            }
+            else
+            {
+                Place(frame, gate + new Vector3(5.5f, 1.0f, -23f), Quaternion.LookRotation(fwd));
+            }
+
+            var loose = all.Where(p => p != hull && p != frame && p.GetComponent<Vehicle>() == null && p.Vehicle == null && p.MountedOn == null).ToList();
             var points = PointsOf(hull);
 
             // Колёса: те, что встают на все колёсные места (одинаковые — красивее).
@@ -202,7 +216,19 @@ namespace JunkRace
             if (!Active || part == null) return true;
             var t = Instance;
             if (part == t.hull) return t.step >= Step.WalkToHull;   // перевернуть / подвинуть свой корпус
+            if (part is ChassisFrame)
+                return t.step >= Step.InstallFrame && t.step <= Step.InstallFrame
+                       && (t.frame == null || part == t.frame) && t.frame != null && t.frame.InstalledBody == null;
             return t.unlocked.Contains(part) && part.Vehicle == null;
+        }
+
+        /// <summary>Можно ли ставить эту раму на этот корпус (только в шаге установки).</summary>
+        public static bool AllowInstallChassis(ChassisFrame f, Part h)
+        {
+            if (!Active) return true;
+            var t = Instance;
+            if (t.step != Step.InstallFrame) return false;
+            return f == t.frame && h == t.hull;
         }
 
         /// <summary>Можно ли рыться в этой куче.</summary>
@@ -225,7 +251,10 @@ namespace JunkRace
             var t = Instance;
             if (t.car == null || point.Owner == null || point.Owner.Vehicle != t.car) return false;
             var native = part.NativeSlot;
-            var pts = PointsOf(t.hull);
+            // После установки рамы колёса весят на раме — смотрим точки всей машины.
+            var pts = new List<AttachPoint>();
+            if (t.hull != null) pts.AddRange(PointsOf(t.hull));
+            if (t.frame != null) pts.AddRange(PointsOf(t.frame));
             if (native == SlotType.Seat && pts.Any(p => p.IsDriver && !p.Occupied)) return point.IsDriver;
             if (pts.Any(p => p.Slot == native && !p.Occupied)) return point.Slot == native;
             return point.Slot != SlotType.Wheel;   // места по назначению нет — куда угодно, только не на колёса
@@ -276,12 +305,44 @@ namespace JunkRace
                 case Step.WalkToHull:
                     if (World.Local is MonoBehaviour me && hull != null && Flat(me.transform.position - hull.transform.position) < 4.5f)
                     {
-                        Unlock(wheels.Take(2));
-                        Show(Step.GrabWheel, "Корпус",
-                            $"Это «{hull.DisplayName}» — корпус, основа машины. Всё остальное крепится к нему: колёса, мотор, руль, кресло.\n\n" +
-                            "У каждого корпуса свои места под детали: сколько колёс, где мотор, где сидит водитель. " +
-                            K("Если корпус лёг вверх ногами — подойди и нажми R.", "Если корпус лёг вверх ногами — подойди и нажми «Перевернуть»."),
-                            K("Возьми колесо: подойди и нажми E", "Возьми колесо: подойди и нажми «Взять»"));
+                        if (frame != null)
+                        {
+                            Unlock(frame);
+                            Show(Step.InstallFrame, "Рама",
+                                "Это универсальная рама — металлический квадрат. На неё крепится корпус и колёса.\n\n" +
+                                "Поднеси раму к корпусу: пока рама в руках и рядом подходящий корпус, появится подсказка установки.",
+                                K("Подними раму и поднеси её к корпусу (E — установить)", "Подними раму и поднеси её к корпусу («Установить»)"));
+                        }
+                        else
+                        {
+                            Unlock(wheels.Take(2));
+                            Show(Step.GrabWheel, "Корпус",
+                                $"Это «{hull.DisplayName}» — корпус, основа машины. Всё остальное крепится к нему: колёса, мотор, руль, кресло.\n\n" +
+                                "У каждого корпуса свои места под детали: сколько колёс, где мотор, где сидит водитель. " +
+                                K("Если корпус лёг вверх ногами — подойди и нажми R.", "Если корпус лёг вверх ногами — подойди и нажми «Перевернуть»."),
+                                K("Возьми колесо: подойди и нажми E", "Возьми колесо: подойди и нажми «Взять»"));
+                        }
+                    }
+                    break;
+
+                case Step.InstallFrame:
+                    if (frame != null && frame.InstalledBody == hull)
+                    {
+                        // Машина теперь на раме; колёса, что уже стояли, переехали на её точки.
+                        car = frame.Vehicle != null ? frame.Vehicle : car;
+                        int on = WheelsOn;
+                        if (on >= 4) ShowEngine();
+                        else if (on >= 3) { step = Step.SearchSecondPile; task = "Найди четвёртое колесо в другой куче"; UnlockRemainingWheels(); }
+                        else if (on >= 2) { step = Step.SearchFirst; task = "Порыться в отмеченной куче"; UnlockRemainingWheels(); }
+                        else if (on >= 1) { step = Step.SecondWheel; task = "Возьми второе колесо и прикрути его"; UnlockRemainingWheels(); }
+                        else
+                        {
+                            Unlock(wheels.Take(2));
+                            Show(Step.GrabWheel, "Рама с корпусом",
+                                "Рама приняла форму корпуса — квадрат превратился в шасси. Теперь колёса ставим на точки рамы.\n\n" +
+                                K("Возьми колесо и поднеси к зелёной точке рамы.", "Возьми колесо и поднеси к зелёной точке рамы."),
+                                K("Возьми колесо: подойди и нажми E", "Возьми колесо: подойди и нажми «Взять»"));
+                        }
                     }
                     break;
 
@@ -441,6 +502,12 @@ namespace JunkRace
         void Unlock(Part p) { if (p != null) unlocked.Add(p); }
         void Unlock(IEnumerable<Part> parts) { foreach (var p in parts) Unlock(p); }
 
+        void UnlockRemainingWheels()
+        {
+            foreach (var w in wheels)
+                if (w != null && w.Vehicle == null) Unlock(w);
+        }
+
         void Show(Step next, string title, string text, string nextTask, string button = "Понятно", System.Action closed = null)
         {
             step = next;
@@ -535,6 +602,9 @@ namespace JunkRace
             switch (step)
             {
                 case Step.WalkToHull: label = "Корпус"; return Top(hull);
+                case Step.InstallFrame:
+                    label = frame != null && frame.InstalledBody == null ? "Рама" : null;
+                    return frame != null ? Top(frame) : null;
                 case Step.GrabWheel:
                 case Step.SecondWheel when held == null:
                     part = wheels.Take(2).FirstOrDefault(p => p != null && p.Vehicle == null);

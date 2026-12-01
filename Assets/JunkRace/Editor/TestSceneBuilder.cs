@@ -279,10 +279,13 @@ namespace JunkRace.EditorTools
             SetObjects(gen, "stoneModels", RouteTemplates(box, "Stone", up, tall, true));
             SetObjects(gen, "stumpModels", RouteTemplates(box, "Other", up, tall, true, "stump", "deadwood"));
             SetObjects(gen, "postModels", RouteTemplates(box, "Other", up, tall, true, "post"));
-            SetObjects(gen, "blockModels", RouteTemplates(box, "Other", up, tall, true, "beton", "barrier", "signpost"));
-            SetObjects(gen, "junkModels", RouteTemplates(box, "Other", up, tall, true, "barrel", "tire", "bag"));
+            SetObjects(gen, "blockModels", RouteTemplates(box, "Other", up, tall, true, "beton", "barrier", "signpost",
+                                                          "wooden_road_barrier", "brick_pair", "traffic_cone_straight",
+                                                          "traffic_cone_crushed", "corrugated_sheet"));
+            SetObjects(gen, "junkModels", RouteTemplates(box, "Other", up, tall, true, "barrel", "tire", "bag",
+                                                         "open_wooden_crate", "fuel_jerrycan", "rusted_pipe"));
             // Забор: вписан в коробку 1×1×0.25, длинной стороной вдоль X — генератор растягивает X на пролёт.
-            SetObjects(gen, "fenceModels", FenceTemplates(box, "fence"));
+            SetObjects(gen, "fenceModels", FenceTemplates(box, "fence", "corrugated_fence"));
             // Арка старта/финиша и шлагбаум: вписаны в 1×1×0.5 (длинной стороной по X), низ на нуле.
             SetObjects(gen, "archModels", RouteTemplates(box, "Gate", up, new Vector3(1f, 1f, 0.5f), false, "finish"));
             SetObjects(gen, "boomModels", RouteTemplates(box, "Gate", up, new Vector3(1f, 1f, 0.5f), false, "boom"));
@@ -657,35 +660,38 @@ namespace JunkRace.EditorTools
             Scaled(yard, new[] { 1, 1, 1, 1 }, () => MakeDoor(yard, RandomYardPos()), hull: true);
             Scaled(yard, new[] { 1, 1, 1, 1 }, () => MakeSurfboard(yard, RandomYardPos()), hull: true);
 
+            // Универсальные рамы (4–5): компактный квадрат, ставится на совместимый корпус.
+            for (int i = 0; i < 5; i++) MakeChassisFrame(yard, RandomYardPos());
+
             // Колёса (12, 15, 21, 26)
             Color rubber = new Color(0.15f, 0.15f, 0.15f);
             Scaled(yard, new[] { 2, 3, 4, 5 }, () =>
                 MakeWheel(yard, "Колесо квадроцикла", "Держит дорогу. Почти.", 11f, 0.45f, 900f, 750f, new Color(0.35f, 0.25f, 0.15f),
-                          model: "wheel-tractor-dark-back", visualYaw: 180f, faceOutward: true));
+                          model: "atv_wheel", visualYaw: 180f, faceOutward: true));
             Scaled(yard, new[] { 2, 2, 3, 4 }, () =>
-                MakeWheel(yard, "Колесо", "Обычное, от чего-то маленького. Скучное, зато катится и держит.", 7f, 0.38f, 650f, 600f, rubber, model: "wheel"));
+                MakeWheel(yard, "Колесо", "Обычное, от чего-то маленького. Скучное, зато катится и держит.", 7f, 0.38f, 650f, 600f, rubber, model: "road_wheel"));
             Scaled(yard, new[] { 2, 2, 3, 4 }, () =>
                 MakeWheel(yard, "Люк", "Чугунный. Тяжёлый, цепкий и не отваливается никогда.", 40f, 0.35f, 650f, 900f,
-                          new Color(0.3f, 0.3f, 0.32f), WheelStyle.Manhole, thickness: 0.04f, breakImpulse: 3000f, rolling: 5f, model: "luk_wheel"));
+                          new Color(0.3f, 0.3f, 0.32f), WheelStyle.Manhole, thickness: 0.04f, breakImpulse: 3000f, rolling: 5f, model: "manhole_cover"));
             Scaled(yard, new[] { 2, 3, 4, 4 }, () =>
                 MakeWheel(yard, "Колесо от телеги", "Деревянное, большое и лёгкое. Катится легко, держит плохо, отлетает от чиха.", 2f, 0.6f, 400f, 250f,
-                          rubber, WheelStyle.Bicycle, thickness: 0.025f, breakImpulse: 250f, rolling: 1.5f, model: "cart_wheel"));
+                          rubber, WheelStyle.Bicycle, thickness: 0.025f, breakImpulse: 250f, rolling: 1.5f, model: "wagon_wheel"));
             Scaled(yard, new[] { 2, 3, 4, 5 }, () =>
                 MakeWheel(yard, "Спасательный круг", "В воде — лучшее колесо. На дороге мягкий и вязкий: нужен мотор помощнее.", 2f, 0.4f, 250f, 220f,
-                          new Color(1f, 0.45f, 0.1f), WheelStyle.Ring, thickness: 0.12f, rolling: 8f, buoyancy: 1500f, paddle: 1.6f, model: "sos_wheel"));
+                          new Color(1f, 0.45f, 0.1f), WheelStyle.Ring, thickness: 0.12f, rolling: 8f, buoyancy: 1500f, paddle: 1.6f, model: "life_ring"));
             Scaled(yard, new[] { 2, 2, 3, 4 }, () =>
                 MakeWheel(yard, "Иллюминатор", "Корабельный, латунный. Тяжёлый и крепкий, по воде гребёт — привык.", 18f, 0.35f, 750f, 700f,
-                          new Color(0.78f, 0.6f, 0.25f), WheelStyle.Porthole, thickness: 0.06f, breakImpulse: 1800f, rolling: 4f, paddle: 0.9f, model: "porthole"));
+                          new Color(0.78f, 0.6f, 0.25f), WheelStyle.Porthole, thickness: 0.06f, breakImpulse: 1800f, rolling: 4f, paddle: 0.9f, model: "porthole_new"));
 
             // Моторы и толкатели (5, 7, 9, 12)
             Scaled(yard, new[] { 1, 2, 2, 3 }, () =>
-                MakeEngine(yard, "Мотор газонокосилки", "Классика. Заводится с третьего рывка.", 15f, 4000f, 450f, new Color(0.85f, 0.15f, 0.1f), new Vector3(0.6f, 0.5f, 0.6f), "lawn mower"));
+                MakeEngine(yard, "Мотор газонокосилки", "Классика. Заводится с третьего рывка.", 15f, 4000f, 450f, new Color(0.85f, 0.15f, 0.1f), new Vector3(0.6f, 0.5f, 0.6f), "lawn_mower"));
             Scaled(yard, new[] { 1, 1, 2, 2 }, () =>
-                MakeEngine(yard, "Мотор от стиралки", "Тяжёлый и тихий. На отжиме неплох.", 32f, 3000f, 800f, Color.white, new Vector3(0.8f, 0.8f, 0.8f), "washing machine"));
+                MakeEngine(yard, "Мотор от стиралки", "Тяжёлый и тихий. На отжиме неплох.", 32f, 3000f, 800f, Color.white, new Vector3(0.8f, 0.8f, 0.8f), "washing_machine"));
             Scaled(yard, new[] { 0, 1, 1, 2 }, () =>
-                MakeEngine(yard, "Электромотор", "Тяговый, от погрузчика. Тяжёлый, но тянет ровно и мощно.", 26f, 5500f, 900f, new Color(0.15f, 0.4f, 0.4f), new Vector3(0.55f, 0.45f, 0.5f), "ElectricMotorAndCraddle"));
+                MakeEngine(yard, "Электромотор", "Тяговый, от погрузчика. Тяжёлый, но тянет ровно и мощно.", 26f, 5500f, 900f, new Color(0.15f, 0.4f, 0.4f), new Vector3(0.55f, 0.45f, 0.5f), "electric_motor"));
             Scaled(yard, new[] { 1, 2, 2, 3 }, () =>
-                MakeEngine(yard, "Мотоциклетный двигатель", "Лёгкий мотор с кикстартером.", 7f, 7500f, 220f, Color.gray, new Vector3(0.41f, 0.46f, 0.51f), "Motorcycle_engine"));
+                MakeEngine(yard, "Мотоциклетный двигатель", "Лёгкий мотор с кикстартером.", 7f, 7500f, 220f, Color.gray, new Vector3(0.41f, 0.46f, 0.51f), "moto_engine"));
             Scaled(yard, new[] { 1, 1, 2, 2 }, () => MakeFan(yard));
             Scaled(yard, new[] { 1, 1, 1, 2 }, () => MakeVacuum(yard));
 
@@ -748,6 +754,7 @@ namespace JunkRace.EditorTools
             { "Block", 9 }, { "Reel", 9 }, { "TV02", 9 },          // мелочь — втрое больше исходного
             { "Car0", 5 }, { "Car1", 5 }, { "GasPump", 4 },
             { "Bus", 1 }, { "Tank", 1 }, { "Windmill", 1 },
+            { "water_tower", 1 }, { "windmill_tower", 1 }, { "scrapyard_gate", 1 },
         };
 
         /// <summary>
@@ -762,7 +769,10 @@ namespace JunkRace.EditorTools
             if (!AssetDatabase.IsValidFolder(PropsFolder)) return;
             var root = new GameObject("Декорации_свалки").transform;
             int n = 0;
-            foreach (var guid in AssetDatabase.FindAssets("t:Prefab", new[] { PropsFolder }))
+            // t:Prefab — готовые префабы; t:Model — свежие FBX (водонапорная, ветряк, ворота свалки).
+            var propGuids = new List<string>(AssetDatabase.FindAssets("t:Prefab", new[] { PropsFolder }));
+            propGuids.AddRange(AssetDatabase.FindAssets("t:Model", new[] { PropsFolder }));
+            foreach (var guid in propGuids)
             {
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
                 if (prefab == null) continue;
@@ -1123,7 +1133,7 @@ namespace JunkRace.EditorTools
             Prim(PrimitiveType.Cube, "Борт_Пер", t, new Vector3(0f, 0.3f, 1.42f), new Vector3(2f, 0.7f, 0.16f), white);
             Prim(PrimitiveType.Cube, "Борт_Зад", t, new Vector3(0f, 0.3f, -1.42f), new Vector3(2f, 0.7f, 0.16f), white);
             MakeVehicle(p, AddHullPoints(t, 2f, 3f, floorY: 0f, topY: 0.7f));
-            DressHull(p, "bathtub", new Vector3(0f, 0.275f, 0f), new Vector3(2f, 0.75f, 3f));
+            DressHull(p, "bathtub_new", new Vector3(0f, 0.275f, 0f), new Vector3(2f, 0.75f, 3f));
             // Дном вверх: сидишь на днище (верх 0.65), колёса там же.
             MakeFlippable(p, pivotY: 0.275f, floorShift: 0.65f, wheelShift: 0f);
         }
@@ -1205,7 +1215,7 @@ namespace JunkRace.EditorTools
             for (int i = -1; i <= 1; i++)
                 Prim(PrimitiveType.Cube, "Доска", t, new Vector3(i * 0.6f, 0.05f, 0f), new Vector3(0.3f, 0.1f, 2.4f), wood * 0.9f);
             MakeVehicle(p, AddHullPoints(t, 1.6f, 2.4f, floorY: 0.1f, topY: 0.5f));
-            DressHull(p, "PalletReplacement", new Vector3(0f, -0.05f, 0f), new Vector3(1.6f, 0.3f, 2.4f));
+            DressHull(p, "wooden_pallet", new Vector3(0f, -0.05f, 0f), new Vector3(1.6f, 0.3f, 2.4f));
             MakeFlippable(p, pivotY: -0.05f, floorShift: 0f, wheelShift: 0f);
         }
 
@@ -1225,7 +1235,7 @@ namespace JunkRace.EditorTools
             MakeVehicle(p, AddHullPoints(t, w, l, floorY: 0f, topY: 0.4f,
                                          steeringPosition: new Vector3(-0.38f, 0f, 0.72f)));
             // Модель стола обычно стоит на ножках — переворачиваем: у нас он вверх ногами.
-            DressHull(p, "TableReplacement", new Vector3(0f, (legH - 0.06f) / 2f, 0f), new Vector3(w, legH + 0.06f, l), Quaternion.Euler(180f, 0f, 0f));
+            DressHull(p, "wooden_table", new Vector3(0f, (legH - 0.06f) / 2f, 0f), new Vector3(w, legH + 0.06f, l), Quaternion.Euler(180f, 0f, 0f));
             // Ножками вниз: столешница на месте, колёса опускаются ниже ножек.
             MakeFlippable(p, pivotY: -0.03f, floorShift: 0f, wheelShift: -legH);
         }
@@ -1246,7 +1256,7 @@ namespace JunkRace.EditorTools
             MakeVehicle(p, AddHullPoints(t, w, l, floorY: 0f, topY: 0.4f, wheelY: -h / 2f));
             // Модель шкафа стоит, дверцами вбок (+X в Unity) — кладём на спину: высота шкафа вдоль машины,
             // потом поворот вокруг длинной оси, чтобы дверцы смотрели вверх.
-            DressHull(p, "wardrobe", new Vector3(0f, -h / 2f, 0f), new Vector3(w, h, l), Quaternion.Euler(0f, 0f, 90f) * Quaternion.Euler(-90f, 0f, 0f));
+            DressHull(p, "wooden_cabinet", new Vector3(0f, -h / 2f, 0f), new Vector3(w, h, l), Quaternion.Euler(0f, 0f, 90f) * Quaternion.Euler(-90f, 0f, 0f));
             MakeFlippable(p, pivotY: -h / 2f, floorShift: 0f, wheelShift: 0f);
         }
 
@@ -1264,7 +1274,7 @@ namespace JunkRace.EditorTools
             for (int s = -1; s <= 1; s += 2)
                 Prim(PrimitiveType.Cube, "Подлокотник", t, new Vector3(0f, 0.12f, s * (l / 2f - 0.08f)), new Vector3(w, 0.24f, 0.16f), fabric * 0.9f);
             MakeVehicle(p, AddHullPoints(t, w, l, floorY: 0f, topY: 0.5f, wheelY: -0.25f, engines: 1));
-            DressHull(p, "sofa", new Vector3(0f, (0.5f - h) / 2f, 0f), new Vector3(w, 0.5f + h, l));
+            DressHull(p, "olive_couch", new Vector3(0f, (0.5f - h) / 2f, 0f), new Vector3(w, 0.5f + h, l));
         }
 
         /// <summary>Надувной фламинго: почти ничего не весит и плавает лучше всех, но ловит ветер.</summary>
@@ -1284,7 +1294,7 @@ namespace JunkRace.EditorTools
             Prim(PrimitiveType.Sphere, "Голова", t, new Vector3(0f, 0.85f, l / 2f + 0.05f), Vector3.one * 0.24f, pink, false);
             Prim(PrimitiveType.Cube, "Клюв", t, new Vector3(0f, 0.8f, l / 2f + 0.22f), new Vector3(0.08f, 0.08f, 0.16f), new Color(0.15f, 0.15f, 0.15f), false);
             MakeVehicle(p, AddHullPoints(t, w, l, floorY: 0f, topY: 0.3f, wheelY: -0.2f, engines: 1));
-            DressHull(p, "inflatable flamingo", new Vector3(0f, 0.3f, 0.08f), new Vector3(w, 1.35f, l + 0.15f));
+            DressHull(p, "flamingo_float", new Vector3(0f, 0.3f, 0.08f), new Vector3(w, 1.35f, l + 0.15f));
         }
 
         /// <summary>Межкомнатная дверь, снятая с петель. Плоская, как паллет, но длиннее и плавает.</summary>
@@ -1300,7 +1310,7 @@ namespace JunkRace.EditorTools
             Prim(PrimitiveType.Cube, "Филёнка", t, new Vector3(0f, 0.003f, -0.45f), new Vector3(w * 0.7f, 0.01f, 0.7f), wood * 0.9f, false);
             Prim(PrimitiveType.Cube, "Ручка", t, new Vector3(w / 2f - 0.08f, 0.03f, 0f), new Vector3(0.04f, 0.04f, 0.14f), new Color(0.8f, 0.7f, 0.3f), false);
             MakeVehicle(p, AddHullPoints(t, w, l, floorY: 0f, topY: 0.4f, engines: 1));
-            DressHull(p, "door", new Vector3(0f, -th / 2f, 0f), new Vector3(w, th, l), flat: true);
+            DressHull(p, "teal_door", new Vector3(0f, -th / 2f, 0f), new Vector3(w, th, l), flat: true);
             MakeFlippable(p, pivotY: -th / 2f, floorShift: 0f, wheelShift: 0f);
         }
 
@@ -1317,7 +1327,7 @@ namespace JunkRace.EditorTools
             Prim(PrimitiveType.Cube, "Полоса", t, new Vector3(0f, 0.002f, 0f), new Vector3(0.08f, 0.01f, l - 0.3f), Color.white, false);
             Prim(PrimitiveType.Cube, "Плавник", t, new Vector3(0f, -th - 0.08f, -l / 2f + 0.2f), new Vector3(0.02f, 0.16f, 0.2f), paint * 0.7f, false);
             MakeVehicle(p, AddHullPoints(t, w, l, floorY: 0f, topY: 0.35f, engines: 1));
-            DressHull(p, "surf", new Vector3(0f, -th / 2f, 0f), new Vector3(w, th, l), flat: true);
+            DressHull(p, "surfboard", new Vector3(0f, -th / 2f, 0f), new Vector3(w, th, l), flat: true);
             MakeFlippable(p, pivotY: -th / 2f, floorShift: 0f, wheelShift: 0f);
         }
 
@@ -1419,6 +1429,183 @@ namespace JunkRace.EditorTools
             seat.localPosition = seatPos;
             var v = hull.gameObject.AddComponent<Vehicle>();
             Set(v, "seat", seat);
+        }
+
+        // ---------------- Универсальная рама ----------------
+
+        /// <summary>
+        /// Рама: корень машины (Vehicle), 4 точки колёс + Body для корпуса.
+        /// Компактный квадрат до установки; FBX шасси и конфиги — в ChassisConfig-ассетах.
+        /// </summary>
+        static void MakeChassisFrame(Transform parent, Vector3 pos)
+        {
+            var p = MakePart<ChassisFrame>("Рама", PartCategory.Hull, parent, pos, 25f, 99999f, 0f,
+                                           "Универсальная рама. Поднеси к корпусу — примет его форму.", 0.3f);
+            var t = p.transform;
+
+            // Точки колёс (компактные позиции; после установки — из конфигурации).
+            Point(t, "Wheel_FrontLeft", new Vector3(-0.55f, 0.25f, 0.7f), SlotType.Wheel, true);
+            Point(t, "Wheel_FrontRight", new Vector3(0.55f, 0.25f, 0.7f), SlotType.Wheel, true);
+            Point(t, "Wheel_RearLeft", new Vector3(-0.55f, 0.25f, -0.7f), SlotType.Wheel);
+            Point(t, "Wheel_RearRight", new Vector3(0.55f, 0.25f, -0.7f), SlotType.Wheel);
+            // Точка защёлкивания корпуса.
+            Point(t, "Body", new Vector3(0f, 0.35f, 0f), SlotType.Body);
+
+            var box = t.gameObject.AddComponent<BoxCollider>();
+            box.center = new Vector3(0f, 0.3f, 0f);
+            box.size = new Vector3(1.2f, 0.5f, 1.6f);
+
+            MakeVehicle(p, new Vector3(0f, 0.9f, 0f));
+
+            var visual = new GameObject("Визуал");
+            visual.transform.SetParent(t, false);
+            var compact = new GameObject("Компакт");
+            compact.transform.SetParent(visual.transform, false);
+            // Квадрат из металлического профиля.
+            Color metal = new Color(0.55f, 0.48f, 0.4f);
+            Prim(PrimitiveType.Cube, "Л", compact.transform, new Vector3(-0.55f, 0f, 0f), new Vector3(0.08f, 0.3f, 1.5f), metal);
+            Prim(PrimitiveType.Cube, "П", compact.transform, new Vector3(0.55f, 0f, 0f), new Vector3(0.08f, 0.3f, 1.5f), metal);
+            Prim(PrimitiveType.Cube, "Перед", compact.transform, new Vector3(0f, 0f, 0.75f), new Vector3(1.1f, 0.3f, 0.08f), metal);
+            Prim(PrimitiveType.Cube, "Зад", compact.transform, new Vector3(0f, 0f, -0.75f), new Vector3(1.1f, 0.3f, 0.08f), metal);
+            Prim(PrimitiveType.Cube, "Попер", compact.transform, Vector3.zero, new Vector3(1.0f, 0.22f, 0.08f), metal);
+
+            var configs = LoadOrCreateChassisConfigs();
+            var visuals = new Transform[configs.Length];
+            for (int i = 0; i < configs.Length; i++)
+            {
+                var cfg = configs[i];
+                if (cfg == null) continue;
+                var holder = new GameObject(cfg.chassisModel);
+                holder.transform.SetParent(visual.transform, false);
+                holder.SetActive(false);
+                visuals[i] = holder.transform;
+                var model = ModelFitter.Find("Chassis", cfg.chassisModel);
+                if (model == null)
+                {
+                    Debug.LogWarning($"[JunkRace] Рама: нет модели Chassis/{cfg.chassisModel}");
+                    continue;
+                }
+                if (AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(model)) is ModelImporter mi && !mi.isReadable)
+                {
+                    mi.isReadable = true;
+                    mi.SaveAndReimport();
+                }
+                ModelFitter.ExtractTextures(model);
+                // Точный масштаб 1: позиции точек конфигурации = пустые узлы FBX.
+                var inst = (GameObject)PrefabUtility.InstantiatePrefab(model, holder.transform);
+                inst.transform.localPosition = Vector3.zero;
+                inst.transform.localRotation = Quaternion.identity;
+                inst.transform.localScale = Vector3.one;
+                foreach (var c in inst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+                foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+                {
+                    var mats = r.sharedMaterials;
+                    for (int mi2 = 0; mi2 < mats.Length; mi2++) mats[mi2] = LookBuilder.ConvertMaterial(mats[mi2]);
+                    r.sharedMaterials = mats;
+                }
+            }
+
+            var so = new SerializedObject(p);
+            var cfgsProp = so.FindProperty("configs");
+            if (cfgsProp != null)
+            {
+                cfgsProp.arraySize = configs.Length;
+                for (int i = 0; i < configs.Length; i++)
+                    cfgsProp.GetArrayElementAtIndex(i).objectReferenceValue = configs[i];
+            }
+            var visualsProp = so.FindProperty("configVisuals");
+            if (visualsProp != null)
+            {
+                visualsProp.arraySize = visuals.Length;
+                for (int i = 0; i < visuals.Length; i++)
+                    visualsProp.GetArrayElementAtIndex(i).objectReferenceValue = visuals[i];
+            }
+            var compactProp = so.FindProperty("compactVisual");
+            if (compactProp != null) compactProp.objectReferenceValue = compact.transform;
+            var boxProp = so.FindProperty("box");
+            if (boxProp != null) boxProp.objectReferenceValue = box;
+            var bodyProp = so.FindProperty("bodyPointName");
+            if (bodyProp != null) bodyProp.stringValue = "Body";
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        /// <summary>Шесть конфигураций (редактируемые ScriptableObject). Позиции колёс — из FBX-пустых узлов.</summary>
+        static ChassisConfig[] LoadOrCreateChassisConfigs()
+        {
+            const string folder = "Assets/JunkRace/Data/Chassis";
+            if (!AssetDatabase.IsValidFolder("Assets/JunkRace/Data"))
+                AssetDatabase.CreateFolder("Assets/JunkRace", "Data");
+            if (!AssetDatabase.IsValidFolder(folder))
+                AssetDatabase.CreateFolder("Assets/JunkRace/Data", "Chassis");
+
+            var specs = new (string hull, string model)[]
+            {
+                ("Ванна", "bathtub_buggy"),
+                ("Диван", "sofa_kart"),
+                ("Дверь", "door_flatbed"),
+                ("Шкаф", "cabinet_hauler"),
+                ("Надувной фламинго", "flamingo_roadster"),
+                ("Доска для сёрфинга", "surfboard_racer"),
+            };
+            var result = new ChassisConfig[specs.Length];
+            for (int i = 0; i < specs.Length; i++)
+            {
+                string path = $"{folder}/{specs[i].model}.asset";
+                var cfg = AssetDatabase.LoadAssetAtPath<ChassisConfig>(path);
+                if (cfg == null)
+                {
+                    cfg = ScriptableObject.CreateInstance<ChassisConfig>();
+                    AssetDatabase.CreateAsset(cfg, path);
+                }
+                if (cfg == null)
+                {
+                    Debug.LogError($"[JunkRace] Не удалось создать конфиг {path}");
+                    continue;
+                }
+                cfg.hullDisplayName = specs[i].hull;
+                cfg.chassisModel = specs[i].model;
+                CaptureWheelPointsFromFbx(cfg, $"Assets/Prefab/Car/Chassis/{specs[i].model}.fbx");
+                EditorUtility.SetDirty(cfg);
+                result[i] = cfg;
+            }
+            AssetDatabase.SaveAssets();
+            return result;
+        }
+
+        /// <summary>Считать пустые узлы Wheel_* из FBX (координаты Unity после импорта).</summary>
+        static void CaptureWheelPointsFromFbx(ChassisConfig cfg, string fbxPath)
+        {
+            var go = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+            if (go == null) return;
+            var inst = Object.Instantiate(go);
+            try
+            {
+                foreach (var tr in inst.GetComponentsInChildren<Transform>(true))
+                {
+                    // Локальные координаты относительно корня FBX.
+                    Vector3 local = inst.transform.InverseTransformPoint(tr.position);
+                    switch (tr.name)
+                    {
+                        case "Wheel_FrontLeft": cfg.wheelFrontLeft = local; break;
+                        case "Wheel_FrontRight": cfg.wheelFrontRight = local; break;
+                        case "Wheel_RearLeft": cfg.wheelRearLeft = local; break;
+                        case "Wheel_RearRight": cfg.wheelRearRight = local; break;
+                    }
+                }
+                // Коллайдер — по габаритам меша.
+                var rends = inst.GetComponentsInChildren<Renderer>();
+                if (rends.Length > 0)
+                {
+                    Bounds b = rends[0].bounds;
+                    for (int i = 1; i < rends.Length; i++) b.Encapsulate(rends[i].bounds);
+                    Vector3 center = inst.transform.InverseTransformPoint(b.center);
+                    Vector3 size = b.size;
+                    // Оси могут быть перепутаны после поворота — берём по компонентам в локальных.
+                    cfg.colliderCenter = center;
+                    cfg.colliderSize = size;
+                }
+            }
+            finally { Object.DestroyImmediate(inst); }
         }
 
         // ---------------- Колёса ----------------
@@ -1566,7 +1753,7 @@ namespace JunkRace.EditorTools
             Prim(PrimitiveType.Cube, "Лопасть2", spinner, Vector3.zero, new Vector3(0.12f, 0.8f, 0.03f), Color.white, false);
             Set(p, "thrust", 1200f);
             Set(p, "spinner", spinner);
-            DressPart(p, SpecialFolder, "FanReplacement_Palette", Vector3.zero, new Vector3(0.9f, 0.9f, 0.3f));
+            DressPart(p, SpecialFolder, "desk_fan", Vector3.zero, new Vector3(0.9f, 0.9f, 0.3f));
         }
 
         static void MakeVacuum(Transform parent)
@@ -1578,7 +1765,7 @@ namespace JunkRace.EditorTools
             body.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
             Set(p, "thrust", 2500f);
             Set(p, "useSpecialButton", true);
-            DressPart(p, SpecialFolder, "VacuumReplacement", Vector3.zero, new Vector3(0.5f, 0.5f, 1f),
+            DressPart(p, SpecialFolder, "canister_vacuum", Vector3.zero, new Vector3(0.5f, 0.5f, 1f),
                       Quaternion.Euler(0f, 0f, 180f) * Quaternion.Euler(90f, 0f, 0f));
         }
 

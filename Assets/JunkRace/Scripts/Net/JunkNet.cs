@@ -24,8 +24,8 @@ namespace JunkRace
         const string MsgHello = "JR_HELLO", MsgReq = "JR_REQ", MsgPose = "JR_POSE", MsgInput = "JR_IN";
         const string MsgEvt = "JR_EVT", MsgRoster = "JR_ROSTER", MsgFull = "JR_FULL", MsgPoses = "JR_POSES", MsgWorld = "JR_WORLD";
 
-        public const byte ReqGrab = 1, ReqRelease = 2, ReqEnter = 3, ReqExit = 4, ReqFlip = 5, ReqSearch = 6, ReqSit = 7, ReqFlipHull = 8, ReqReady = 9, ReqBuildReady = 10;
-        const byte EvtGrab = 1, EvtRelease = 2, EvtAttach = 3, EvtDetach = 4, EvtDriver = 5, EvtFinish = 6, EvtSearch = 7, EvtSeat = 8, EvtOwner = 9, EvtHullFlip = 10, EvtPhase = 11, EvtEject = 12, EvtBuildReady = 13, EvtTrainRecovery = 14;
+        public const byte ReqGrab = 1, ReqRelease = 2, ReqEnter = 3, ReqExit = 4, ReqFlip = 5, ReqSearch = 6, ReqSit = 7, ReqFlipHull = 8, ReqReady = 9, ReqBuildReady = 10, ReqInstallChassis = 11;
+        const byte EvtGrab = 1, EvtRelease = 2, EvtAttach = 3, EvtDetach = 4, EvtDriver = 5, EvtFinish = 6, EvtSearch = 7, EvtSeat = 8, EvtOwner = 9, EvtHullFlip = 10, EvtPhase = 11, EvtEject = 12, EvtBuildReady = 13, EvtTrainRecovery = 14, EvtInstallChassis = 15;
 
         const float SendInterval = 1f / 20f;
         const int SnapshotBudget = 36;   // ~36 × 30 байт — влезает в один UDP-пакет
@@ -231,6 +231,15 @@ namespace JunkRace
             Msg.SendNamedMessage(MsgReq, NetworkManager.ServerClientId, w, NetworkDelivery.ReliableSequenced);
         }
 
+        public void SendInstallRequest(ChassisFrame frame, Part hull)
+        {
+            using var w = new FastBufferWriter(8, Allocator.Temp);
+            w.WriteValueSafe(ReqInstallChassis);
+            w.WriteValueSafe((ushort)frame.NetIndex);
+            w.WriteValueSafe((ushort)hull.NetIndex);
+            Msg.SendNamedMessage(MsgReq, NetworkManager.ServerClientId, w, NetworkDelivery.ReliableSequenced);
+        }
+
         public void SendEnterRequest(Vehicle vehicle)
         {
             using var w = new FastBufferWriter(16, Allocator.Temp);
@@ -329,6 +338,13 @@ namespace JunkRace
                     r.ReadValueSafe(out Vector3 velocity);
                     World.ServerRelease(sender, has ? PointAt(owner, pointIndex) : null, Vector3.ClampMagnitude(velocity, 15f));
                     break;
+                case ReqInstallChassis:
+                {
+                    r.ReadValueSafe(out ushort frameIndex);
+                    r.ReadValueSafe(out ushort installHullIndex);
+                    World.ServerInstallChassis(sender, PartAt(frameIndex) as ChassisFrame, PartAt(installHullIndex));
+                    break;
+                }
                 case ReqEnter:
                     r.ReadValueSafe(out ushort vehicleIndex);
                     World.ServerEnter(sender, VehicleAt(vehicleIndex));
@@ -486,9 +502,21 @@ namespace JunkRace
             SendToClients(MsgEvt, w, NetworkDelivery.ReliableSequenced);
         }
 
+        /// <summary>Корпус встал на раму — хост разошлёт полную установку (колёса, Vehicle, конфиг).</summary>
+        public void BroadcastInstallChassis(ChassisFrame frame, Part hull)
+        {
+            using var w = new FastBufferWriter(8, Allocator.Temp);
+            w.WriteValueSafe(EvtInstallChassis);
+            w.WriteValueSafe((ushort)frame.NetIndex);
+            w.WriteValueSafe((ushort)hull.NetIndex);
+            SendToClients(MsgEvt, w, NetworkDelivery.ReliableSequenced);
+        }
+
         void BroadcastAttach(Part part)
         {
             if (part.MountedOn == null) return;
+            // Корпус на Body рамы шлём отдельным EvtInstallChassis (полная логика установки).
+            if (part.MountedOn.Slot == SlotType.Body && part.MountedOn.Owner is ChassisFrame) return;
             using var w = new FastBufferWriter(16, Allocator.Temp);
             w.WriteValueSafe(EvtAttach);
             w.WriteValueSafe((ushort)part.NetIndex);
@@ -770,6 +798,13 @@ namespace JunkRace
                     r.ReadValueSafe(out ulong id);
                     var a = World.Get(id);
                     if (a != null) World.ApplyRelease(a, Vector3.zero);
+                    break;
+                }
+                case EvtInstallChassis:
+                {
+                    r.ReadValueSafe(out ushort frameIndex);
+                    r.ReadValueSafe(out ushort hullIndex);
+                    World.ApplyInstallChassis(PartAt(frameIndex) as ChassisFrame, PartAt(hullIndex));
                     break;
                 }
                 case EvtAttach:

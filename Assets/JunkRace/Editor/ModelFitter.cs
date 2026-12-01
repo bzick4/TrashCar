@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
@@ -85,12 +86,17 @@ namespace JunkRace.EditorTools
         /// </summary>
         public static void FixMissingTexture(GameObject model, string folder)
         {
-            FixMissingTexture(model, FindBaseColor(folder));
+            FixMissingTexture(model, FindBaseColor(folder), SourceModelPath(model));
         }
 
-        static void FixMissingTexture(GameObject model, Texture2D tex)
+        static void FixMissingTexture(GameObject model, Texture2D tex, string sourceModelPath = null)
         {
             if (tex == null) return;
+
+            // sourceModelPath == null → явная подмена (userData Tripo): перезаписываем всегда.
+            // Иначе у мультиматериальной модели общую базу не навязываем —
+            // один слот (пайпинг/эмаль) затирал бы остальные. Карты уже расставил ConvertMaterial.
+            if (sourceModelPath != null && SourceTextureCount(model) > 1) return;
 
             foreach (var r in model.GetComponentsInChildren<Renderer>(true))
             {
@@ -98,9 +104,13 @@ namespace JunkRace.EditorTools
                 for (int i = 0; i < mats.Length; i++)
                 {
                     var m = mats[i];
-                    // Не только пустую: у моделей Tripo текстуры называются одинаково (texture_pbr_20250901),
-                    // и Unity при импорте цепляет первую попавшуюся с таким именем — чужую. Ставим свою.
-                    if (m == null || !m.HasProperty("_BaseMap") || m.GetTexture("_BaseMap") == tex) continue;
+                    if (m == null || !m.HasProperty("_BaseMap")) continue;
+                    var current = m.GetTexture("_BaseMap");
+                    // Builtin-заглушка (white) — не карта, заменяем.
+                    if (!LookBuilder.IsRealTexture(current)) current = null;
+                    if (current == tex) continue;
+                    // Свою текстуру модели не трогаем.
+                    if (current != null && BelongsToModel(current, sourceModelPath)) continue;
                     var own = Shader.Find(LookBuilder.ToonShaderName);
                     var fixedMat = own != null ? new Material(own) : new Material(m);
                     fixedMat.name = m.name + " (текстура)";
@@ -113,10 +123,57 @@ namespace JunkRace.EditorTools
             }
         }
 
+        /// <summary>Сколько разных настоящих карт уже стоит на материалах модели (без builtin-заглушек).</summary>
+        static int SourceTextureCount(GameObject model)
+        {
+            var seen = new HashSet<Texture>();
+            foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+            {
+                foreach (var m in r.sharedMaterials)
+                {
+                    if (m == null) continue;
+                    var t = LookBuilder.FindMainTexture(m);
+                    if (t != null) seen.Add(t);
+                }
+            }
+            return seen.Count;
+        }
+
+        /// <summary>Путь исходной модели FBX/OBJ (для scene-инстанса — через mesh ассет).</summary>
+        static string SourceModelPath(GameObject instance)
+        {
+            if (instance == null) return null;
+            foreach (var mf in instance.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf.sharedMesh == null) continue;
+                string p = AssetDatabase.GetAssetPath(mf.sharedMesh);
+                if (!string.IsNullOrEmpty(p)) return p;
+            }
+            foreach (var smr in instance.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (smr.sharedMesh == null) continue;
+                string p = AssetDatabase.GetAssetPath(smr.sharedMesh);
+                if (!string.IsNullOrEmpty(p)) return p;
+            }
+            return null;
+        }
+
+        /// <summary>Текстура лежит в папке модели или внутри её FBX — значит, это её карта.</summary>
+        static bool BelongsToModel(Texture tex, string sourceModelPath)
+        {
+            if (string.IsNullOrEmpty(sourceModelPath)) return false;
+            string texPath = AssetDatabase.GetAssetPath(tex);
+            if (string.IsNullOrEmpty(texPath)) return false;
+            if (texPath == sourceModelPath) return true;   // встроенная в FBX
+            string dir = System.IO.Path.GetDirectoryName(sourceModelPath)?.Replace('\\', '/');
+            return !string.IsNullOrEmpty(dir) && texPath.StartsWith(dir + "/");
+        }
+
         static void ApplyModelTexture(GameObject instance, GameObject model)
         {
             const string sharedTexturePrefix = "JunkRace.baseColor=";
-            var importer = AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(model));
+            string modelPath = AssetDatabase.GetAssetPath(model);
+            var importer = AssetImporter.GetAtPath(modelPath);
             string data = importer != null ? importer.userData : null;
             if (data != null && data.StartsWith(sharedTexturePrefix, System.StringComparison.Ordinal))
             {
@@ -124,24 +181,120 @@ namespace JunkRace.EditorTools
                 var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(texturePath);
                 if (texture != null)
                 {
-                    FixMissingTexture(instance, texture);
+                    // Явно заданная общая база (Tripo, одна карта на модель) — перекрываем всё.
+                    FixMissingTexture(instance, texture, null);
                     return;
                 }
             }
 
+            // Модели авто: свои текстуры вшиты в FBX. Извлекаем копии и привязываем
+            // каждому материалу его карту по имени — без палитры и без «одной базы на всех».
             var folder = ExtractTextures(model);
-            if (folder != null) FixMissingTexture(instance, folder);
+            if (folder != null) BindOwnTextures(instance, folder, modelPath);
+        }
+
+        /// <summary>
+        /// Привязать материалы инстанса к картам из папки извлечённых текстур модели.
+        /// Материал → файл: совпадение по имени (JR_Moss_upholstery ↔ Moss_upholstery и т.п.).
+        /// Палитру JunkPalette и общую «базовую» не используем.
+        /// </summary>
+        static void BindOwnTextures(GameObject instance, string folder, string modelPath)
+        {
+            var files = new List<(string path, string key, Texture2D tex)>();
+            foreach (var guid in AssetDatabase.FindAssets("t:Texture2D", new[] { folder }))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                string file = System.IO.Path.GetFileNameWithoutExtension(path);
+                string key = NormalizeTexName(file);
+                if (key.Length == 0) continue;
+                var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+                if (tex != null) files.Add((path, key, tex));
+            }
+            if (files.Count == 0) return;
+
+            foreach (var r in instance.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = r.sharedMaterials;
+                bool changed = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var m = mats[i];
+                    if (m == null) continue;
+                    // Уже своя карта модели — не трогаем.
+                    var current = LookBuilder.FindMainTexture(m);
+                    if (current != null && BelongsToModel(current, modelPath)) continue;
+
+                    var tex = MatchTexture(m.name, files);
+                    if (tex == null) continue;
+                    mats[i] = MakeTexturedToon(m.name, tex, m);
+                    changed = true;
+                }
+                if (changed) r.sharedMaterials = mats;
+            }
+        }
+
+        static string NormalizeTexName(string s)
+        {
+            var sb = new System.Text.StringBuilder(s.Length);
+            foreach (char c in s.ToLowerInvariant())
+                if (char.IsLetterOrDigit(c)) sb.Append(c);
+            return sb.ToString();
+        }
+
+        /// <summary>Лучший файл по имени материала: точное совпадение → подстрока → общий префикс.</summary>
+        static Texture2D MatchTexture(string materialName, List<(string path, string key, Texture2D tex)> files)
+        {
+            string mat = NormalizeTexName(materialName);
+            if (mat.Length == 0) return null;
+            (string path, string key, Texture2D tex)? exact = null, contains = null, prefix = null;
+            foreach (var f in files)
+            {
+                if (f.key == mat) { exact = f; break; }
+                if (f.key.Contains(mat) || mat.Contains(f.key))
+                {
+                    if (contains == null || f.key.Length > contains.Value.key.Length) contains = f;
+                }
+                int n = CommonPrefixLen(mat, f.key);
+                if (n >= 4 && (prefix == null || n > CommonPrefixLen(mat, prefix.Value.key))) prefix = f;
+            }
+            if (exact != null) return exact.Value.tex;
+            if (contains != null) return contains.Value.tex;
+            if (prefix != null) return prefix.Value.tex;
+            return null;
+        }
+
+        static int CommonPrefixLen(string a, string b)
+        {
+            int n = Mathf.Min(a.Length, b.Length), i = 0;
+            while (i < n && a[i] == b[i]) i++;
+            return i;
+        }
+
+        static Material MakeTexturedToon(string name, Texture2D tex, Material src)
+        {
+            Color color = src != null && src.HasProperty("_BaseColor") ? src.GetColor("_BaseColor")
+                        : src != null && src.HasProperty("_Color") ? src.GetColor("_Color") : Color.white;
+            var own = Shader.Find(LookBuilder.ToonShaderName);
+            var m = own != null ? new Material(own) : new Material(src != null ? src.shader : Shader.Find("Universal Render Pipeline/Lit"));
+            m.name = "JR Toon " + name;
+            m.color = color;
+            if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", tex);
+            if (m.HasProperty("_NoiseStrength")) m.SetFloat("_NoiseStrength", 0f);
+            return m;
         }
 
         /// <summary>
         /// Основная текстура в папке: с «basecolor/albedo/diffuse» в имени, а если таких нет —
         /// любая, кроме карт металла, нормалей, шероховатости (у Tripo основная — без суффикса).
+        /// Детали (piping/trim/seam) базовой не считаем — иначе диван весь в «пайпинге».
+        /// Для мультиматериалов авто не используется — там BindOwnTextures по имени материала.
         /// </summary>
         static Texture2D FindBaseColor(string folder)
         {
-            string[] good = { "basecolor", "albedo", "diffuse" };
+            string[] good = { "basecolor", "albedo", "diffuse", "upholstery", "base_color", "basecolor" };
+            string[] detail = { "piping", "trim", "seam", "edge", "detail", "accent", "stitch" };
             string[] skip = { "metal", "normal", "rough", "_rm", "height", "_ao", "occlusion", "emiss" };
-            Texture2D fallback = null;
+            Texture2D fallback = null, detailTex = null;
             foreach (var guid in AssetDatabase.FindAssets("t:Texture2D", new[] { folder }))
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);
@@ -149,9 +302,14 @@ namespace JunkRace.EditorTools
                 foreach (var g in good) if (file.Contains(g)) return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
                 bool bad = false;
                 foreach (var k in skip) if (file.Contains(k)) { bad = true; break; }
-                if (!bad && fallback == null) fallback = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+                if (bad) continue;
+                bool isDetail = false;
+                foreach (var d in detail) if (file.Contains(d)) { isDetail = true; break; }
+                var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+                if (isDetail) { if (detailTex == null) detailTex = tex; continue; }
+                if (fallback == null) fallback = tex;
             }
-            return fallback;
+            return fallback != null ? fallback : detailTex;
         }
 
         /// <summary>Выпуклые коллайдеры по мешам модели — дёшево для физики даже у тяжёлой модели.</summary>
