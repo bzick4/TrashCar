@@ -179,13 +179,17 @@ namespace JunkRace
             }
 
             LookTarget = Held == null ? FindGrabbable() : null;
-            PartHighlight.Set(LookTarget);   // деталь под прицелом подсвечиваем — видно, что можно взять
             LookPile = Held == null && LookTarget == null ? FindPile() : null;
             CollectFreePoints();
             snapTarget = Held != null ? FindSnapTarget() : null;
             // Рама у совместимого корпуса — установка, а не прикрутка к точке кузова.
             chassisInstallTarget = Held is ChassisFrame frame ? FindChassisInstallTarget(frame) : null;
             if (chassisInstallTarget != null) snapTarget = null;
+            // Подсветка: цель установки рамы — зелёная; иначе — прицел/ничего.
+            if (Held is ChassisFrame)
+                PartHighlight.Set(chassisInstallTarget, green: true);
+            else
+                PartHighlight.Set(LookTarget);
             UpdateMarkers();
             UpdateGhost();
             if (searchPile != null) UpdateSearch();
@@ -222,22 +226,22 @@ namespace JunkRace
 
         Part chassisInstallTarget;
 
-        /// <summary>Совместимый свободный корпус рядом с несёмой рамой.</summary>
+        /// <summary>
+        /// Ближайший совместимый корпус для несёмой рамы.
+        /// Правила те же, что у хоста: ChassisFrame.CanInstallAt (совместимость + дистанция поверхности).
+        /// </summary>
         Part FindChassisInstallTarget(ChassisFrame frame)
         {
             if (frame == null || frame.InstalledBody != null) return null;
             Part best = null;
-            float bestD = snapRadius * snapRadius;
-            Vector3 pos = frame.transform.position;
-            foreach (var col in Physics.OverlapSphere(pos, snapRadius, ~0, QueryTriggerInteraction.Ignore))
+            float bestD = float.MaxValue;
+            foreach (var v in Vehicle.All)
             {
-                var part = col.GetComponentInParent<Part>();
-                if (part == null || part == frame || part is ChassisFrame) continue;
-                if (!frame.CanInstall(part)) continue;
-                if (!Tutorial.AllowInstallChassis(frame, part)) continue;
-                if (part.IsCarried || part.MountedOn != null) continue;
-                float d = (col.ClosestPoint(pos) - pos).sqrMagnitude;
-                if (d < bestD) { bestD = d; best = part; }
+                var hull = v != null ? v.RootPart : null;
+                if (hull == null || hull == frame || hull is ChassisFrame) continue;
+                if (!ChassisFrame.CanInstallAt(frame, hull)) continue;
+                float d = ChassisFrame.SurfaceDistance(frame, hull);
+                if (d < bestD) { bestD = d; best = hull; }
             }
             return best;
         }

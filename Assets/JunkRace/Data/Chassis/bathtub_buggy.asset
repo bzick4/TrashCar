@@ -14,11 +14,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ChassisConfig
   hullDisplayName: "\u0412\u0430\u043D\u043D\u0430"
   chassisModel: bathtub_buggy
-  wheelFrontLeft: {x: -0.57, y: -1.12, z: 0.23600006}
-  wheelFrontRight: {x: 0.57, y: -1.12, z: 0.23600006}
-  wheelRearLeft: {x: -0.665, y: 1.12, z: 0.38199997}
-  wheelRearRight: {x: 0.665, y: 1.12, z: 0.38199997}
-  bodyOffset: {x: 0, y: 0, z: 0}
+  wheelFrontLeft: {x: -0.57, y: 0.23600042, z: 1.1199999}
+  wheelFrontRight: {x: 0.57, y: 0.23600042, z: 1.1199999}
+  wheelRearLeft: {x: -0.665, y: 0.3819996, z: -1.1200001}
+  wheelRearRight: {x: 0.665, y: 0.3819996, z: -1.1200001}
+  wheelMiddleLeft: {x: 0, y: 0, z: 0}
+  wheelMiddleRight: {x: 0, y: 0, z: 0}
+  bodyOffset: {x: 0, y: 0.34000006, z: 0.099999875}
   bodyEuler: {x: 0, y: 0, z: 0}
-  colliderCenter: {x: -0.00017857552, y: -0.06674874, z: 0.6594445}
-  colliderSize: {x: 1.3280232, y: 1.0209162, z: 2.8013103}
+  colliderCenter: {x: -0.00017857552, y: 0.6594445, z: 0.067026496}
+  colliderSize: {x: 1.3280232, y: 1.0209162, z: 2.8018663}

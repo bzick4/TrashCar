@@ -14,11 +14,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ChassisConfig
   hullDisplayName: "\u0414\u0432\u0435\u0440\u044C"
   chassisModel: door_flatbed
-  wheelFrontLeft: {x: -0.655, y: -1.215, z: 0.26600003}
-  wheelFrontRight: {x: 0.655, y: -1.215, z: 0.26600003}
-  wheelRearLeft: {x: -0.69, y: 1.215, z: 0.31200004}
-  wheelRearRight: {x: 0.69, y: 1.215, z: 0.31200004}
-  bodyOffset: {x: 0, y: 0, z: 0}
+  wheelFrontLeft: {x: -0.655, y: 0.2660005, z: 1.2149999}
+  wheelFrontRight: {x: 0.655, y: 0.2660005, z: 1.2149999}
+  wheelRearLeft: {x: -0.69, y: 0.31199956, z: -1.2150002}
+  wheelRearRight: {x: 0.69, y: 0.31199956, z: -1.2150002}
+  wheelMiddleLeft: {x: 0, y: 0, z: 0}
+  wheelMiddleRight: {x: 0, y: 0, z: 0}
+  bodyOffset: {x: 0, y: 0.33000007, z: 0.15999988}
   bodyEuler: {x: 0, y: 0, z: 0}
-  colliderCenter: {x: 0.000000059604645, y: -0.07120186, z: 0.56666577}
-  colliderSize: {x: 1.3771852, y: 0.8045682, z: 2.9824035}
+  colliderCenter: {x: -0.00020873547, y: 0.3373612, z: 0.07147992}
+  colliderSize: {x: 1.3776028, y: 0.345959, z: 2.9829597}

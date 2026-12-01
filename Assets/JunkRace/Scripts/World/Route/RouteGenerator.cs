@@ -74,6 +74,8 @@ namespace JunkRace
         [SerializeField] GameObject[] fenceModels;
         [Tooltip("Арка старта и финиша (Prefab/Route/Gate/finish): вписана в коробку 1×1×0.5, низ на нуле.")]
         [SerializeField] GameObject[] archModels;
+        [Tooltip("Ворота на выезде со свалки (Prefab/other/scrapyard_gate): вписана в коробку 1×1×0.5, низ на нуле.")]
+        [SerializeField] GameObject[] yardGateModels;
         [Tooltip("Шлагбаум на выезде со свалки (Prefab/Route/Gate/boom): вписан в 1×1×0.5, низ на нуле, столб справа.")]
         [SerializeField] GameObject[] boomModels;
 
@@ -1159,13 +1161,14 @@ namespace JunkRace
             {
                 if (i == forkAt) MountainFork();
                 if (Must(MountainWidth)) continue;
-                switch (rng.Next(CanRiver ? 6 : 5))
+                switch (rng.Next(CanRiver ? 7 : 6))
                 {
                     case 0: MountainSerpentine(); break;
                     case 1: MountainRockfall(); break;
                     case 2: MountainLedge(); break;
                     case 3: MountainDip(); break;
                     case 4: MountainCanyon(); break;                // ущелье ниже земли с тоннелем
+                    case 5: MountainRingFork(); break;              // обойти гору по радиусу / тоннель сквозь неё
                     default: RiverCrossing(MountainWidth); break;   // горная речка в долине
                 }
             }
@@ -1528,6 +1531,8 @@ namespace JunkRace
                 new Branch { Name = "Тропа", Width = 5f, Bulge = 12f, Wobble = 4f, Waves = 3, Kind = BranchKind.Trail },
             };
             Shuffle(pool);
+            // Развилка с горой (раз из четырёх): обойти по радиусу / тоннель сквозь гору.
+            if (rng.Next(4) == 0) { MountainRingFork(); return; }
             // Развилка с тоннелем (раз из трёх): одна ветка уходит вниз под землю, вторая — вверх («Перевал»)
             // или серпантином / тропой.
             if (rng.Next(3) == 0) { MountainTunnelFork(false); return; }
@@ -1971,6 +1976,53 @@ namespace JunkRace
             var other = upAndDown || rng.Next(2) == 0 ? pool.Find(x => x.Name == "Перевал") : pool[0];
             float len = RandRange(150f, 190f);   // дно ~60 м: тоннель не короче 34 м
             if (rng.Next(2) == 0) Fork(tunnel, other, len); else Fork(other, tunnel, len);
+        }
+
+        /// <summary>
+        /// Горная развилка: посреди — большая гора. Одна ветка огибает её по радиусу (вверх, длинной дугой),
+        /// вторая проходит сквозь гору тоннелем. Ветки сходятся с другой стороны горы.
+        /// </summary>
+        void MountainRingFork()
+        {
+            // К земле: тоннелю нужен грунт над головой, а обходу — с чего набирать высоту.
+            while (pos.y > 3f) Run(main, 40f, RandRange(-12f, 12f), -Mathf.Min(pos.y - 1f, 8f), MountainWidth);
+            if (pos.y > 0.2f) Run(main, 14f, 0f, -pos.y, MountainWidth);
+
+            var around = new Branch { Name = "Обход", Width = 7f, Bulge = 34f, Wobble = 0f, Waves = 0, Hill = 9f, Kind = BranchKind.Plain };
+            var tunnel = new Branch { Name = "Тоннель", Width = MountainWidth, Bulge = 10f, Wobble = 0f, Waves = 0, Kind = BranchKind.Tunnel };
+            float len = RandRange(170f, 210f);
+            Vector3 start = pos;
+            Quaternion rot = Quaternion.Euler(0f, yaw, 0f);
+            Vector3 fwd = rot * Vector3.forward;
+            // Гора стоит в клине между ветками: дальше от оси — в сторону «Обхода», чтобы дуга её огибала.
+            float side = rng.Next(2) == 0 ? 1f : -1f;
+            if (rng.Next(2) == 0) Fork(around, tunnel, len); else Fork(tunnel, around, len);
+            PlaceRingMountain(start + fwd * (len * 0.5f) + rot * Vector3.right * side * 26f, 22f);
+        }
+
+        /// <summary>Большое тело горы в развилке «обход / тоннель»: видно издалека, обход идёт по склону.</summary>
+        void PlaceRingMountain(Vector3 at, float r)
+        {
+            at.y = GroundY;
+            if (Any(mountainModels))
+            {
+                Model(mountainModels, at + Vector3.up * (r * MountainBoost * 1.6f * 0.5f), Quaternion.Euler(0f, RandRange(0f, 360f), 0f),
+                      new Vector3(r * MountainBoost * 2f, r * MountainBoost * 1.6f, r * MountainBoost * 2f), Decor.Far);
+            }
+            else
+            {
+                Piece("Гора_кольцо", sphere, at + Vector3.up * r, Quaternion.Euler(0f, RandRange(0f, 360f), 0f),
+                      new Vector3(r * 2f, r * 2f, r * 2f * RandRange(0.85f, 1.15f)), MountainGround, Col.Sphere, Decor.Far);
+                Piece("Снег_кольцо", sphere, at + Vector3.up * (r * 1.82f), Quaternion.identity,
+                      new Vector3(r * 0.7f, r * 0.45f, r * 0.7f), SnowWhite, Col.None, Decor.Far);
+            }
+            // Свалившиеся камни у подножия — чтобы стык с землёй не был голым.
+            for (int i = 0; i < 6; i++)
+            {
+                float a = (float)rng.NextDouble() * Mathf.PI * 2f;
+                float d = r * RandRange(1.15f, 1.7f);
+                Boulder(at + new Vector3(Mathf.Cos(a) * d, 0f, Mathf.Sin(a) * d), RandRange(1.2f, 3f), false);
+            }
         }
 
         /// <summary>Ветка-тоннель: спуск ниже земли, длинное ровное дно (там тоннель), подъём обратно.</summary>
@@ -3390,7 +3442,9 @@ namespace JunkRace
         {
             var rot = Quaternion.Euler(0f, yawDeg, 0f);
             Vector3 r = rot * Vector3.right;
-            bool model = Any(archModels);
+            // На выезде со свалки — свои ворота (scrapyard_gate), иначе арка старта/финиша.
+            var models = yardExit && Any(yardGateModels) ? yardGateModels : archModels;
+            bool model = Any(models);
             for (int k = -1; k <= 1; k += 2)
             {
                 var post = Piece("Столб", cube, at + r * k * (span / 2f + 0.6f) + Vector3.up * 2.5f, rot, new Vector3(0.6f, 5f, 0.6f), color, Col.Box);
@@ -3406,7 +3460,7 @@ namespace JunkRace
             float h = Mathf.Min(w * 0.73f, span * (yardExit ? 0.68f : 0.85f));
             float d = h * 0.3f;
             var c = at - r * (ArchGapCenter - 0.5f) * w;
-            var arch = Model(archModels, c, rot, new Vector3(w, h, d * 2f), Decor.Solid);
+            var arch = Model(models, c, rot, new Vector3(w, h, d * 2f), Decor.Solid);
             if (yardExit) arch.name = "Арка_выезда";
         }
 

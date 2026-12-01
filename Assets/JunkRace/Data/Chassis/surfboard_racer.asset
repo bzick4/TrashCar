@@ -14,11 +14,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ChassisConfig
   hullDisplayName: "\u0414\u043E\u0441\u043A\u0430 \u0434\u043B\u044F \u0441\u0451\u0440\u0444\u0438\u043D\u0433\u0430"
   chassisModel: surfboard_racer
-  wheelFrontLeft: {x: -0.48, y: -1.17, z: 0.20599997}
-  wheelFrontRight: {x: 0.48, y: -1.17, z: 0.20599997}
-  wheelRearLeft: {x: -0.585, y: 1.17, z: 0.32200003}
-  wheelRearRight: {x: 0.585, y: 1.17, z: 0.32200003}
-  bodyOffset: {x: 0, y: 0, z: 0}
+  wheelFrontLeft: {x: -0.48, y: 0.20600045, z: 1.1699998}
+  wheelFrontRight: {x: 0.48, y: 0.20600045, z: 1.1699998}
+  wheelRearLeft: {x: -0.585, y: 0.32199955, z: -1.1700001}
+  wheelRearRight: {x: 0.585, y: 0.32199955, z: -1.1700001}
+  wheelMiddleLeft: {x: 0, y: 0, z: 0}
+  wheelMiddleRight: {x: 0, y: 0, z: 0}
+  bodyOffset: {x: 0, y: 0.34000006, z: 0.15999988}
   bodyEuler: {x: 0, y: 0, z: 0}
-  colliderCenter: {x: -0.00030732155, y: -0.07126343, z: 0.708782}
-  colliderSize: {x: 1.1682804, y: 1.1812261, z: 2.88034}
+  colliderCenter: {x: -0.000039458275, y: 0.708782, z: 0.071263194}
+  colliderSize: {x: 1.1677446, y: 1.1812261, z: 2.88034}

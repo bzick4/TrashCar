@@ -248,18 +248,48 @@ namespace JunkRace
         }
 
         /// <summary>
-        /// Корпус → точка Body рамы. Сначала колёса корпуса переезжают на точки рамы,
-        /// затем детали корпуса переходят в эту машину, корпус теряет свой Vehicle
-        /// и защёлкивается в Body. Клиенты — по EvtAttach → ApplyAttach → OnBodyInstalled.
+        /// Корпус → точка Body рамы. Сначала выравниваем раму параллельно корпусу и точку Body
+        /// по конфигурации, затем колёса корпуса переезжают на точки рамы, детали корпуса
+        /// переходят в эту машину, корпус теряет Vehicle и защёлкивается в Body.
+        /// Клиенты — по EvtInstallChassis → ApplyInstallHull (та же логика).
         /// </summary>
         public void ApplyInstallHull(ChassisFrame frame, Part hull, AttachPoint bodyPoint)
         {
             if (frame == null || hull == null || bodyPoint == null) return;
-            if (bodyPoint.Occupant != null && bodyPoint.Occupant != hull) return;
-            if (frame.Vehicle != this) return;
+            if (bodyPoint.Occupant != null && bodyPoint.Occupant != hull)
+            {
+                Debug.LogWarning($"[JunkRace] Установка: точка Body занята ({bodyPoint.Occupant.name})");
+                return;
+            }
+            if (frame.Vehicle != this)
+            {
+                Debug.LogWarning("[JunkRace] Установка: frame.Vehicle != this");
+                return;
+            }
 
             var hullVehicle = hull.GetComponent<Vehicle>();
-            if (hullVehicle == null || hullVehicle == this) return;
+            if (hullVehicle == null || hullVehicle == this)
+            {
+                Debug.LogWarning("[JunkRace] Установка: у корпуса нет своего Vehicle");
+                return;
+            }
+
+            // Хирургия без физики: обоих в кинематику, иначе RB корпуса дёрнется и разъединит.
+            if (frame.TryGetComponent(out Rigidbody frameRb))
+            {
+                frameRb.isKinematic = true;
+                frameRb.linearVelocity = Vector3.zero;
+                frameRb.angularVelocity = Vector3.zero;
+            }
+            if (hullVehicle.Body != null)
+            {
+                hullVehicle.Body.isKinematic = true;
+                hullVehicle.Body.linearVelocity = Vector3.zero;
+                hullVehicle.Body.angularVelocity = Vector3.zero;
+            }
+
+            // 0. Рама параллельно корпусу, точка Body — по конфигурации (до переноса корпуса).
+            frame.PrepareInstall(hull, bodyPoint);
 
             // 1. Колёса корпуса — на точки рамы (пока у корпуса ещё свой Vehicle).
             frame.TransferWheelsFrom(hull);
@@ -269,7 +299,25 @@ namespace JunkRace
             if (hullVehicle.Driver != null) hullVehicle.SetDriver(null);
 
             // 3. Снимаем Vehicle корпуса — дальше он обычная деталь.
+            // EngineSound [RequireComponent(Vehicle)] не даёт снять Vehicle; Vehicle не даёт снять Rigidbody.
+            // Порядок: звук (+ AudioSource) → Vehicle → Rigidbody (явно, не только в ApplyAttach).
+            foreach (var sound in hull.GetComponents<EngineSound>())
+            {
+                var src = sound.GetComponent<AudioSource>();
+                DestroyImmediate(sound);
+                if (src != null) DestroyImmediate(src);
+            }
             DestroyImmediate(hullVehicle);
+            if (hull.TryGetComponent(out Vehicle _))
+            {
+                Debug.LogError("[JunkRace] Установка: Vehicle корпуса не снялся — прерываю, чтобы не разъединять физику.");
+                if (frameRb != null) frameRb.isKinematic = false;
+                return;
+            }
+
+            // Rigidbody корпуса — только после Vehicle (иначе RequireComponent не даст).
+            if (hull.TryGetComponent(out Rigidbody hullRb))
+                DestroyImmediate(hullRb);
 
             // 4. Корпус → Body рамы; OnBodyInstalled применит конфигурацию (визуал, колёса, коллайдер).
             ApplyAttach(hull, bodyPoint);
@@ -277,6 +325,23 @@ namespace JunkRace
             // Кресло корпуса — точка посадки машины рамы.
             var seat = hull.transform.Find("Seat");
             if (seat != null) SetSeat(seat);
+
+            // Рама снова живая физика (на хосте — динамическая).
+            if (frameRb != null)
+            {
+                frameRb.isKinematic = !Authority.IsAuthority;
+                if (!frameRb.isKinematic)
+                {
+                    frameRb.linearVelocity = Vector3.zero;
+                    frameRb.angularVelocity = Vector3.zero;
+                }
+            }
+
+            // Контроль: корпус должен висеть на Body, без своего RB.
+            bool stillMounted = hull.MountedOn == bodyPoint;
+            bool stillHasRb = hull.TryGetComponent(out Rigidbody _);
+            if (!stillMounted || stillHasRb)
+                Debug.LogError($"[JunkRace] Установка: после ApplyAttach MountedOn={(stillMounted ? "ok" : "нет")}, RB={(stillHasRb ? "остался" : "снят")}");
         }
 
         /// <summary>Прикрутить (только авторитет). Клиенты получают событие и вызывают ApplyAttach.</summary>
@@ -300,7 +365,9 @@ namespace JunkRace
             part.transform.localPosition = Vector3.zero;
             part.transform.localRotation = part.MountRotation(point);
             part.SetCollidersEnabled(true);
-            if (point.Slot != SlotType.Wheel) SettleOnHull(part, point);
+            // У корпуса на раме уже есть точная точка Body из модели шасси.
+            bool isChassisBody = point.Slot == SlotType.Body && point.Owner is ChassisFrame;
+            if (point.Slot != SlotType.Wheel && !isChassisBody) SettleOnHull(part, point);
             part.SetMountedPhysics(true);
 
             point.Occupant = part;

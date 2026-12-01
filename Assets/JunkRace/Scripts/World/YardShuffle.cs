@@ -157,10 +157,12 @@ namespace JunkRace
 
             // Корпуса: колонны x = -17 и -10.5, шаг 5 м вдоль z.
             int hullSlot = 0;
+            // Рамы — две колонки у входа (x = 8.5 и 11), по три вдоль z. Мелочь — правее (x ≥ 13.5).
+            int frameSlot = 0;
             // Мелочь: столбики шагом 2.2 м по x, внутри — 1.6 м по z. Справа от коридора, потом сзади (за местом появления).
             int cellsPerKind = DevCopies;
             var columns = new List<List<Vector2>>();
-            for (float x = 8.5f; x <= 20f; x += 2.2f)
+            for (float x = 13.5f; x <= 20f; x += 2.2f)
             {
                 var col = new List<Vector2>();
                 for (float z = -2f; z >= -21f; z -= 1.6f) col.Add(new Vector2(x, z));
@@ -177,7 +179,19 @@ namespace JunkRace
             foreach (var pair in kinds)
             {
                 var list = pair.Value;
-                bool hull = list[0].GetComponent<Vehicle>() != null;
+                bool isFrame = list[0] is ChassisFrame;
+                bool hull = !isFrame && list[0].GetComponent<Vehicle>() != null;
+                if (isFrame)
+                {
+                    // Рамы — все (их немного), в две колонки у входа в коридор.
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        if (frameSlot >= 6) { list[i].gameObject.SetActive(false); continue; }
+                        Put(list[i], gate, new Vector2(8.5f + (frameSlot / 3) * 2.5f, -3f - 2.2f * (frameSlot % 3)));
+                        frameSlot++;
+                    }
+                    continue;
+                }
                 if (hull)
                 {
                     for (int i = 0; i < list.Count; i++)

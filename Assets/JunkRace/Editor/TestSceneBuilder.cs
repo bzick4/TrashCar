@@ -40,6 +40,52 @@ namespace JunkRace.EditorTools
             BuildTrackScene();
         }
 
+        /// <summary>
+        /// Убрать колёсные точки с корпусов в открытой сцене: колёса крепятся только к раме.
+        /// Прикрученные колёса не уничтожаются — отцепляются на землю. Рамы не трогаем.
+        /// </summary>
+        [MenuItem("JunkRace/Рама: убрать колёсные точки корпусов")]
+        public static void StripHullWheelPoints()
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            int removed = 0, detached = 0;
+            foreach (var ap in Object.FindObjectsByType<AttachPoint>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (ap == null || ap.Slot != SlotType.Wheel) continue;
+                if (ap.GetComponentInParent<ChassisFrame>() != null) continue;
+                // Прикрученное колесо — не убиваем вместе с точкой.
+                // Occupant/MountedOn/Vehicle — internal set: из редактора только штатный отрыв.
+                var wheel = ap.Occupant;
+                if (wheel != null)
+                {
+                    if (wheel.Vehicle != null)
+                        wheel.Vehicle.ApplyDetach(wheel, Vector3.zero);
+                    else
+                    {
+                        // Машины уже нет, точка ещё помнит колесо — чистим ссылки и возвращаем тело.
+                        wheel.ClearMountRefs();
+                        wheel.transform.SetParent(null, true);
+                        if (!wheel.TryGetComponent(out Rigidbody rb))
+                        {
+                            rb = wheel.gameObject.AddComponent<Rigidbody>();
+                            rb.mass = wheel.Mass;
+                        }
+                        rb.isKinematic = false;
+                        rb.detectCollisions = true;
+                        wheel.SetCollidersEnabled(true);
+                        wheel.OnDetached();
+                    }
+                    detached++;
+                }
+                Object.DestroyImmediate(ap.gameObject);
+                removed++;
+            }
+            EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
+            EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo();
+            Debug.Log($"[JunkRace] Убрано колёсных точек корпусов: {removed}, отцеплено колёс: {detached}. " +
+                      "Колёса — только на раме.");
+        }
+
         /// <summary>Старая тестовая трасса (три полосы, река, мост) — вместо генерации, для проверки машин.</summary>
         [MenuItem("JunkRace/Пересобрать трассу: старая тестовая (река, мост)")]
         public static void BuildOldTestTrack()
@@ -65,6 +111,7 @@ namespace JunkRace.EditorTools
             new GameObject("RaceTimer").AddComponent<RaceTimer>();
             new GameObject("InGameMenu").AddComponent<InGameMenu>();
             new GameObject("JunkNet").AddComponent<JunkNet>();   // в соло сам выключится
+            new GameObject("FpsCounter").AddComponent<FpsCounter>();   // тестовый FPS слева сверху
             BuildJunkyard();
             BuildYardProps();
             PartDefinitions.BindAll();   // характеристики деталей — в ассеты Data/Parts (существующие главнее)
@@ -207,7 +254,9 @@ namespace JunkRace.EditorTools
             var yardGround = Slab("Земля_свалки", yard, TrackStart, 0f, new Color(0.45f, 0.42f, 0.38f));
             DressYardGround(yardGround);
             float half = TrackWidth / 2f;
-            var fenceModel = ModelFitter.FindAll(RouteModelsFolder + "/Yard").Find(m => m.name == "yard_fence");
+            // Забор свалки — corrugated_fence (новый), не старый yard_fence.
+            var fenceModel = ModelFitter.FindAll(RouteModelsFolder + "/Other").Find(m => m.name == "corrugated_fence")
+                ?? ModelFitter.FindAll(RouteModelsFolder + "/Yard").Find(m => m.name == "yard_fence");
             if (fenceModel != null)
             {
                 // Забор из модели: коллайдеры — плиты вдоль сторон, вид — секции по ~4 м.
@@ -286,9 +335,11 @@ namespace JunkRace.EditorTools
                                                          "open_wooden_crate", "fuel_jerrycan", "rusted_pipe"));
             // Забор: вписан в коробку 1×1×0.25, длинной стороной вдоль X — генератор растягивает X на пролёт.
             SetObjects(gen, "fenceModels", FenceTemplates(box, "fence", "corrugated_fence"));
-            // Арка старта/финиша и шлагбаум: вписаны в 1×1×0.5 (длинной стороной по X), низ на нуле.
-            SetObjects(gen, "archModels", RouteTemplates(box, "Gate", up, new Vector3(1f, 1f, 0.5f), false, "finish"));
+            // Арка старта/финиша (новая модель finish_arch) и шлагбаум: вписаны в 1×1×0.5, низ на нуле.
+            SetObjects(gen, "archModels", RouteTemplates(box, "Gate", up, new Vector3(1f, 1f, 0.5f), false, "finish_arch", "finish"));
             SetObjects(gen, "boomModels", RouteTemplates(box, "Gate", up, new Vector3(1f, 1f, 0.5f), false, "boom"));
+            // Ворота выезда со свалки: scrapyard_gate из Prefab/other (то же вписывание 1×1×0.5).
+            SetObjects(gen, "yardGateModels", OtherTemplates(box, "scrapyard_gate", up, new Vector3(1f, 1f, 0.5f)));
         }
 
         const float FenceHeight = 2.4f, ExitFenceHeight = 1.5f, FenceStep = 4f;
@@ -519,6 +570,28 @@ namespace JunkRace.EditorTools
             return result;
         }
 
+        /// <summary>Модели из Assets/Prefab/other (не Route): те же правила вписывания, что у RouteTemplates.</summary>
+        static List<GameObject> OtherTemplates(Transform box, string only, Vector3 center, Vector3 size)
+        {
+            var result = new List<GameObject>();
+            foreach (var model in ModelFitter.FindAll(PropsFolder))
+            {
+                if (model.name != only) continue;
+                if (AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(model)) is ModelImporter mi && !mi.isReadable)
+                {
+                    mi.isReadable = true;
+                    mi.SaveAndReimport();
+                }
+                ModelFitter.ExtractTextures(model);
+                var t = new GameObject("Gate_" + model.name);
+                t.transform.SetParent(box, false);
+                ModelFitter.Attach(model, t.transform, center, size, false);
+                t.SetActive(false);
+                result.Add(t);
+            }
+            return result;
+        }
+
         /// <param name="only">Только эти файлы из папки (без расширения); пусто — все.</param>
         static List<GameObject> RouteTemplates(Transform box, string folder, Vector3 center, Vector3 size, bool keepProportions, params string[] only)
         {
@@ -553,23 +626,24 @@ namespace JunkRace.EditorTools
 
         /// <summary>Плита земли от z0 до z1 толщиной 4 м (верх на y = 0).</summary>
         /// <summary>
-        /// Земля свалки — текстура Assets/Prefab/Route/Textures/junky.png (утрамбованная земля с гравием и пятнами),
-        /// повтор каждые YardTile метров. Нет картинки — остаётся серой.
+        /// Земля свалки — та же плоская трава палитры, что и у мира вокруг (grass.png),
+        /// иначе коричневая junky.png выглядит чужой на фоне зелёных полей трассы.
+        /// Повтор каждые YardTile метров.
         /// </summary>
         static void DressYardGround(GameObject ground)
         {
             const float YardTile = 8f;
-            string path = RouteModelsFolder + "/Textures/junky.png";
+            string path = RouteModelsFolder + "/Textures/grass.png";
             if (AssetImporter.GetAtPath(path) is TextureImporter ti && (ti.wrapMode != TextureWrapMode.Repeat || ti.anisoLevel < 4 || ti.maxTextureSize > 1024))
             {
                 ti.wrapMode = TextureWrapMode.Repeat;
                 ti.maxTextureSize = 1024;
-                ti.anisoLevel = 4;   // землю видно под острым углом — без размытия вдали
+                ti.anisoLevel = 4;
                 ti.SaveAndReimport();
             }
             var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
             if (tex == null) return;
-            var src = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "junky_ground" };
+            var src = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "yard_ground" };
             src.SetTexture("_BaseMap", tex);
             var m = LookBuilder.ConvertMaterial(src);
             var size = ground.transform.localScale;
@@ -696,8 +770,10 @@ namespace JunkRace.EditorTools
             Scaled(yard, new[] { 1, 1, 1, 2 }, () => MakeVacuum(yard));
 
             // Рули (2, 4, 5, 6) — первый (обычный) лежит у старта.
+            // Модели: car_steering_wheel / frisbee_steering_wheel / bicycle_handlebar (обновлённые FBX в Steering/).
             Scaled(yard, new[] { 1, 2, 2, 3 }, () => MakeSteering(yard, SteerStyle.Wheel));
-            Scaled(yard, new[] { 0, 1, 1, 1 }, () => MakeSteering(yard, SteerStyle.Laptop));
+            Scaled(yard, new[] { 0, 1, 1, 1 }, () => MakeSteering(yard, SteerStyle.Frisbee));
+            Scaled(yard, new[] { 0, 1, 1, 1 }, () => MakeSteering(yard, SteerStyle.Handlebar));
 
             // Борта (4, 7, 10, 14): защищают машину от разваливания, но тяжёлые.
             Scaled(yard, new[] { 2, 3, 4, 6 }, () => MakeArmor(yard, ArmorStyle.CarDoor));
@@ -754,7 +830,8 @@ namespace JunkRace.EditorTools
             { "Block", 9 }, { "Reel", 9 }, { "TV02", 9 },          // мелочь — втрое больше исходного
             { "Car0", 5 }, { "Car1", 5 }, { "GasPump", 4 },
             { "Bus", 1 }, { "Tank", 1 }, { "Windmill", 1 },
-            { "water_tower", 1 }, { "windmill_tower", 1 }, { "scrapyard_gate", 1 },
+            { "water_tower", 1 }, { "windmill_tower", 1 },
+            // scrapyard_gate — не декорация, а ворота выезда (yardGateModels).
         };
 
         /// <summary>
@@ -776,6 +853,8 @@ namespace JunkRace.EditorTools
             {
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
                 if (prefab == null) continue;
+                // Ворота выезда — не декорация, ставятся генератором (yardGateModels).
+                if (prefab.name == "scrapyard_gate") continue;
                 int count = PropCounts.TryGetValue(prefab.name, out int c) ? c : 1;
                 for (int i = 0; i < count; i++, n++) MakeProp(prefab, root);
             }
@@ -873,7 +952,8 @@ namespace JunkRace.EditorTools
                 }
             }
             // Сидящий игрок: центр капсулы чуть выше сиденья (ноги «в кресле»).
-            string seatModel = style == SeatStyle.Office ? "chairDesk_Palette" : style == SeatStyle.Car ? "car chair" : "toilet";
+            // Модели кресел: office_chair / car_seat / toilet (обновленные FBX в Seat/).
+            string seatModel = style == SeatStyle.Office ? "office_chair" : style == SeatStyle.Car ? "car_seat" : "toilet";
             bool office = style == SeatStyle.Office;
             DressPart(p, SeatFolder, seatModel, col.center, col.size,
                       preRotation: office ? Quaternion.Euler(0f, 180f, 0f) : (Quaternion?)null, preserveFacing: office);
@@ -1240,10 +1320,12 @@ namespace JunkRace.EditorTools
             MakeFlippable(p, pivotY: -0.03f, floorShift: 0f, wheelShift: -legH);
         }
 
+        const float WardrobeDepth = 0.6f;
+
         /// <summary>Шкаф, лежащий на спине. Едешь на дверцах, как на крыше.</summary>
         static void MakeWardrobe(Transform parent, Vector3 pos)
         {
-            const float w = 1.0f, l = 2.0f, h = 0.6f;
+            const float w = 1.0f, l = 2.0f, h = WardrobeDepth;
             var p = MakePart<Part>("Шкаф", PartCategory.Hull, parent, pos, 70f, 99999f, 6000f,
                                    "Лежит на спине. Тяжёлый и прочный, плавает как плот. Едешь на дверцах.", 0.4f);
             Color wood = new Color(0.45f, 0.3f, 0.18f);
@@ -1352,16 +1434,8 @@ namespace JunkRace.EditorTools
             float x = wheelsUnder ? width / 2f - 0.05f : width / 2f + 0.25f;
             float z = wheelsUnder ? length / 2f - 0.08f : length / 2f - 0.35f;
 
-            // Колёса: передняя пара поворачивает рулём. По умолчанию шесть, как у вездехода.
-            Point(hull, "Колесо_ПЛ", new Vector3(-x, wheelY, z), SlotType.Wheel, true);
-            Point(hull, "Колесо_ПП", new Vector3(x, wheelY, z), SlotType.Wheel, true);
-            if (wheelPairs >= 3)
-            {
-                Point(hull, "Колесо_СЛ", new Vector3(-x, wheelY, 0f), SlotType.Wheel);
-                Point(hull, "Колесо_СП", new Vector3(x, wheelY, 0f), SlotType.Wheel);
-            }
-            Point(hull, "Колесо_ЗЛ", new Vector3(-x, wheelY, -z), SlotType.Wheel);
-            Point(hull, "Колесо_ЗП", new Vector3(x, wheelY, -z), SlotType.Wheel);
+            // Колёсные точки на корпусе НЕ создаём: колёса крепятся только к раме
+            // (ChassisFrame.Wheel_*). wheelY/wheelsUnder/wheelPairs остаются для подножек.
 
             // Руль — прямо перед водителем, а под водителем — место для водительского кресла.
             Point(hull, "Руль", steeringPosition ?? new Vector3(driverX, floorY, steeringZ), SlotType.Steering);
@@ -1444,10 +1518,15 @@ namespace JunkRace.EditorTools
             var t = p.transform;
 
             // Точки колёс (компактные позиции; после установки — из конфигурации).
+            // Средняя пара (Wheel_Middle*) создаётся всегда, но выключена, пока конфиг не задаст позицию.
             Point(t, "Wheel_FrontLeft", new Vector3(-0.55f, 0.25f, 0.7f), SlotType.Wheel, true);
             Point(t, "Wheel_FrontRight", new Vector3(0.55f, 0.25f, 0.7f), SlotType.Wheel, true);
             Point(t, "Wheel_RearLeft", new Vector3(-0.55f, 0.25f, -0.7f), SlotType.Wheel);
             Point(t, "Wheel_RearRight", new Vector3(0.55f, 0.25f, -0.7f), SlotType.Wheel);
+            var midL = Point(t, "Wheel_MiddleLeft", new Vector3(-0.55f, 0.25f, 0f), SlotType.Wheel);
+            var midR = Point(t, "Wheel_MiddleRight", new Vector3(0.55f, 0.25f, 0f), SlotType.Wheel);
+            midL.gameObject.SetActive(false);
+            midR.gameObject.SetActive(false);
             // Точка защёлкивания корпуса.
             Point(t, "Body", new Vector3(0f, 0.35f, 0f), SlotType.Body);
 
@@ -1461,13 +1540,41 @@ namespace JunkRace.EditorTools
             visual.transform.SetParent(t, false);
             var compact = new GameObject("Компакт");
             compact.transform.SetParent(visual.transform, false);
-            // Квадрат из металлического профиля.
-            Color metal = new Color(0.55f, 0.48f, 0.4f);
-            Prim(PrimitiveType.Cube, "Л", compact.transform, new Vector3(-0.55f, 0f, 0f), new Vector3(0.08f, 0.3f, 1.5f), metal);
-            Prim(PrimitiveType.Cube, "П", compact.transform, new Vector3(0.55f, 0f, 0f), new Vector3(0.08f, 0.3f, 1.5f), metal);
-            Prim(PrimitiveType.Cube, "Перед", compact.transform, new Vector3(0f, 0f, 0.75f), new Vector3(1.1f, 0.3f, 0.08f), metal);
-            Prim(PrimitiveType.Cube, "Зад", compact.transform, new Vector3(0f, 0f, -0.75f), new Vector3(1.1f, 0.3f, 0.08f), metal);
-            Prim(PrimitiveType.Cube, "Попер", compact.transform, Vector3.zero, new Vector3(1.0f, 0.22f, 0.08f), metal);
+
+            // Пустая рама: FBX starter_frame (не примитивы). Точки — из пустых узлов модели.
+            var frameModel = ModelFitter.Find("Chassis", "starter_frame");
+            if (frameModel != null)
+            {
+                if (AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(frameModel)) is ModelImporter fmi && !fmi.isReadable)
+                {
+                    fmi.isReadable = true;
+                    fmi.SaveAndReimport();
+                }
+                ModelFitter.ExtractTextures(frameModel);
+                var inst = (GameObject)PrefabUtility.InstantiatePrefab(frameModel, compact.transform);
+                inst.transform.localPosition = Vector3.zero;
+                inst.transform.localRotation = frameModel.transform.localRotation;
+                inst.transform.localScale = Vector3.one;
+                foreach (var c in inst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+                foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+                {
+                    var mats = r.sharedMaterials;
+                    for (int mi2 = 0; mi2 < mats.Length; mi2++) mats[mi2] = LookBuilder.ConvertMaterial(mats[mi2]);
+                    r.sharedMaterials = mats;
+                }
+                // Позиции точек рамы = пустые узлы FBX (Wheel_*, Body).
+                ApplyPointsFromFbx(t, inst);
+            }
+            else
+            {
+                Debug.LogWarning("[JunkRace] Рама: нет модели Chassis/starter_frame — примитивы-заглушки.");
+                Color metal = new Color(0.55f, 0.48f, 0.4f);
+                Prim(PrimitiveType.Cube, "Л", compact.transform, new Vector3(-0.55f, 0f, 0f), new Vector3(0.08f, 0.3f, 1.5f), metal);
+                Prim(PrimitiveType.Cube, "П", compact.transform, new Vector3(0.55f, 0f, 0f), new Vector3(0.08f, 0.3f, 1.5f), metal);
+                Prim(PrimitiveType.Cube, "Перед", compact.transform, new Vector3(0f, 0f, 0.75f), new Vector3(1.1f, 0.3f, 0.08f), metal);
+                Prim(PrimitiveType.Cube, "Зад", compact.transform, new Vector3(0f, 0f, -0.75f), new Vector3(1.1f, 0.3f, 0.08f), metal);
+                Prim(PrimitiveType.Cube, "Попер", compact.transform, Vector3.zero, new Vector3(1.0f, 0.22f, 0.08f), metal);
+            }
 
             var configs = LoadOrCreateChassisConfigs();
             var visuals = new Transform[configs.Length];
@@ -1494,7 +1601,7 @@ namespace JunkRace.EditorTools
                 // Точный масштаб 1: позиции точек конфигурации = пустые узлы FBX.
                 var inst = (GameObject)PrefabUtility.InstantiatePrefab(model, holder.transform);
                 inst.transform.localPosition = Vector3.zero;
-                inst.transform.localRotation = Quaternion.identity;
+                inst.transform.localRotation = model.transform.localRotation;
                 inst.transform.localScale = Vector3.one;
                 foreach (var c in inst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
                 foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
@@ -1538,19 +1645,23 @@ namespace JunkRace.EditorTools
             if (!AssetDatabase.IsValidFolder(folder))
                 AssetDatabase.CreateFolder("Assets/JunkRace/Data", "Chassis");
 
-            var specs = new (string hull, string model)[]
+            // (hullDisplayName, chassisModel, assetFile) — assetFile уникален, model может повторяться.
+            var specs = new (string hull, string model, string file)[]
             {
-                ("Ванна", "bathtub_buggy"),
-                ("Диван", "sofa_kart"),
-                ("Дверь", "door_flatbed"),
-                ("Шкаф", "cabinet_hauler"),
-                ("Надувной фламинго", "flamingo_roadster"),
-                ("Доска для сёрфинга", "surfboard_racer"),
+                ("Ванна", "bathtub_buggy", "bathtub_buggy"),
+                ("Диван", "sofa_kart", "sofa_kart"),
+                ("Дверь", "door_flatbed", "door_flatbed"),
+                ("Шкаф", "cabinet_hauler", "cabinet_hauler"),
+                ("Надувной фламинго", "flamingo_roadster", "flamingo_roadster"),
+                ("Доска для сёрфинга", "surfboard_racer", "surfboard_racer"),
+                // Плоские корпуса — то же шасси, что и дверь (door_flatbed).
+                ("Паллет", "door_flatbed", "pallet_flat"),
+                ("Стол", "door_flatbed", "table_flat"),
             };
             var result = new ChassisConfig[specs.Length];
             for (int i = 0; i < specs.Length; i++)
             {
-                string path = $"{folder}/{specs[i].model}.asset";
+                string path = $"{folder}/{specs[i].file}.asset";
                 var cfg = AssetDatabase.LoadAssetAtPath<ChassisConfig>(path);
                 if (cfg == null)
                 {
@@ -1565,6 +1676,9 @@ namespace JunkRace.EditorTools
                 cfg.hullDisplayName = specs[i].hull;
                 cfg.chassisModel = specs[i].model;
                 CaptureWheelPointsFromFbx(cfg, $"Assets/Prefab/Car/Chassis/{specs[i].model}.fbx");
+                // Метка Body на раме совпадает с дном шкафа, а pivot шкафа — на дверцах.
+                if (specs[i].file == "cabinet_hauler")
+                    cfg.bodyOffset += Vector3.up * WardrobeDepth;
                 EditorUtility.SetDirty(cfg);
                 result[i] = cfg;
             }
@@ -1582,30 +1696,75 @@ namespace JunkRace.EditorTools
             {
                 foreach (var tr in inst.GetComponentsInChildren<Transform>(true))
                 {
-                    // Локальные координаты относительно корня FBX.
-                    Vector3 local = inst.transform.InverseTransformPoint(tr.position);
+                    // В координатах рамы, с учётом импортированного поворота FBX.
+                    Vector3 local = tr.position - inst.transform.position;
                     switch (tr.name)
                     {
+                        case "Body": cfg.bodyOffset = local; break;
                         case "Wheel_FrontLeft": cfg.wheelFrontLeft = local; break;
                         case "Wheel_FrontRight": cfg.wheelFrontRight = local; break;
                         case "Wheel_RearLeft": cfg.wheelRearLeft = local; break;
                         case "Wheel_RearRight": cfg.wheelRearRight = local; break;
+                        case "Wheel_MiddleLeft": cfg.wheelMiddleLeft = local; break;
+                        case "Wheel_MiddleRight": cfg.wheelMiddleRight = local; break;
                     }
                 }
-                // Коллайдер — по габаритам меша.
                 var rends = inst.GetComponentsInChildren<Renderer>();
                 if (rends.Length > 0)
                 {
                     Bounds b = rends[0].bounds;
                     for (int i = 1; i < rends.Length; i++) b.Encapsulate(rends[i].bounds);
-                    Vector3 center = inst.transform.InverseTransformPoint(b.center);
-                    Vector3 size = b.size;
-                    // Оси могут быть перепутаны после поворота — берём по компонентам в локальных.
-                    cfg.colliderCenter = center;
-                    cfg.colliderSize = size;
+                    cfg.colliderCenter = b.center - inst.transform.position;
+                    cfg.colliderSize = b.size;
                 }
             }
             finally { Object.DestroyImmediate(inst); }
+        }
+
+        /// <summary>
+        /// Перенести пустые узлы FBX (Wheel_*, Body) в точки AttachPoint рамы
+        /// и обновить BoxCollider по габаритам меша. fbxRoot — уже поставленный инстанс.
+        /// </summary>
+        static void ApplyPointsFromFbx(Transform frame, GameObject fbxRoot)
+        {
+            if (frame == null || fbxRoot == null) return;
+            var points = frame.GetComponentsInChildren<AttachPoint>(true);
+            foreach (var tr in fbxRoot.GetComponentsInChildren<Transform>(true))
+            {
+                string bare = ChassisConfig.Bare(tr.name);
+                if (bare != "Body" && !ChassisConfig.IsWheelPointName(bare)) continue;
+                Vector3 local = frame.InverseTransformPoint(tr.position);
+                foreach (var ap in points)
+                {
+                    if (ChassisConfig.Bare(ap.name) != bare) continue;
+                    ap.transform.localPosition = local;
+                    // Средняя пара в пустой раме FBX нет — выключаем, пока конфиг не включит.
+                    if (bare is "Wheel_MiddleLeft" or "Wheel_MiddleRight")
+                        ap.gameObject.SetActive(false);
+                    break;
+                }
+            }
+
+            var box = frame.GetComponent<BoxCollider>();
+            var rends = fbxRoot.GetComponentsInChildren<Renderer>(true);
+            if (box != null && rends.Length > 0)
+            {
+                Bounds b = new Bounds(frame.InverseTransformPoint(rends[0].transform.TransformPoint(rends[0].localBounds.center)), Vector3.zero);
+                foreach (var renderer in rends)
+                {
+                    Bounds localBounds = renderer.localBounds;
+                    Matrix4x4 toFrame = frame.worldToLocalMatrix * renderer.localToWorldMatrix;
+                    for (int x = -1; x <= 1; x += 2)
+                    for (int y = -1; y <= 1; y += 2)
+                    for (int z = -1; z <= 1; z += 2)
+                    {
+                        Vector3 corner = localBounds.center + Vector3.Scale(localBounds.extents, new Vector3(x, y, z));
+                        b.Encapsulate(toFrame.MultiplyPoint3x4(corner));
+                    }
+                }
+                box.center = b.center;
+                box.size = b.size;
+            }
         }
 
         // ---------------- Колёса ----------------
@@ -1769,21 +1928,32 @@ namespace JunkRace.EditorTools
                       Quaternion.Euler(0f, 0f, 180f) * Quaternion.Euler(90f, 0f, 0f));
         }
 
-        enum SteerStyle { Wheel, Laptop }
+        enum SteerStyle { Wheel, Frisbee, Handlebar }
         const string SteeringFolder = "Steering", SideFolder = "Side", SeatFolder = "Seat", EngineFolder = "Engine", SpecialFolder = "Special";
 
         static void MakeSteering(Transform parent, SteerStyle style)
         {
             string name, desc, hint = "";
             float mass, breakImpulse, quality = 1f, yaw = 1.5f, turn = 90f;
+            string steerModel;
+            Vector3 modelSize;
             switch (style)
             {
-                case SteerStyle.Laptop:
-                    name = "Ноутбук"; desc = "Открытый, экран к водителю. Крутишь, как руль, и надеешься на лучшее.";
-                    mass = 2f; breakImpulse = 250f; quality = 0.6f; yaw = 1f; turn = 60f; hint = "Батарея села, но крутить можно"; break;
+                case SteerStyle.Frisbee:
+                    name = "Фрисби"; desc = "Летающая тарелка вместо руля. Крутится весело, держится слабо.";
+                    mass = 2f; breakImpulse = 250f; quality = 0.6f; yaw = 1f; turn = 60f; hint = "Крутить двумя руками"; 
+                    steerModel = "frisbee_steering_wheel"; modelSize = new Vector3(0.55f, 0.07f, 0.55f);
+                    break;
+                case SteerStyle.Handlebar:
+                    name = "Руль от велосипеда"; desc = "Узкий, как у мотоцикла. Машина поворачивает резко.";
+                    mass = 3f; breakImpulse = 350f; quality = 0.85f; yaw = 1.8f; turn = 110f;
+                    steerModel = "bicycle_handlebar"; modelSize = new Vector3(0.6f, 0.12f, 0.25f);
+                    break;
                 default:
                     name = "Руль"; desc = "Без него колёса смотрят строго вперёд.";
-                    mass = 4f; breakImpulse = 400f; break;
+                    mass = 4f; breakImpulse = 400f;
+                    steerModel = "car_steering_wheel"; modelSize = new Vector3(0.55f, 0.07f, 0.55f);
+                    break;
             }
             var p = MakePart<SteeringPart>(name, PartCategory.Control, parent, RandomYardPos(), mass, breakImpulse, 0f, desc);
             // Начало координат — низ стойки (на полу). Рукоятка на высоте рук сидящего (~0.8 м).
@@ -1796,34 +1966,20 @@ namespace JunkRace.EditorTools
 
             Transform visual;
             {
-                // Баранка (и ноутбук) наклонены к водителю — колени проходят под ней.
+                // Баранка наклонена к водителю — колени проходят под ней.
                 var tilt = new GameObject("Наклон").transform;
                 tilt.SetParent(p.transform, false);
                 tilt.localPosition = new Vector3(0f, 0.8f, 0f);
                 tilt.localRotation = Quaternion.Euler(-55f, 0f, 0f);
                 visual = new GameObject("Баранка").transform;
                 visual.SetParent(tilt, false);
-                if (style == SteerStyle.Laptop)
-                {
-                    Prim(PrimitiveType.Cube, "Ноутбук", visual, Vector3.zero, new Vector3(0.36f, 0.025f, 0.25f), new Color(0.25f, 0.25f, 0.28f), false);
-                    Prim(PrimitiveType.Cube, "Яблочко", visual, new Vector3(0f, 0.014f, 0f), new Vector3(0.05f, 0.004f, 0.05f), new Color(0.85f, 0.85f, 0.9f), false);
-                    // Модель — открытый ноутбук: ставим ровно (снимаем наклон баранки), экраном к водителю.
-                    var laptop = ModelFitter.Find(SteeringFolder, "laptop");
-                    if (laptop != null)
-                    {
-                        foreach (var r in visual.GetComponentsInChildren<MeshRenderer>(true)) { var mf = r.GetComponent<MeshFilter>(); Object.DestroyImmediate(r); if (mf) Object.DestroyImmediate(mf); }
-                        var level = new GameObject("Ноутбук_ровно").transform;
-                        level.SetParent(visual, false);
-                        level.localRotation = Quaternion.Euler(55f, 0f, 0f) * Quaternion.Euler(0f, 180f, 0f);
-                        ModelFitter.Attach(laptop, level, new Vector3(0f, 0.02f, 0f), new Vector3(0.38f, 0.28f, 0.28f), true);
-                    }
-                }
+                // Заглушка-примитив: модель её заменит (DressNode снимет свои меши).
+                Prim(PrimitiveType.Cylinder, "Обод", visual, Vector3.zero, new Vector3(0.55f, 0.03f, 0.55f), Color.black, false);
+                if (style == SteerStyle.Handlebar)
+                    Prim(PrimitiveType.Cube, "Перекладина", visual, Vector3.zero, new Vector3(0.55f, 0.04f, 0.08f), Color.gray, false);
                 else
-                {
-                    Prim(PrimitiveType.Cylinder, "Обод", visual, Vector3.zero, new Vector3(0.55f, 0.03f, 0.55f), Color.black, false);
                     Prim(PrimitiveType.Cube, "Спица", visual, new Vector3(0f, 0.04f, 0f), new Vector3(0.5f, 0.04f, 0.08f), Color.red, false);
-                    DressNode(visual, SteeringFolder, "rudder", Vector3.zero, new Vector3(0.55f, 0.07f, 0.55f), flat: true);
-                }
+                DressNode(visual, SteeringFolder, steerModel, Vector3.zero, modelSize, flat: style != SteerStyle.Handlebar);
             }
             Set(p, "wheelVisual", visual);
             Set(p, "quality", quality);

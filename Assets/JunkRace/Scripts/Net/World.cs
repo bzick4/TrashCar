@@ -228,7 +228,7 @@ namespace JunkRace
             }
         }
 
-        /// <summary>Установить корпус на универсальную раму (E, держа раму у совместимого корпуса).</summary>
+        /// <summary>E от игрока: запрос установки рамы (хост валидирует).</summary>
         public static void RequestInstallChassis(ChassisFrame frame, Part hull)
         {
             if (Local == null || frame == null || hull == null) return;
@@ -236,19 +236,30 @@ namespace JunkRace
             else ServerInstallChassis(LocalId, frame, hull);
         }
 
+        /// <summary>
+        /// Установить корпус на раму. Хост: рама должна быть в руках, корпус доступен,
+        /// дистанция и совместимость — те же правила, что у подсветки (ChassisFrame.CanInstallAt).
+        /// При отказе рама остаётся в руках. При успехе — отпускаем, ставим, рассылаем всем.
+        /// </summary>
         public static void ServerInstallChassis(ulong id, ChassisFrame frame, Part hull)
         {
             var a = Get(id);
             if (a == null || frame == null || hull == null) return;
             if (RaceTimer.InteractionLocked) return;
-            // Раму несут или она на земле рядом с корпусом — сначала отпускаем.
-            if (a.Held == frame) ApplyRelease(a, Vector3.zero);
+            // Рама должна быть именно в руках этого игрока.
+            if (a.Held != frame) return;
+            if (!MayUse(id, frame.Vehicle)) return;
+            // Единые правила с подсветкой: совместимость, доступность, дистанция поверхности.
+            if (!ChassisFrame.CanInstallAt(frame, hull)) return;
+            var body = frame.FindBodyPoint();
+            if (body == null || body.Occupied) return;
+            if (!frame.Vehicle.CanInstallHull(frame, hull, body)) return;
+
+            // Все проверки прошли — отпускаем раму и ставим корпус.
+            ApplyRelease(a, Vector3.zero);
             if (Net != null) Net.BroadcastRelease(id);
 
-            float maxD = 3.5f;
-            if ((frame.transform.position - hull.transform.position).sqrMagnitude > maxD * maxD) return;
-            if (!MayUse(id, frame.Vehicle)) return;
-            if (!frame.TryInstall(hull, frame.Vehicle)) return;
+            frame.Vehicle.ApplyInstallHull(frame, hull, body);
             ServerClaim(id, frame.Vehicle);
             if (Net != null) Net.BroadcastInstallChassis(frame, hull);
         }

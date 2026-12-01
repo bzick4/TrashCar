@@ -14,11 +14,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ChassisConfig
   hullDisplayName: "\u0428\u043A\u0430\u0444"
   chassisModel: cabinet_hauler
-  wheelFrontLeft: {x: -0.75, y: -1.095, z: 0.296}
-  wheelFrontRight: {x: 0.75, y: -1.095, z: 0.296}
-  wheelRearLeft: {x: -0.785, y: 1.095, z: 0.352}
-  wheelRearRight: {x: 0.785, y: 1.095, z: 0.352}
-  bodyOffset: {x: 0, y: 0, z: 0}
+  wheelFrontLeft: {x: -0.75, y: 0.29600036, z: 1.0949999}
+  wheelFrontRight: {x: 0.75, y: 0.29600036, z: 1.0949999}
+  wheelRearLeft: {x: -0.785, y: 0.35199964, z: -1.0950001}
+  wheelRearRight: {x: 0.785, y: 0.35199964, z: -1.0950001}
+  wheelMiddleLeft: {x: 0, y: 0, z: 0}
+  wheelMiddleRight: {x: 0, y: 0, z: 0}
+  bodyOffset: {x: 0, y: 1.0000001, z: 0.15999985}
   bodyEuler: {x: 0, y: 0, z: 0}
-  colliderCenter: {x: -0.015209079, y: -0.07128799, z: 1.0189937}
-  colliderSize: {x: 1.5973942, y: 1.6217959, z: 2.7433443}
+  colliderCenter: {x: -0.000101447105, y: 1.0189937, z: 0.07128763}
+  colliderSize: {x: 1.567179, y: 1.6217959, z: 2.7433443}

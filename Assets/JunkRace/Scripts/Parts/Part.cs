@@ -379,6 +379,17 @@ namespace JunkRace
         public virtual void OnAttached() { wheelSteerAngle = 0f; enabled = true; }
         public virtual void OnDetached() { wheelSteerAngle = 0f; enabled = false; }
 
+        /// <summary>
+        /// Снять ссылки точка↔деталь без физики отрыва (сборщик сцены, крайние случаи).
+        /// Боевой путь — Vehicle.ApplyDetach.
+        /// </summary>
+        public void ClearMountRefs()
+        {
+            if (MountedOn != null) MountedOn.Occupant = null;
+            MountedOn = null;
+            Vehicle = null;
+        }
+
         public void SetCollidersEnabled(bool enabled)
         {
             foreach (var c in ownColliders) if (c) c.enabled = enabled;

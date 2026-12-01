@@ -14,11 +14,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ChassisConfig
   hullDisplayName: "\u0414\u0438\u0432\u0430\u043D"
   chassisModel: sofa_kart
-  wheelFrontLeft: {x: -1.07, y: -0.82, z: 0.24600005}
-  wheelFrontRight: {x: 1.07, y: -0.82, z: 0.24600005}
-  wheelRearLeft: {x: -1.075, y: 0.82, z: 0.25600004}
-  wheelRearRight: {x: 1.075, y: 0.82, z: 0.25600004}
-  bodyOffset: {x: 0, y: 0, z: 0}
+  wheelFrontLeft: {x: -1.07, y: 0.24600035, z: 0.8199999}
+  wheelFrontRight: {x: 1.07, y: 0.24600035, z: 0.8199999}
+  wheelRearLeft: {x: -1.075, y: 0.25599974, z: -0.82000005}
+  wheelRearRight: {x: 1.075, y: 0.25599974, z: -0.82000005}
+  wheelMiddleLeft: {x: 0, y: 0, z: 0}
+  wheelMiddleRight: {x: 0, y: 0, z: 0}
+  bodyOffset: {x: 0, y: 0.28000003, z: 0.1299999}
   bodyEuler: {x: 0, y: 0, z: 0}
-  colliderCenter: {x: 0.000049114227, y: -0.07120192, z: 0.6071743}
-  colliderSize: {x: 2.1479225, y: 0.9635513, z: 2.1924036}
+  colliderCenter: {x: 0.000049114227, y: 0.29739836, z: 0.07056379}
+  colliderSize: {x: 2.1479225, y: 0.34399945, z: 2.1936793}

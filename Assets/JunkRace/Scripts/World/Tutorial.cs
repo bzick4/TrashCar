@@ -23,7 +23,7 @@ namespace JunkRace
 
         enum Step
         {
-            Welcome, WalkToHull, InstallFrame, GrabWheel, AttachWheel, SecondWheel,
+            Welcome, GrabFrame, WalkToHull, InstallFrame, GrabWheel, AttachWheel, SecondWheel,
             SearchFirst, SearchAgain, AttachThird, SearchSecondPile, AttachFourth,
             Engine, Steering, Seat, EnterCar, Ready, WaitRace, RaceIntro, Racing, Done
         }
@@ -217,7 +217,7 @@ namespace JunkRace
             var t = Instance;
             if (part == t.hull) return t.step >= Step.WalkToHull;   // перевернуть / подвинуть свой корпус
             if (part is ChassisFrame)
-                return t.step >= Step.InstallFrame && t.step <= Step.InstallFrame
+                return t.step >= Step.GrabFrame && t.step <= Step.InstallFrame
                        && (t.frame == null || part == t.frame) && t.frame != null && t.frame.InstalledBody == null;
             return t.unlocked.Contains(part) && part.Vehicle == null;
         }
@@ -295,33 +295,33 @@ namespace JunkRace
             {
                 case Step.Welcome:
                     if (rt.Phase == MatchPhase.Build && World.Local != null)
-                        Show(Step.WalkToHull, "Добро пожаловать на свалку!",
+                        Show(Step.GrabFrame, "Добро пожаловать на свалку!",
                             "Здесь собирают тачки из хлама и гоняют на них наперегонки.\n\nСейчас по шагам соберём твою первую машину и прокатимся на ней. " +
                             K("Ходить — W A S D, бег — Shift, прыжок — Space, осмотреться — мышь.",
                               "Ходить — джойстик слева (оттянешь дальше — бег), осмотреться — свайп по экрану."),
-                            "Подойди к корпусу — он отмечен стрелкой");
+                            "Подойди к раме — она отмечена стрелкой");
+                    break;
+
+                case Step.GrabFrame:
+                    // Сначала рама: игрок поднимает её, и только потом идёт к корпусу.
+                    if (frame != null && Held == frame)
+                    {
+                        Show(Step.WalkToHull, "Рама",
+                            "Это универсальная рама — металлический каркас. На неё встанет корпус и колёса.\n\n" +
+                            "Держишь раму в руках — неси её к корпусу, он отмечен стрелкой.",
+                            "Поднеси раму к корпусу");
+                    }
                     break;
 
                 case Step.WalkToHull:
-                    if (World.Local is MonoBehaviour me && hull != null && Flat(me.transform.position - hull.transform.position) < 4.5f)
+                    if (World.Local is MonoBehaviour me && hull != null && Held == frame
+                        && Flat(me.transform.position - hull.transform.position) < 4.5f)
                     {
-                        if (frame != null)
-                        {
-                            Unlock(frame);
-                            Show(Step.InstallFrame, "Рама",
-                                "Это универсальная рама — металлический квадрат. На неё крепится корпус и колёса.\n\n" +
-                                "Поднеси раму к корпусу: пока рама в руках и рядом подходящий корпус, появится подсказка установки.",
-                                K("Подними раму и поднеси её к корпусу (E — установить)", "Подними раму и поднеси её к корпусу («Установить»)"));
-                        }
-                        else
-                        {
-                            Unlock(wheels.Take(2));
-                            Show(Step.GrabWheel, "Корпус",
-                                $"Это «{hull.DisplayName}» — корпус, основа машины. Всё остальное крепится к нему: колёса, мотор, руль, кресло.\n\n" +
-                                "У каждого корпуса свои места под детали: сколько колёс, где мотор, где сидит водитель. " +
-                                K("Если корпус лёг вверх ногами — подойди и нажми R.", "Если корпус лёг вверх ногами — подойди и нажми «Перевернуть»."),
-                                K("Возьми колесо: подойди и нажми E", "Возьми колесо: подойди и нажми «Взять»"));
-                        }
+                        Show(Step.InstallFrame, "Корпус",
+                            $"Это «{hull.DisplayName}» — корпус, основа машины. Всё остальное крепится к нему: колёса, мотор, руль, кресло.\n\n" +
+                            "Пока рама в руках и рядом подходящий корпус, появляется подсказка установки. " +
+                            K("Если корпус лёг вверх ногами — подойди и нажми R.", "Если корпус лёг вверх ногами — подойди и нажми «Перевернуть»."),
+                            K("Установи раму: поднеси к корпусу и нажми E", "Установи раму: поднеси к корпусу и нажми «Установить»"));
                     }
                     break;
 
@@ -601,10 +601,13 @@ namespace JunkRace
             Part part = null;
             switch (step)
             {
-                case Step.WalkToHull: label = "Корпус"; return Top(hull);
-                case Step.InstallFrame:
-                    label = frame != null && frame.InstalledBody == null ? "Рама" : null;
+                case Step.GrabFrame:
+                    label = frame != null && frame.InstalledBody == null && Held != frame ? "Рама" : null;
                     return frame != null ? Top(frame) : null;
+                case Step.WalkToHull:
+                case Step.InstallFrame:
+                    // Рама уже в руках (или снята) — цель сам корпус, куда её нести.
+                    label = "Корпус"; return Top(hull);
                 case Step.GrabWheel:
                 case Step.SecondWheel when held == null:
                     part = wheels.Take(2).FirstOrDefault(p => p != null && p.Vehicle == null);
