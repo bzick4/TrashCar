@@ -953,10 +953,12 @@ namespace JunkRace.EditorTools
             }
             // Сидящий игрок: центр капсулы чуть выше сиденья (ноги «в кресле»).
             // Модели кресел: office_chair / car_seat / toilet (обновленные FBX в Seat/).
+            // office_chair — как в файле (preserveFacing, иначе Attach сам его докручивает).
+            // car_seat и toilet в FBX стоят боком — доворот −90°, чтобы сидящий смотрел на руль.
             string seatModel = style == SeatStyle.Office ? "office_chair" : style == SeatStyle.Car ? "car_seat" : "toilet";
-            bool office = style == SeatStyle.Office;
             DressPart(p, SeatFolder, seatModel, col.center, col.size,
-                      preRotation: office ? Quaternion.Euler(0f, 180f, 0f) : (Quaternion?)null, preserveFacing: office);
+                      preRotation: style == SeatStyle.Office ? (Quaternion?)null : Quaternion.Euler(0f, -90f, 0f),
+                      preserveFacing: style == SeatStyle.Office);
             var sit = new GameObject("SitPoint").transform;
             sit.SetParent(t, false);
             sit.localPosition = new Vector3(0f, seatTop + 0.4f, 0f);
