@@ -83,6 +83,8 @@ namespace JunkRace
         static Mood CurrentMood()
         {
             if (SceneManager.GetActiveScene().name == GameSession.MenuScene) return Mood.Menu;
+            // Свободный мир: крутится вся музыка (Menu+Yard+Race), а не только папка Yard.
+            if (SceneManager.GetActiveScene().name == GameSession.OpenWorldScene) return Mood.Yard;
             var t = RaceTimer.Instance;
             if (t == null) return Mood.Yard;
             switch (t.Phase)
@@ -96,6 +98,9 @@ namespace JunkRace
                     return Mood.Yard;
             }
         }
+
+        /// <summary>В свободном мире — все треки сразу, без разбивки по папкам.</summary>
+        static bool InOpenWorld => SceneManager.GetActiveScene().name == GameSession.OpenWorldScene;
 
         // ============================ Плейлист (в меню) ============================
         // Кнопка «плеер» в меню: играет выбранный трек, потом по порядку списка. Как только уходим играть —
@@ -175,9 +180,11 @@ namespace JunkRace
         /// <summary>Следующий трек: в плейлисте — по списку, иначе — по настроению экрана.</summary>
         void PlayNext()
         {
-            if (manual)
+            if (manual || InOpenWorld)
             {
+                // Свободный мир: весь список (меню + свалка + гонка), как плейлист.
                 var list = AllTracks();
+                if (list.Count == 0) { retryAt = Time.unscaledTime + RetryDelay; return; }
                 for (int i = 0; i < list.Count; i++)
                 {
                     manualIndex = (manualIndex + 1) % list.Count;
@@ -185,7 +192,9 @@ namespace JunkRace
                     Begin(list[manualIndex]);
                     return;
                 }
-                manual = false;
+                if (manual) manual = false;
+                retryAt = Time.unscaledTime + RetryDelay;
+                return;
             }
             var clip = Pick(mood);
             if (clip != null || active.isPlaying) Begin(clip);

@@ -175,7 +175,8 @@ namespace JunkRace
             float k = Mathf.Clamp01(speed / 4f);
             bobPhase += dt * Mathf.Lerp(0f, 14f, k);
             transform.localPosition = basePos + Vector3.up * (Mathf.Abs(Mathf.Sin(bobPhase)) * 0.06f * k);
-            transform.localRotation = Quaternion.Euler(k * 8f, 0f, Mathf.Sin(bobPhase) * 3f * k);
+            // Без крена вбок (было Z ±3°) — игрок не выглядел повёрнутым.
+            transform.localRotation = Quaternion.Euler(k * 8f, 0f, 0f);
         }
 
         // ============================ Человечек из примитивов ============================
@@ -241,7 +242,7 @@ namespace JunkRace
         public const string MannequinPath = "JunkRace/Mannequin";
         static GameObject mannequin;
         static bool mannequinLoaded;
-        const float DollHeight = 1.73f;
+        const float DollHeight = 1.82f;   // 1.73 × 1.05 — игроку +5% к размеру
 
         /// <summary>
         /// Деревянный манекен вместо примитивов: части (Body, Arm_*, Thigh_*, Shin_*) вешаем на те же шарниры,
