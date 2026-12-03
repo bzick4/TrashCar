@@ -1,0 +1,69 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 777410edb14e4af2ba0a6ed1c816c55a, type: 3}
+  m_Name: OpenWorldLandscapeArt
+  m_EditorClassIdentifier: Assembly-CSharp::JunkRace.OpenWorldLandscapeArt
+  Grounds:
+  - {fileID: 2800000, guid: 5193323800853427c9647dcdcd7dda47, type: 3}
+  - {fileID: 2800000, guid: 545d18b3264024a958ecdb0453e310d4, type: 3}
+  - {fileID: 2800000, guid: 96a0b34c05da94e2084e375b81ac6ebd, type: 3}
+  - {fileID: 2800000, guid: fca9d783359834de5a22797de96110ac, type: 3}
+  Roads:
+  - {fileID: 2800000, guid: bb4bbd94cd59d40fcaadc0eb5341db0b, type: 3}
+  - {fileID: 2800000, guid: 0e102cbdb345b412ca0167a6193f1726, type: 3}
+  - {fileID: 2800000, guid: 92c3b6c3fc0b14e1a8b9a8da174bc3d7, type: 3}
+  - {fileID: 2800000, guid: 3a19dd88ced8947eca20e4232ed30db9, type: 3}
+  Yard: {fileID: 2800000, guid: e1da149c45e69448cb6d8e575b639fec, type: 3}
+  YardFence: {fileID: 919132149155446097, guid: 3d3ab9f5aa9244f17a661f586a80446e, type: 3}
+  Forest:
+  - {fileID: 9020821361748567876, guid: 10bb71ca7bcc04a8aa9fe7fa8870d84b, type: 3}
+  - {fileID: 7453091272348284109, guid: 4a299aa4a843643c4ab5dc745d29e318, type: 3}
+  - {fileID: 2643061510751831043, guid: c93efba4a97764da6be94aa849127f45, type: 3}
+  - {fileID: 2203607715631874805, guid: 84a2d25b7717d4fb58a98c815b3f50ee, type: 3}
+  - {fileID: 467623581086349252, guid: 1898d5c64d48b4f6db8ddda8b89a33d2, type: 3}
+  Snow:
+  - {fileID: 3642062681286702478, guid: 04c83ad181bd34c1e9e80bb558297579, type: 3}
+  - {fileID: 2077749261286472590, guid: aca630ae7cc5f43709f90b0539f6f60d, type: 3}
+  Desert:
+  - {fileID: 2763617869572848551, guid: 90393d39a6f164b43ba308096ad5c69b, type: 3}
+  - {fileID: 4634022378459285964, guid: a5195c9c0041a40aaa4ab66b1c0ba631, type: 3}
+  - {fileID: 1421572455481344683, guid: 37240172332084932956f76b39a0fda8, type: 3}
+  Mountains:
+  - {fileID: 8951781133627279983, guid: 9cc2c35250d9043deb0982bd2307c93d, type: 3}
+  - {fileID: 3046390880031369020, guid: 3a8129923073b4b6b8666fa678fa94f4, type: 3}
+  SnowMountains:
+  - {fileID: 4189735617429111718, guid: c767dd50017594e9f8801f35221a1ce5, type: 3}
+  - {fileID: 8876548039832058669, guid: 62a398963077c404da69948fcd628874, type: 3}
+  SurfaceShader: {fileID: 4800000, guid: 3805d05efa3124386b1c820f759f22db, type: 3}
+  Hangar: {fileID: 919132149155446097, guid: c1b0f2045f9024420a33fc3f02fc0a0b, type: 3}
+  HaulingCart: {fileID: 919132149155446097, guid: 848525e4743774607807d57c59adeb34, type: 3}
+  BridgeSpan: {fileID: 919132149155446097, guid: 6a26913361e23414bacb94f49ea4c06a, type: 3}
+  BridgeTrestle: {fileID: 919132149155446097, guid: f55373825b6b24627802c22a32a24882, type: 3}
+  BridgeApproach: {fileID: 919132149155446097, guid: e3316454e4b684f1eb014f683ae736c7, type: 3}
+  BridgeGuardrail: {fileID: 919132149155446097, guid: e879e630379f648c7978e957de75d573, type: 3}
+  BridgeEndPost: {fileID: 919132149155446097, guid: 3f17aceb999ca445d8639d25ee673af0, type: 3}
+  RiverStones: {fileID: 919132149155446097, guid: ce5095052dd754a4db7c2cd09a824f4b, type: 3}
+  WinterRiverStones: {fileID: 919132149155446097, guid: dcb03c666ce544e799417d87f45cb571, type: 3}
+  Boulder: {fileID: 919132149155446097, guid: 1a8dfe6dc8474488a92abc69eda83039, type: 3}
+  Cliff: {fileID: 919132149155446097, guid: 78a6f5da1b1744250ac2319628a2ea9a, type: 3}
+  DesertRock: {fileID: 919132149155446097, guid: f12386b8291314194b790740610c6424, type: 3}
+  DesertCliff: {fileID: 919132149155446097, guid: 62a2bf39b42d54c9e8acd91721cd4ddd, type: 3}
+  WoodenJumpRamp: {fileID: 919132149155446097, guid: ae578abdbf5594513b9e923f928712d2, type: 3}
+  DesertWash: {fileID: 919132149155446097, guid: 99d69024c3eec488bb312da43efd237c, type: 3}
+  WinterBoulder: {fileID: 919132149155446097, guid: 8f7cb449cb9f344af9c051366eabb79c, type: 3}
+  WinterCliff: {fileID: 919132149155446097, guid: b7754399cd18e471796aa577d3e04de2, type: 3}
+  ForestFloor:
+  - {fileID: 919132149155446097, guid: 2345334f602c6492eb454e4132d269bb, type: 3}
+  - {fileID: 919132149155446097, guid: c2fe021003df1437d93f39781b0fc6f4, type: 3}
+  - {fileID: 919132149155446097, guid: 243dbc57ac7c34f638724c78204c6314, type: 3}
+  - {fileID: 919132149155446097, guid: 7a0a5acca3a9140ae93ec6f6483bbb4a, type: 3}
+  ForesterShelter: {fileID: 919132149155446097, guid: 7d534b2a53b374b798c6ff4e9c5edef9, type: 3}

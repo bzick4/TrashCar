@@ -23,11 +23,12 @@ namespace JunkRace.EditorTools
             Debug.Log($"JunkRace: деталей привязано {bound}, новых описаний создано {created}. Сохрани сцену.");
         }
 
-        public static (int created, int bound) BindAll()
+        public static (int created, int bound) BindAll(UnityEngine.SceneManagement.Scene scene = default)
         {
             int created = 0, bound = 0;
             foreach (var part in Object.FindObjectsByType<Part>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
+                if (scene.IsValid() && part.gameObject.scene != scene) continue;
                 if (Bind(part, out bool isNew)) bound++;
                 if (isNew) created++;
             }
@@ -64,6 +65,13 @@ namespace JunkRace.EditorTools
             {
                 CopyByName(new SerializedObject(def), partSo);
                 partSo.Update();
+            }
+
+            if (string.IsNullOrEmpty(def.TypeId))
+            {
+                var definitionSo = new SerializedObject(def);
+                definitionSo.FindProperty("_TypeId").stringValue = AssetDatabase.AssetPathToGUID(path);
+                definitionSo.ApplyModifiedPropertiesWithoutUndo();
             }
 
             partSo.FindProperty("definition").objectReferenceValue = def;

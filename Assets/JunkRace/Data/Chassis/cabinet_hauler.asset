@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: cabinet_hauler
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ChassisConfig
   hullDisplayName: "\u0428\u043A\u0430\u0444"
+  vehicleClass: 0
   chassisModel: cabinet_hauler
   wheelFrontLeft: {x: -0.75, y: 0.29600036, z: 1.0949999}
   wheelFrontRight: {x: 0.75, y: 0.29600036, z: 1.0949999}

@@ -31,7 +31,7 @@ namespace JunkRace
     /// Висит на объекте NetworkManager и живёт между сценами.
     /// </summary>
     [RequireComponent(typeof(NetworkManager), typeof(UnityTransport))]
-    public class CoopSession : MonoBehaviour
+    public partial class CoopSession : MonoBehaviour, IOpenWorldSession
     {
         /// <summary>
         /// Минимум для игрока. У Unity пароль сессии — от 8 символов, поэтому к введённому добавляем
@@ -54,7 +54,7 @@ namespace JunkRace
         /// зайдёт к новой — и всё развалится). Меняется сама с версией игры (Player Settings → Version);
         /// NetProtocol — поднять вручную, если поменялось что-то сетевое, а версию забыли.
         /// </summary>
-        const int NetProtocol = 4;   // 2 — Relay по WebSocket (WSS); 3 — настройки гонки (спринт/кольцо) в состоянии; 4 — ручник во вводе
+        const int NetProtocol = 5;   // 2 — Relay по WebSocket (WSS); 3 — настройки гонки (спринт/кольцо) в состоянии; 4 — ручник во вводе; 5 — одежда в списке игроков
         public static string NetVersion => Application.version + "/" + NetProtocol;
         const float StartCountdown = 3f;
 
@@ -116,6 +116,13 @@ namespace JunkRace
             SceneManager.activeSceneChanged += OnSceneChanged;
         }
 
+        void Start()
+        {
+            // При возврате в меню предыдущий DDOL-менеджер может уничтожаться
+            // после OnEnable нового. К этому кадру новый экземпляр уже единственный.
+            if (NetworkManager.Singleton == null) nm.SetSingleton();
+        }
+
         void OnDestroy()
         {
             SceneManager.activeSceneChanged -= OnSceneChanged;
@@ -125,7 +132,12 @@ namespace JunkRace
 
         // ============================ Вход в сервисы ============================
 
-        public Task<bool> EnsureSignedInAsync() => signIn ??= SignInAsync();
+        public Task<bool> EnsureSignedInAsync()
+        {
+            if (signIn == null || signIn.IsCompleted && (!signIn.IsCompletedSuccessfully || !signIn.Result))
+                signIn = SignInAsync();
+            return signIn;
+        }
 
         async Task<bool> SignInAsync()
         {
@@ -304,7 +316,7 @@ namespace JunkRace
 
         void Update()
         {
-            if (session == null) return;
+            if (session == null || Current != State.InLobby) return;
 
             players.Clear();
             playersReady.Clear();
@@ -446,7 +458,11 @@ namespace JunkRace
                 session.RemovedFromSession -= OnRemovedFromSession;
                 session.Deleted -= OnRemovedFromSession;
             }
-            if (nm != null) nm.OnClientDisconnectCallback -= OnNetworkDisconnect;
+            if (nm != null)
+            {
+                nm.OnClientDisconnectCallback -= OnNetworkDisconnect;
+                nm.OnTransportFailure -= OnOpenWorldTransportFailure;
+            }
         }
 
         static JoinSessionOptions JoinOptions(string playerName, string password) => new JoinSessionOptions

@@ -28,6 +28,7 @@ namespace JunkRace.EditorTools
             {
                 new EditorBuildSettingsScene(MenuPath, true),
                 new EditorBuildSettingsScene(TrackPath, true),
+                new EditorBuildSettingsScene("Assets/Scenes/" + GameSession.OpenWorldScene + ".unity", true),
             };
             EditorSceneManager.OpenScene(MenuPath);
             Debug.Log("[JunkRace] Готово: меню и трасса собраны и добавлены в Build Settings. Жми Play.");
@@ -119,6 +120,39 @@ namespace JunkRace.EditorTools
             AtmosphereBuilder.Apply(Camera.main);   // дымка, небо, холмы-задник (в духе Over the Hill)
 
             EditorSceneManager.SaveScene(scene, TrackPath);
+        }
+
+        [MenuItem("JunkRace/Собрать сцену свободного мира")]
+        public static void BuildOpenWorldScene()
+        {
+            var previous = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            const string path = "Assets/Scenes/" + GameSession.OpenWorldScene + ".unity";
+            if (UnityEngine.SceneManagement.SceneManager.GetSceneByPath(path).isLoaded)
+                throw new System.InvalidOperationException("Закройте сцену свободного мира перед пересборкой.");
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            UnityEngine.SceneManagement.SceneManager.SetActiveScene(scene);
+            var randomState = Random.state;
+            try
+            {
+                Random.InitState(42);
+                LookBuilder.ResetMaterialCache();
+                var player = BuildPlayer(new Vector3(0f, 1.2f, -32f));
+                var camera = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
+                Set(camera.gameObject.AddComponent<FollowCamera>(), "player", player);
+                Set(player, "cameraTransform", camera.transform);
+                var sun = new GameObject("Sun").AddComponent<Light>();
+                sun.type = LightType.Directional;
+                sun.transform.rotation = Quaternion.Euler(38f, -35f, 0f);
+                BuildJunkyard();
+                PartDefinitions.BindAll(scene);
+                EditorSceneManager.SaveScene(scene, path);
+            }
+            finally
+            {
+                Random.state = randomState;
+                EditorSceneManager.CloseScene(scene, true);
+                UnityEngine.SceneManagement.SceneManager.SetActiveScene(previous);
+            }
         }
 
         static void BuildMenuScene()
@@ -733,6 +767,10 @@ namespace JunkRace.EditorTools
             Scaled(yard, new[] { 1, 1, 1, 2 }, () => MakeFlamingo(yard, RandomYardPos()), hull: true);
             Scaled(yard, new[] { 1, 1, 1, 1 }, () => MakeDoor(yard, RandomYardPos()), hull: true);
             Scaled(yard, new[] { 1, 1, 1, 1 }, () => MakeSurfboard(yard, RandomYardPos()), hull: true);
+            // Новые корпуса (обновлённые FBX): ковш, лодка, тележка.
+            Scaled(yard, new[] { 1, 1, 1, 1 }, () => MakeSkip(yard, RandomYardPos()), hull: true);
+            Scaled(yard, new[] { 1, 1, 1, 1 }, () => MakeBoat(yard, RandomYardPos()), hull: true);
+            Scaled(yard, new[] { 1, 1, 1, 1 }, () => MakeCart(yard, RandomYardPos()), hull: true);
 
             // Универсальные рамы (4–5): компактный квадрат, ставится на совместимый корпус.
             for (int i = 0; i < 5; i++) MakeChassisFrame(yard, RandomYardPos());
@@ -750,6 +788,9 @@ namespace JunkRace.EditorTools
             Scaled(yard, new[] { 2, 3, 4, 4 }, () =>
                 MakeWheel(yard, "Колесо от телеги", "Деревянное, большое и лёгкое. Катится легко, держит плохо, отлетает от чиха.", 2f, 0.6f, 400f, 250f,
                           rubber, WheelStyle.Bicycle, thickness: 0.025f, breakImpulse: 250f, rolling: 1.5f, model: "wagon_wheel"));
+            Scaled(yard, new[] { 1, 2, 2, 3 }, () =>
+                MakeWheel(yard, "Велосипедное колесо", "Лёгкое и узкое. Разгоняется быстро, держит слабо — на льду скользит.", 1.5f, 0.55f, 350f, 220f,
+                          rubber, WheelStyle.Bicycle, thickness: 0.03f, breakImpulse: 200f, rolling: 1.2f, model: "bicycle_wheel"));
             Scaled(yard, new[] { 2, 3, 4, 5 }, () =>
                 MakeWheel(yard, "Спасательный круг", "В воде — лучшее колесо. На дороге мягкий и вязкий: нужен мотор помощнее.", 2f, 0.4f, 250f, 220f,
                           new Color(1f, 0.45f, 0.1f), WheelStyle.Ring, thickness: 0.12f, rolling: 8f, buoyancy: 1500f, paddle: 1.6f, model: "life_ring"));
@@ -1415,6 +1456,55 @@ namespace JunkRace.EditorTools
             MakeFlippable(p, pivotY: -th / 2f, floorShift: 0f, wheelShift: 0f);
         }
 
+        /// <summary>Строительный ковш: глубокий и тяжёлый, много места сверху.</summary>
+        static void MakeSkip(Transform parent, Vector3 pos)
+        {
+            const float w = 1.7f, l = 2.6f, h = 1.0f;
+            var p = MakePart<Part>("Строительный ковш", PartCategory.Hull, parent, pos, 55f, 99999f, 4000f,
+                                   "Глубокий и устойчивый: сюда влезет куча хлама. Тяжёлый — разгоняется долго.", 0.15f);
+            Color rust = new Color(0.55f, 0.32f, 0.18f);
+            var t = p.transform;
+            Prim(PrimitiveType.Cube, "Дно", t, new Vector3(0f, -h / 2f, 0f), new Vector3(w, 0.1f, l), rust);
+            Prim(PrimitiveType.Cube, "Борт_Л", t, new Vector3(-w / 2f + 0.05f, -h / 2f + 0.35f, 0f), new Vector3(0.1f, 0.7f, l), rust);
+            Prim(PrimitiveType.Cube, "Борт_П", t, new Vector3(w / 2f - 0.05f, -h / 2f + 0.35f, 0f), new Vector3(0.1f, 0.7f, l), rust);
+            Prim(PrimitiveType.Cube, "Борт_Перед", t, new Vector3(0f, -h / 2f + 0.35f, l / 2f - 0.05f), new Vector3(w, 0.7f, 0.1f), rust);
+            Prim(PrimitiveType.Cube, "Борт_Зад", t, new Vector3(0f, -h / 2f + 0.35f, -l / 2f + 0.05f), new Vector3(w, 0.7f, 0.1f), rust);
+            MakeVehicle(p, AddHullPoints(t, w, l, floorY: -h / 2f + 0.1f, topY: 0.1f, wheelY: -h / 2f, engines: 2));
+            DressHull(p, "construction_skip_body", new Vector3(0f, -h / 2f, 0f), new Vector3(w, h, l));
+            MakeFlippable(p, pivotY: -h / 2f, floorShift: h * 0.8f, wheelShift: 0f);
+        }
+
+        /// <summary>Рыбацкая лодка: узкая и длинная, плавает лучше всех.</summary>
+        static void MakeBoat(Transform parent, Vector3 pos)
+        {
+            const float w = 0.95f, l = 3.2f, h = 0.55f;
+            var p = MakePart<Part>("Рыбацкая лодка", PartCategory.Hull, parent, pos, 22f, 99999f, 9000f,
+                                   "Узкая и длинная: на воде идёт как по рельсам, на дороге переворачивается от взгляда.", 0.12f);
+            Color hull = new Color(0.25f, 0.35f, 0.5f);
+            var t = p.transform;
+            Prim(PrimitiveType.Cube, "Корпус", t, new Vector3(0f, -h / 2f, -0.1f), new Vector3(w, h, l - 0.4f), hull);
+            Prim(PrimitiveType.Sphere, "Нос", t, new Vector3(0f, -h / 2f, l / 2f - 0.35f), new Vector3(w, h, 0.7f), hull, false);
+            Prim(PrimitiveType.Cube, "Фальшборт", t, new Vector3(0f, -h / 2f + 0.35f, -0.1f), new Vector3(w + 0.04f, 0.08f, l - 0.4f), hull * 1.15f, false);
+            MakeVehicle(p, AddHullPoints(t, w, l, floorY: -h / 2f + 0.1f, topY: 0.15f, wheelY: -h / 2f, engines: 1));
+            DressHull(p, "fishing_boat_body", new Vector3(0f, -h / 2f, 0f), new Vector3(w, h, l));
+            MakeFlippable(p, pivotY: -h / 2f, floorShift: h * 0.8f, wheelShift: 0f);
+        }
+
+        /// <summary>Тележка из супермаркета: лёгкая и узкая, живая на руле.</summary>
+        static void MakeCart(Transform parent, Vector3 pos)
+        {
+            const float w = 0.75f, l = 1.5f, h = 0.85f;
+            var p = MakePart<Part>("Тележка", PartCategory.Hull, parent, pos, 12f, 99999f, 0f,
+                                   "Лёгкая и узкая: слушается руля мгновенно, но любое колесо её подбрасывает.", 0.1f);
+            Color steel = new Color(0.65f, 0.68f, 0.72f);
+            var t = p.transform;
+            Prim(PrimitiveType.Cube, "Корзина", t, new Vector3(0f, -h / 2f + 0.25f, 0f), new Vector3(w, 0.5f, l), steel);
+            Prim(PrimitiveType.Cube, "Ручка", t, new Vector3(0f, -h / 2f + 0.55f, -l / 2f - 0.02f), new Vector3(w + 0.04f, 0.05f, 0.05f), steel * 0.8f, false);
+            MakeVehicle(p, AddHullPoints(t, w, l, floorY: -h / 2f + 0.5f, topY: 0.15f, wheelY: -h / 2f, engines: 1));
+            DressHull(p, "shopping_cart_body", new Vector3(0f, -h / 2f, 0f), new Vector3(w, h, l));
+            MakeFlippable(p, pivotY: -h / 2f, floorShift: h * 0.85f, wheelShift: 0f);
+        }
+
         /// <summary>
         /// Места крепления на корпусе. Порядок точек важен для сети (индекс в Part.Points) — у всех одна сцена, так что ок.
         /// floorY — высота «пола», где стоят руль и моторы; topY — высота верхних точек кузова.
@@ -1648,7 +1738,7 @@ namespace JunkRace.EditorTools
                 AssetDatabase.CreateFolder("Assets/JunkRace/Data", "Chassis");
 
             // (hullDisplayName, chassisModel, assetFile) — assetFile уникален, model может повторяться.
-            var specs = new (string hull, string model, string file)[]
+            var specs = new List<(string hull, string model, string file)>
             {
                 ("Ванна", "bathtub_buggy", "bathtub_buggy"),
                 ("Диван", "sofa_kart", "sofa_kart"),
@@ -1659,9 +1749,13 @@ namespace JunkRace.EditorTools
                 // Плоские корпуса — то же шасси, что и дверь (door_flatbed).
                 ("Паллет", "door_flatbed", "pallet_flat"),
                 ("Стол", "door_flatbed", "table_flat"),
+                // Новые корпуса и их рамы (обновлённые FBX).
+                ("Строительный ковш", "construction_skip_chassis", "construction_skip_chassis"),
+                ("Рыбацкая лодка", "fishing_boat_chassis", "fishing_boat_chassis"),
+                ("Тележка", "cart_frame_low", "cart_frame_low"),
             };
-            var result = new ChassisConfig[specs.Length];
-            for (int i = 0; i < specs.Length; i++)
+            var result = new ChassisConfig[specs.Count];
+            for (int i = 0; i < specs.Count; i++)
             {
                 string path = $"{folder}/{specs[i].file}.asset";
                 var cfg = AssetDatabase.LoadAssetAtPath<ChassisConfig>(path);
@@ -1677,10 +1771,30 @@ namespace JunkRace.EditorTools
                 }
                 cfg.hullDisplayName = specs[i].hull;
                 cfg.chassisModel = specs[i].model;
+                float hullDepth = specs[i].file switch
+                {
+                    "cart_frame_low" => 0.85f,
+                    "fishing_boat_chassis" => 0.55f,
+                    "construction_skip_chassis" => 1.0f,
+                    _ => 0f,
+                };
+                if (hullDepth > 0f)
+                {
+                    cfg.wheelFrontLeft = cfg.wheelFrontRight = Vector3.zero;
+                    cfg.wheelRearLeft = cfg.wheelRearRight = Vector3.zero;
+                }
                 CaptureWheelPointsFromFbx(cfg, $"Assets/Prefab/Car/Chassis/{specs[i].model}.fbx");
                 // Метка Body на раме совпадает с дном шкафа, а pivot шкафа — на дверцах.
                 if (specs[i].file == "cabinet_hauler")
                     cfg.bodyOffset += Vector3.up * WardrobeDepth;
+                cfg.vehicleClass = specs[i].file switch
+                {
+                    "door_flatbed" or "surfboard_racer" or "pallet_flat" or "flamingo_roadster" or "cart_frame_low" => VehicleClass.Light,
+                    "construction_skip_chassis" or "fishing_boat_chassis" => VehicleClass.Heavy,
+                    _ => VehicleClass.Medium,
+                };
+                if (hullDepth > 0f)
+                    FitNewChassis(cfg, hullDepth, specs[i].file == "construction_skip_chassis");
                 EditorUtility.SetDirty(cfg);
                 result[i] = cfg;
             }
@@ -1688,7 +1802,27 @@ namespace JunkRace.EditorTools
             return result;
         }
 
-        /// <summary>Считать пустые узлы Wheel_* из FBX (координаты Unity после импорта).</summary>
+        static void FitNewChassis(ChassisConfig cfg, float hullDepth, bool sixWheels)
+        {
+            // Если FBX не содержит всех меток, опора корпуса и недостающие крепления
+            // считаются по границам уже ориентированной модели.
+            Vector3 center = cfg.colliderCenter;
+            Vector3 half = cfg.colliderSize * 0.5f;
+            cfg.bodyOffset = new Vector3(0f, center.y + half.y + hullDepth, 0f);
+            float x = half.x * 0.84f;
+            float y = center.y - half.y + 0.07f;
+            var front = new Vector3(x, y, center.z + half.z * 0.76f);
+            var rear = new Vector3(x, y, center.z - half.z * 0.76f);
+            if (cfg.wheelFrontRight == Vector3.zero) cfg.wheelFrontRight = front;
+            if (cfg.wheelRearRight == Vector3.zero) cfg.wheelRearRight = rear;
+            var mirror = new Vector3(-1f, 1f, 1f);
+            if (cfg.wheelFrontLeft == Vector3.zero) cfg.wheelFrontLeft = Vector3.Scale(cfg.wheelFrontRight, mirror);
+            if (cfg.wheelRearLeft == Vector3.zero) cfg.wheelRearLeft = Vector3.Scale(cfg.wheelRearRight, mirror);
+            cfg.wheelMiddleLeft = sixWheels ? new Vector3(-x, y, center.z) : Vector3.zero;
+            cfg.wheelMiddleRight = sixWheels ? new Vector3(x, y, center.z) : Vector3.zero;
+        }
+
+        /// <summary>Считать пустые узлы колёс и Body из FBX (координаты Unity после импорта).</summary>
         static void CaptureWheelPointsFromFbx(ChassisConfig cfg, string fbxPath)
         {
             var go = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
@@ -1696,11 +1830,15 @@ namespace JunkRace.EditorTools
             var inst = Object.Instantiate(go);
             try
             {
+                // Имена узлов в новых FBX: "Wheel bracket Front L" и т.п. Собираем кандидатов,
+                // затем разбираем по именам, а безымянные («Wheel bracket.003») — по позиции.
+                var brackets = new List<Transform>();
                 foreach (var tr in inst.GetComponentsInChildren<Transform>(true))
                 {
                     // В координатах рамы, с учётом импортированного поворота FBX.
                     Vector3 local = tr.position - inst.transform.position;
-                    switch (tr.name)
+                    string bare = ChassisConfig.Bare(tr.name);
+                    switch (bare)
                     {
                         case "Body": cfg.bodyOffset = local; break;
                         case "Wheel_FrontLeft": cfg.wheelFrontLeft = local; break;
@@ -1709,8 +1847,13 @@ namespace JunkRace.EditorTools
                         case "Wheel_RearRight": cfg.wheelRearRight = local; break;
                         case "Wheel_MiddleLeft": cfg.wheelMiddleLeft = local; break;
                         case "Wheel_MiddleRight": cfg.wheelMiddleRight = local; break;
+                        default:
+                            if (NormalizeNodeName(tr.name).Contains("wheelbracket")) brackets.Add(tr);
+                            break;
                     }
                 }
+                MapWheelBrackets(cfg, inst, brackets);
+
                 var rends = inst.GetComponentsInChildren<Renderer>();
                 if (rends.Length > 0)
                 {
@@ -1721,6 +1864,57 @@ namespace JunkRace.EditorTools
                 }
             }
             finally { Object.DestroyImmediate(inst); }
+        }
+
+        static string NormalizeNodeName(string s)
+        {
+            var sb = new System.Text.StringBuilder(s.Length);
+            foreach (char c in s.ToLowerInvariant())
+                if (char.IsLetterOrDigit(c)) sb.Append(c);
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// «Wheel bracket Front L» → переднее левое; «Wheel bracket.003» — по позиции
+        /// (вперёд = +z, лево = −x в осях Unity). Берём по одному на угол.
+        /// </summary>
+        static void MapWheelBrackets(ChassisConfig cfg, GameObject inst, List<Transform> brackets)
+        {
+            bool hasFL = cfg.wheelFrontLeft != Vector3.zero, hasFR = cfg.wheelFrontRight != Vector3.zero;
+            bool hasRL = cfg.wheelRearLeft != Vector3.zero, hasRR = cfg.wheelRearRight != Vector3.zero;
+
+            var byName = new List<Transform>();
+            foreach (var tr in brackets)
+            {
+                string n = NormalizeNodeName(tr.name);
+                Vector3 local = tr.position - inst.transform.position;
+                bool front = n.Contains("front") || n.Contains("pered");
+                bool rear = n.Contains("rear") || n.Contains("back") || n.Contains("zad");
+                bool left = n.Contains("l") && !n.Contains("r") || n.Contains("left");
+                bool right = n.Contains("r") && !n.Contains("l") || n.Contains("right");
+                // «l»/«r» одновременно (bracket) — ориентироваться нельзя, только по позиции.
+                if (n.Contains("left") && !n.Contains("right")) { left = true; right = false; }
+                else if (n.Contains("right") && !n.Contains("left")) { right = true; left = false; }
+                else if (n.Contains("bracket")) { left = right = false; front = rear = false; }
+
+                if (front && left && !hasFL) { cfg.wheelFrontLeft = local; hasFL = true; continue; }
+                if (front && right && !hasFR) { cfg.wheelFrontRight = local; hasFR = true; continue; }
+                if (rear && left && !hasRL) { cfg.wheelRearLeft = local; hasRL = true; continue; }
+                if (rear && right && !hasRR) { cfg.wheelRearRight = local; hasRR = true; continue; }
+                byName.Add(tr);
+            }
+
+            // Остальные — по позиции: угол = (знак z) × (знак x).
+            foreach (var tr in byName)
+            {
+                if (hasFL && hasFR && hasRL && hasRR) break;
+                Vector3 local = tr.position - inst.transform.position;
+                bool front = local.z >= 0f, left = local.x <= 0f;
+                if (front && left && !hasFL) { cfg.wheelFrontLeft = local; hasFL = true; }
+                else if (front && !left && !hasFR) { cfg.wheelFrontRight = local; hasFR = true; }
+                else if (!front && left && !hasRL) { cfg.wheelRearLeft = local; hasRL = true; }
+                else if (!front && !left && !hasRR) { cfg.wheelRearRight = local; hasRR = true; }
+            }
         }
 
         /// <summary>

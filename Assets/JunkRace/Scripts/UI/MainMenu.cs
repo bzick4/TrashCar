@@ -204,15 +204,6 @@ namespace JunkRace
             if (Event.current.type == EventType.Repaint) coopRect = GUILayoutUtility.GetLastRect();
             GUILayout.Space(8);
 
-            // Закрытый режим: та же кнопка, но серая и с замком.
-            GUI.enabled = false;
-            var prevColor = GUI.color;
-            if (art) GUI.color = new Color(0.55f, 0.55f, 0.55f, 1f);
-            Button("Ультра кооп", "lock", GUILayout.Width(bw));
-            GUI.color = prevColor;
-            GUI.enabled = true;
-            HintOnArt("скоро: несколько команд на одной свалке");
-
             GUILayout.FlexibleSpace();
             GUILayout.BeginHorizontal();
             if (Button("Выход", "back", GUILayout.Width(art ? 300f : bw / 2f - 6f)) && !busy) Application.Quit();

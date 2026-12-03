@@ -92,12 +92,19 @@ namespace JunkRace
             visual.localRotation = Quaternion.Euler(0f, wheelSteerAngle, 0f) * Quaternion.Euler(spin, 0f, 0f);
 
             // Шина опускается до земли: подвеска — это ход колеса, а не воздух под ним.
-            // Считаем прямо тут (и на клиенте тоже), коллайдер детали при этом не двигается.
+            // На авторитете луч уже посчитан в TickAsWheel — берём его, а не второй рейкаст.
             if (Vehicle != null && MountedOn != null && Slot == SlotType.Wheel)
             {
                 Vector3 down = -Vehicle.transform.up;
                 float drop = suspension;
-                bool grounded = GroundCast(transform.position, down, radius + suspension, out var hit);
+                bool grounded;
+                RaycastHit hit;
+                if (wheelCastValid)
+                {
+                    grounded = wheelGrounded;
+                    hit = wheelHit;
+                }
+                else grounded = GroundCast(transform.position, down, radius + suspension, out hit);
                 if (grounded) drop = Mathf.Clamp(hit.distance - radius, 0f, suspension);
                 visual.localPosition = transform.InverseTransformDirection(down) * drop + InsetTowardHull();
                 KickDust(grounded, hit);
@@ -118,6 +125,10 @@ namespace JunkRace
         Vector3 lastPos;
         bool hasLastPos;
         float dustDebt, lastSpeed, dustAccel;
+        /// <summary>Пыль и следы — не каждый кадр: раз в 2–3 кадра или по пройденному расстоянию.</summary>
+        int dustFrame;
+        Vector3 lastFxPos;
+        bool hasFxPos;
         readonly WheelTracks.Trail trail = new WheelTracks.Trail();
 
         /// <summary>Пыль из-под колеса: чем быстрее, тем гуще. Скорость — по сдвигу колеса (работает и у клиентов).</summary>
@@ -128,10 +139,20 @@ namespace JunkRace
             Vector3 vel = hasLastPos && dt > 1e-4f ? (p - lastPos) / dt : Vector3.zero;
             lastPos = p;
             hasLastPos = true;
+
+            // Пыль/брызги/следы — недешёво: считаем раз в 3 кадра либо после 25 см пути.
+            // Воду всё-таки проверяем каждый кадр — брызги должны появляться сразу.
+            bool due = ++dustFrame % 3 == 0 || !hasFxPos || (p - lastFxPos).sqrMagnitude > 0.25f * 0.25f;
+
             // Колесо в воде (низ колеса под поверхностью) — брызги, даже если оно не касается дна.
             Vector3 wheelBottom = p - Vector3.up * radius * 0.6f;
-            if (WaterZone.TryGetDepth(wheelBottom, out float waterDepth))
+            if (due && WaterZone.TryGetDepth(wheelBottom, out float waterDepth))
                 WaterFx.WheelSpray(wheelBottom + Vector3.up * waterDepth, vel, radius, dt);
+
+            if (!due) return;
+            lastFxPos = p;
+            hasFxPos = true;
+
             float speed = vel.magnitude;
             if (!grounded || hit.collider == null || IsWater(hit.collider) || speed > 80f ||
                 (hit.collider.name.StartsWith("Дорога_", System.StringComparison.Ordinal) &&

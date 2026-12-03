@@ -34,25 +34,16 @@ namespace JunkRace
         static GameObject prefab;
         static bool loaded;
 
-        /// <summary>Тёплый «пластилиновый» цвет человечка по умолчанию (соло и хост).</summary>
-        public static readonly Color DefaultColor = new Color(0.91f, 0.68f, 0.34f);
-
-        /// <summary>Цвета игроков: по номеру в сети, одинаково у всех (хост — 0, клиенты — 1, 2, 3…).</summary>
-        static readonly Color[] PlayerColors =
-        {
-            DefaultColor,                       // жёлтый
-            new Color(0.30f, 0.52f, 0.80f),        // синий
-            new Color(0.37f, 0.68f, 0.43f),      // зелёный
-            new Color(0.68f, 0.40f, 0.67f),     // фиолетовый
-        };
-
-        public static Color PlayerColor(ulong clientId) => PlayerColors[(int)(clientId % (ulong)PlayerColors.Length)];
+        public static readonly Color DefaultColor = new Color(0.78f, 0.78f, 0.76f);
+        SkinnedMeshRenderer skin;
+        readonly SkinnedMeshRenderer[] clothes = new SkinnedMeshRenderer[3];
+        byte outfit;
 
         /// <summary>
         /// Поставить вид на игрока: собранная модель (если есть), иначе человечек из примитивов.
         /// Капсулу-заглушку прячем.
         /// </summary>
-        public static CharacterVisual Attach(Transform owner, Color? color = null)
+        public static CharacterVisual Attach(Transform owner)
         {
             if (!loaded) { prefab = Resources.Load<GameObject>(ResourcePath); loaded = true; }
             if (owner == null) return null;
@@ -63,7 +54,7 @@ namespace JunkRace
                 if (t != null && t.TryGetComponent(out Renderer r)) r.enabled = false;
             }
 
-            var go = prefab != null ? Instantiate(prefab, owner) : BuildDoll(owner, color ?? DefaultColor);
+            var go = prefab != null ? Instantiate(prefab, owner) : BuildDoll(owner, DefaultColor);
             go.name = "Модель";
             go.transform.localPosition = new Vector3(0f, FeetOffset, 0f);
             go.transform.localRotation = Quaternion.identity;
@@ -87,6 +78,57 @@ namespace JunkRace
             }
             lastPos = owner.position;
             basePos = transform.localPosition;
+        }
+
+        internal void ApplyOutfit(byte appearance)
+        {
+            appearance = Wardrobe.Sanitize(appearance);
+            if (skin == null || appearance == outfit) return;
+            for (int i = 0; i < clothes.Length; i++)
+            {
+                var slot = (Wardrobe.Slot)i;
+                int choice = Wardrobe.Choice(appearance, slot);
+                if (choice == Wardrobe.Choice(outfit, slot)) continue;
+                if (clothes[i] != null)
+                {
+                    clothes[i].enabled = false;
+                    Destroy(clothes[i].gameObject);
+                    clothes[i] = null;
+                }
+                if (choice != 0) clothes[i] = FitGarment(Wardrobe.Items[i][choice - 1]);
+            }
+            outfit = appearance;
+        }
+
+        SkinnedMeshRenderer FitGarment(Wardrobe.Item item)
+        {
+            var asset = Wardrobe.Model(item);
+            var source = asset != null ? asset.GetComponentInChildren<SkinnedMeshRenderer>() : null;
+            if (source == null) return null;
+            var bonesByName = new System.Collections.Generic.Dictionary<string, Transform>();
+            foreach (var bone in skin.bones)
+                if (bone != null) bonesByName[bone.name] = bone;
+
+            var sourceBones = source.bones;
+            var fittedBones = new Transform[sourceBones.Length];
+            for (int i = 0; i < sourceBones.Length; i++)
+            {
+                if (sourceBones[i] == null) continue;
+                if (!bonesByName.TryGetValue(sourceBones[i].name, out fittedBones[i])) return null;
+            }
+
+            var node = new GameObject(item.Model);
+            node.layer = skin.gameObject.layer;
+            node.transform.SetParent(skin.transform, false);
+            var renderer = node.AddComponent<SkinnedMeshRenderer>();
+            renderer.sharedMesh = source.sharedMesh;
+            renderer.sharedMaterials = source.sharedMaterials;
+            renderer.bones = fittedBones;
+            renderer.rootBone = source.rootBone != null && bonesByName.TryGetValue(source.rootBone.name, out var boneRoot)
+                ? boneRoot : skin.rootBone;
+            renderer.localBounds = source.localBounds;
+            renderer.updateWhenOffscreen = skin.updateWhenOffscreen;
+            return renderer;
         }
 
         void LateUpdate()
@@ -159,7 +201,6 @@ namespace JunkRace
             var root = new GameObject("Модель");
             root.transform.SetParent(owner, false);
             var mat = Material(color);
-            var dark = Material(new Color(0.12f, 0.1f, 0.1f));
 
             var d = new Doll { HipY = HipY };
             var cvm = root.AddComponent<CharacterVisual>();
@@ -171,9 +212,6 @@ namespace JunkRace
             d.Body = Joint("Тело", root.transform, new Vector3(0f, HipY, 0f));
             Part(PrimitiveType.Capsule, "Туловище", d.Body, new Vector3(0f, 0.3f, 0f), new Vector3(0.44f, 0.34f, 0.3f), mat);
             Part(PrimitiveType.Sphere, "Голова", d.Body, new Vector3(0f, 0.82f, 0f), Vector3.one * 0.38f, mat);
-            // Глазки — чтобы было видно, куда смотрит.
-            Part(PrimitiveType.Sphere, "Глаз", d.Body, new Vector3(-0.07f, 0.86f, 0.17f), new Vector3(0.05f, 0.07f, 0.03f), dark);
-            Part(PrimitiveType.Sphere, "Глаз", d.Body, new Vector3(0.07f, 0.86f, 0.17f), new Vector3(0.05f, 0.07f, 0.03f), dark);
 
             d.ArmL = Joint("Рука_Л", d.Body, new Vector3(-ShoulderX, ShoulderY, 0f));
             d.ArmR = Joint("Рука_П", d.Body, new Vector3(ShoulderX, ShoulderY, 0f));
@@ -301,8 +339,11 @@ namespace JunkRace
                 foreach (var t in inst.GetComponentsInChildren<Transform>(true)) if (t.name == n) return t;
                 return null;
             }
-            Transform hips = Bone("Hips"), armL = Bone("LeftArm"), armR = Bone("RightArm"), foreL = Bone("LeftForeArm"), foreR = Bone("RightForeArm"),
-                      upL = Bone("LeftUpLeg"), upR = Bone("RightUpLeg"), legL = Bone("LeftLeg"), legR = Bone("RightLeg"),
+            Transform hips = Bone("Hips"), armL = Bone("LeftUpperArm") ?? Bone("LeftArm"),
+                      armR = Bone("RightUpperArm") ?? Bone("RightArm"),
+                      foreL = Bone("LeftLowerArm") ?? Bone("LeftForeArm"), foreR = Bone("RightLowerArm") ?? Bone("RightForeArm"),
+                      upL = Bone("LeftUpperLeg") ?? Bone("LeftUpLeg"), upR = Bone("RightUpperLeg") ?? Bone("RightUpLeg"),
+                      legL = Bone("LeftLowerLeg") ?? Bone("LeftLeg"), legR = Bone("RightLowerLeg") ?? Bone("RightLeg"),
                       foot = Bone("LeftFoot"), toes = Bone("LeftToes");
             var smr = inst.GetComponentInChildren<SkinnedMeshRenderer>();
             if (hips == null || armL == null || armR == null || foreL == null || foreR == null || upL == null || upR == null
@@ -354,7 +395,10 @@ namespace JunkRace
             d.LegL.SetParent(d.Body, true);
             d.LegR.SetParent(d.Body, true);
 
-            smr.sharedMaterial = mat;
+            var neutral = new Material[smr.sharedMaterials.Length];
+            System.Array.Fill(neutral, mat);
+            smr.sharedMaterials = neutral;
+            root.GetComponent<CharacterVisual>().skin = smr;
             smr.updateWhenOffscreen = true;   // кости уехали из исходной иерархии — рамку считаем по ним
             smr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             return true;

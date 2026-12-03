@@ -25,6 +25,8 @@ namespace JunkRace
         const int KindCount = 5;
 
         RouteMap map;
+        IslandLayout island;
+        Texture2D islandFlake;
         readonly List<float> starts = new List<float>();
         readonly List<Kind> kinds = new List<Kind>();
         Vector3 wind;                     // направление и сила ветра, м/с (горизонтально)
@@ -50,11 +52,27 @@ namespace JunkRace
             w.Setup(map, sectionStarts, sectionBiomes, seed);
         }
 
+        internal static void BeginIsland(Transform parent, IslandLayout layout, int seed)
+        {
+            var weather = new GameObject("Погода острова").AddComponent<Weather>();
+            weather.transform.SetParent(parent, false);
+            weather.island = layout;
+            var random = new System.Random(seed);
+            float angle = (float)random.NextDouble() * Mathf.PI * 2f;
+            weather.wind = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 8f;
+            weather.islandFlake = SoftDot();
+            weather.blizzard = weather.Make("Метель", weather.islandFlake, 1500, true);
+            weather.SetupBlizzard();
+            var noise = weather.blizzard.noise;
+            noise.enabled = false;
+        }
+
         void Awake() => Instance = this;
 
         void OnDestroy()
         {
             if (Instance == this) { Instance = null; SunDim = SunCold = 0f; }
+            if (islandFlake != null) Destroy(islandFlake);
             if (sun != null && sunBase >= 0f) { sun.intensity = sunBase; sun.color = sunBaseColor; }
             if (StylizedAtmosphere.Instance != null) StylizedAtmosphere.Instance.SetWeather(Color.white, 0f, 1f);
         }
@@ -126,7 +144,7 @@ namespace JunkRace
             Vector3 upwind = -wind.normalized;
             open = Mathf.MoveTowards(open, covered ? 0f : 1f, dt * 2f);
             Place(snow, c + Vector3.up * 12f + lead * 2f, amount[(int)Kind.Snow] * 1100f * open);
-            Place(blizzard, c + Vector3.up * 5f + upwind * 14f + lead * 1f, amount[(int)Kind.Blizzard] * 3800f * open);
+            Place(blizzard, c + Vector3.up * 5f + upwind * 14f + lead * 1f, amount[(int)Kind.Blizzard] * (island == null ? 3800f : 520f) * open);
             Place(rain, c + Vector3.up * 16f + lead * 0.9f - wind * 0.15f, amount[(int)Kind.Rain] * 3200f * open);
             Place(leaves, c + Vector3.up * 3f + upwind * 22f + lead * 1f, amount[(int)Kind.Wind] * 45f * open);
 
@@ -135,6 +153,11 @@ namespace JunkRace
 
         Kind KindAt(Vector3 p)
         {
+            if (island != null)
+            {
+                var p2 = new Vector2(p.x, p.z);
+                return p2.sqrMagnitude > 110f * 110f && island.Biome(p2) == RaceBiome.Snow ? Kind.Blizzard : Kind.Clear;
+            }
             if (map == null || starts.Count == 0) return Kind.Clear;
             float progress = map.Progress(p);
             if (progress < starts[0]) return Kind.Clear;   // свалка и выезд — ясно
@@ -145,6 +168,7 @@ namespace JunkRace
 
         static void Place(ParticleSystem ps, Vector3 at, float rate)
         {
+            if (ps == null) return;
             ps.transform.position = at;
             var em = ps.emission;
             em.rateOverTime = rate;

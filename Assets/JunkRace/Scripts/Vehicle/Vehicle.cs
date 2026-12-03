@@ -120,6 +120,7 @@ namespace JunkRace
         public event Action<Part> PartAttached;
         public event Action<Part> PartDetached;
         public static event Action<Vehicle> AnyDriverEntered;
+        public static event Action<Vehicle, bool> GroundedChanged;
 
         readonly List<Part> parts = new List<Part>();
         readonly List<(Part part, Vector3 impulse)> pendingBreaks = new List<(Part, Vector3)>();
@@ -224,12 +225,23 @@ namespace JunkRace
 
         // ---------------- Прикрепление / отрыв ----------------
 
+        public static bool NeedsChassis(AttachPoint point)
+        {
+            if (GameSession.Mode != GameMode.OpenWorld || point == null) return false;
+            var owner = point.Owner;
+            if (owner == null || owner is ChassisFrame || owner.Category != PartCategory.Hull) return false;
+            var bodyPoint = owner.MountedOn;
+            return bodyPoint == null || bodyPoint.Slot != SlotType.Body ||
+                   bodyPoint.Owner is not ChassisFrame frame || frame.InstalledBody != owner;
+        }
+
         public bool CanAttach(Part part, AttachPoint point)
         {
             return part != null && point != null
                 && !point.Occupied
                 && point.Owner != null && point.Owner.Vehicle == this
                 && point.Owner != part
+                && !NeedsChassis(point)
                 && part.Vehicle == null
                 && part.GetComponent<Vehicle>() == null   // корпус-корень не прикручивается к другой машине
                 && point.Accepts(part);
@@ -327,6 +339,9 @@ namespace JunkRace
             if (seat != null) SetSeat(seat);
 
             // Рама снова живая физика (на хосте — динамическая).
+            // Сначала синхронизируем трансформы: иначе коллайдеры корпуса ещё стоят в старых
+            // позициях, проникновение разруливается ударом — и машину уносит.
+            Physics.SyncTransforms();
             if (frameRb != null)
             {
                 frameRb.isKinematic = !Authority.IsAuthority;
@@ -334,6 +349,8 @@ namespace JunkRace
                 {
                     frameRb.linearVelocity = Vector3.zero;
                     frameRb.angularVelocity = Vector3.zero;
+                    frameRb.ResetInertiaTensor();
+                    frameRb.WakeUp();
                 }
             }
 
@@ -700,7 +717,9 @@ namespace JunkRace
             if (!TrainRecoveryPending) UpdateRouteRecovery(dt);
 
             // Колёса отчитались в прошлом шаге — по ним делим мощность мотора.
+            bool wasGrounded = groundedWheels > 0;
             groundedWheels = groundedThisStep;
+            if (wasGrounded != IsGrounded) GroundedChanged?.Invoke(this, IsGrounded);
             groundedThisStep = 0;
             paddlingWheels = paddlingThisStep;
             paddlingThisStep = 0;
@@ -748,9 +767,9 @@ namespace JunkRace
             // Упала за край — сама на трассу. Пока стоит колёсами на трассе — запоминаем место.
             var route = RouteMap.Current;
             if (Body.position.y < fallResetY) Flip();
-            else if (route != null)
+            else if (route != null && GameSession.EnforceRaceRoadLimits)
             {
-                // Открытый мир: проверяем раз в 0.2 с (поиск по маршруту не бесплатный).
+                // Гонка: проверяем раз в 0.2 с (поиск по маршруту не бесплатный).
                 routeCheckTimer -= dt;
                 if (routeCheckTimer <= 0f)
                 {

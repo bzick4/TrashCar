@@ -78,6 +78,7 @@ namespace JunkRace
         /// </summary>
         public bool CanBeCarried =>
             !IsCarried && !IsHidden && !IsOccupied &&
+            (GameSession.Mode != GameMode.OpenWorld || !OpenWorldIdentity.IsStored(this)) &&
             (MountedOn != null
                 ? Vehicle != null && Vehicle.RootPart != this && !Vehicle.RootPart.IsCarried
                 : Vehicle == null || (Vehicle.RootPart == this && !Vehicle.HasAnyone));
@@ -201,6 +202,13 @@ namespace JunkRace
 
         protected float wheelSpin, wheelSteerAngle;
 
+        /// <summary>
+        /// Кэш луча подвески из TickAsWheel (FixedUpdate, только авторитет).
+        /// Визуал в LateUpdate не должен считать его второй раз; на клиенте кэша нет — там свой луч.
+        /// </summary>
+        protected bool wheelCastValid, wheelGrounded;
+        protected RaycastHit wheelHit;
+
         protected virtual void Awake()
         {
             // Покадровые методы (вид поворота, шина, тряска мотора, лопасти) нужны только прикрученной детали.
@@ -286,9 +294,15 @@ namespace JunkRace
             float radius = AsWheelRadius, suspension = AsWheelSuspension;
             if (!GroundCast(transform.position, -up, radius + suspension, out var hit))
             {
+                wheelCastValid = true;
+                wheelGrounded = false;
+                wheelHit = default;
                 Paddle(vehicle, body, car, up, radius);
                 return;
             }
+            wheelCastValid = true;
+            wheelGrounded = true;
+            wheelHit = hit;
             vehicle.ReportGrounded();
 
             Vector3 vel = body.GetPointVelocity(hit.point);
@@ -308,7 +322,10 @@ namespace JunkRace
             float springForce = Mathf.Max(0f, compression * spring - Vector3.Dot(vel, up) * damper);
 
             float fwdSpeed = Vector3.Dot(vel, fwd);
-            float traction = AsWheelTraction;
+            var (surfaceGrip, surfaceDrag) = GameSession.Mode == GameMode.OpenWorld
+                ? OpenWorldIsland.WheelContact(hit)
+                : (1f, 1f);
+            float traction = AsWheelTraction * surfaceGrip;
             float drive = Mathf.Clamp(vehicle.WheelDriveForce, -traction, traction);
 
             // Ручник: задние колёса (за центром машины) блокируются и теряют боковое сцепление —
@@ -328,8 +345,8 @@ namespace JunkRace
             // тоже держится (не ползёт). На скорости без газа катится по инерции.
             bool noThrottle = Mathf.Abs(vehicle.Input.Throttle) < 0.05f;
             bool brake = !vehicle.HasDriver || (noThrottle && Mathf.Abs(fwdSpeed) < 1.5f);
-            float kSide = Mathf.Min(AsWheelGrip * (handbrake ? HandbrakeSideGrip : 1f), maxDamping);
-            float kRoll = Mathf.Min(AsWheelRollingResistance + (brake ? AsWheelGrip : handbrake ? AsWheelGrip * HandbrakeLock : 0f), maxDamping);
+            float kSide = Mathf.Min(AsWheelGrip * surfaceGrip * (handbrake ? HandbrakeSideGrip : 1f), maxDamping);
+            float kRoll = Mathf.Min(AsWheelRollingResistance * surfaceDrag + (brake ? AsWheelGrip : handbrake ? AsWheelGrip * HandbrakeLock : 0f), maxDamping);
 
             Vector3 tire = -right * Vector3.Dot(vel, right) * kSide
                          - fwd * fwdSpeed * kRoll
@@ -338,7 +355,7 @@ namespace JunkRace
             // Шина держит не больше, чем её прижимает к земле (трение ≈ μ·N). Оторвавшееся или почти
             // не прижатое колесо не тянет и не держит — иначе лёгкая тележка получала 3g тяги,
             // а колёса, оставшиеся на земле при задранном носе, докручивали её в сальто.
-            tire = Vector3.ClampMagnitude(tire, springForce * TireFriction);
+            tire = Vector3.ClampMagnitude(tire, springForce * TireFriction * surfaceGrip);
 
             // Силы шины прикладываем на высоте центра масс ПО ВЕРТИКАЛИ МИРА: тогда горизонтальная сила
             // не крутит машину ни вперёд-назад, ни набок, даже если машина уже наклонена.

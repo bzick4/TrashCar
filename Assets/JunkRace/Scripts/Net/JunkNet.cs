@@ -41,7 +41,7 @@ namespace JunkRace
         readonly List<Part> parts = new List<Part>();
         readonly List<JunkPile> piles = new List<JunkPile>();
         readonly Dictionary<ulong, RemoteAvatar> ghosts = new Dictionary<ulong, RemoteAvatar>();
-        readonly Dictionary<ulong, string> roster = new Dictionary<ulong, string>();
+        readonly Dictionary<ulong, (string Name, byte Outfit)> roster = new();
         readonly HashSet<ulong> readyClients = new HashSet<ulong>();
         readonly Dictionary<int, (Vector3 pos, Quaternion rot)> targets = new Dictionary<int, (Vector3, Quaternion)>();
         readonly List<Vehicle> vehicles = new List<Vehicle>();
@@ -103,7 +103,7 @@ namespace JunkRace
                 RaceTimer.PhaseChanged += BroadcastPhase;
                 RaceTimer.BuildReadyChanged += BroadcastBuildReady;
                 World.OwnerChanged += BroadcastOwner;
-                roster[NetworkManager.ServerClientId] = SafeName(GameSession.PlayerName);
+                roster[NetworkManager.ServerClientId] = (SafeName(GameSession.PlayerName), Wardrobe.Local);
             }
             else
             {
@@ -113,6 +113,7 @@ namespace JunkRace
 
                 using var w = new FastBufferWriter(64, Allocator.Temp, 256);
                 w.WriteValueSafe(SafeName(GameSession.PlayerName));
+                w.WriteValueSafe(Wardrobe.Local);
                 Msg.SendNamedMessage(MsgHello, NetworkManager.ServerClientId, w, NetworkDelivery.ReliableSequenced);
             }
 
@@ -161,7 +162,12 @@ namespace JunkRace
         {
             var all = FindObjectsByType<Part>(FindObjectsInactive.Include, FindObjectsSortMode.None);
             var keyed = new List<(string key, Part part)>(all.Length);
-            foreach (var p in all) keyed.Add((HierarchyKey(p.transform), p));
+            foreach (var p in all)
+            {
+                string key = GameSession.Mode == GameMode.OpenWorld && p.TryGetComponent<OpenWorldIdentity>(out var identity)
+                    ? identity.Id : HierarchyKey(p.transform);
+                keyed.Add((key, p));
+            }
             keyed.Sort((a, b) => string.CompareOrdinal(a.key, b.key));
             parts.Clear();
             foreach (var (_, p) in keyed) { p.NetIndex = parts.Count; parts.Add(p); }
@@ -315,9 +321,11 @@ namespace JunkRace
         void OnHello(ulong sender, FastBufferReader r)
         {
             r.ReadValueSafe(out string playerName);
-            roster[sender] = SafeName(playerName);
+            r.ReadValueSafe(out byte outfit);
+            var profile = (Name: SafeName(playerName), Outfit: Wardrobe.Sanitize(outfit));
+            roster[sender] = profile;
             readyClients.Add(sender);
-            EnsureGhost(sender, roster[sender]);
+            EnsureGhost(sender, profile.Name, profile.Outfit);
             BroadcastRoster();
             SendFull(sender);
         }
@@ -469,7 +477,8 @@ namespace JunkRace
         static bool IsFreeBody(Part p, out Rigidbody rb)
         {
             rb = null;
-            if (p == null || p.MountedOn != null || p.IsCarried || p.IsHidden || !p.gameObject.activeInHierarchy) return false;
+            if (p == null || p.MountedOn != null || p.IsCarried || p.IsHidden || !p.gameObject.activeInHierarchy ||
+                GameSession.Mode == GameMode.OpenWorld && OpenWorldIdentity.IsStored(p)) return false;
             return p.TryGetComponent(out rb);
         }
 
@@ -480,7 +489,8 @@ namespace JunkRace
             foreach (var kv in roster)
             {
                 w.WriteValueSafe(kv.Key);
-                w.WriteValueSafe(kv.Value);
+                w.WriteValueSafe(kv.Value.Name);
+                w.WriteValueSafe(kv.Value.Outfit);
             }
             SendToClients(MsgRoster, w, NetworkDelivery.ReliableSequenced);
         }
@@ -761,9 +771,10 @@ namespace JunkRace
             {
                 r.ReadValueSafe(out ulong id);
                 r.ReadValueSafe(out string playerName);
+                r.ReadValueSafe(out byte outfit);
                 present.Add(id);
-                roster[id] = playerName;
-                if (id != LocalClientId) EnsureGhost(id, playerName);
+                roster[id] = (playerName, Wardrobe.Sanitize(outfit));
+                if (id != LocalClientId) EnsureGhost(id, playerName, outfit);
             }
 
             var gone = new List<ulong>();
@@ -1034,6 +1045,11 @@ namespace JunkRace
         {
             if (part == null || point == null || point.Owner == null || point.Owner.Vehicle == null) return;
             if (part.MountedOn == point) return;
+            if (point.Owner is ChassisFrame frame && point.Slot == SlotType.Body && part.TryGetComponent<Vehicle>(out _))
+            {
+                World.ApplyInstallChassis(frame, part);
+                return;
+            }
             if (part.IsCarried)
                 foreach (var a in World.All()) if (a.Held == part) { World.ApplyRelease(a, Vector3.zero); break; }
             if (part.Vehicle != null) part.Vehicle.ApplyDetach(part, Vector3.zero);
@@ -1048,7 +1064,8 @@ namespace JunkRace
             foreach (var kv in targets)
             {
                 var p = PartAt(kv.Key);
-                if (p == null || p.MountedOn != null || p.IsCarried) continue;
+                if (p == null || p.MountedOn != null || p.IsCarried ||
+                    GameSession.Mode == GameMode.OpenWorld && OpenWorldIdentity.IsStored(p)) continue;
                 var t = p.transform;
                 var (pos, rot) = kv.Value;
                 if ((t.position - pos).sqrMagnitude > 25f) t.SetPositionAndRotation(pos, rot);
@@ -1058,13 +1075,17 @@ namespace JunkRace
 
         // ============================ Призраки ============================
 
-        void EnsureGhost(ulong id, string displayName)
+        void EnsureGhost(ulong id, string displayName, byte outfit)
         {
             if (id == LocalClientId) return;
-            if (ghosts.TryGetValue(id, out var g)) { g.DisplayName = displayName; return; }
-            g = RemoteAvatar.Create(id, displayName);
-            ghosts[id] = g;
-            World.RegisterRemote(g);
+            if (!ghosts.TryGetValue(id, out var g))
+            {
+                g = RemoteAvatar.Create(id, displayName);
+                ghosts[id] = g;
+                World.RegisterRemote(g);
+            }
+            g.DisplayName = displayName;
+            g.ApplyOutfit(outfit);
         }
 
         void RemoveGhost(ulong id)

@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: bathtub_buggy
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ChassisConfig
   hullDisplayName: "\u0412\u0430\u043D\u043D\u0430"
+  vehicleClass: 0
   chassisModel: bathtub_buggy
   wheelFrontLeft: {x: -0.57, y: 0.23600042, z: 1.1199999}
   wheelFrontRight: {x: 0.57, y: 0.23600042, z: 1.1199999}

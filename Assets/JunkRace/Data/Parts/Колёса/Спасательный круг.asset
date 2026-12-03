@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: "\u0421\u043F\u0430\u0441\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0439
     \u043A\u0440\u0443\u0433"
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.WheelDefinition
+  _TypeId: 7bfc1c28d976c47508638ecf73608f6f
   category: 1
   displayName: "\u0421\u043F\u0430\u0441\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0439
     \u043A\u0440\u0443\u0433"

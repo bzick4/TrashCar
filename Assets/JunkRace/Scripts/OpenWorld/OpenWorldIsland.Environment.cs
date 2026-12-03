@@ -1,0 +1,307 @@
+using UnityEngine;
+
+namespace JunkRace
+{
+    sealed partial class OpenWorldIsland
+    {
+        Bounds? _HangarBounds;
+
+        void PlaceYardHangar()
+        {
+            if (_Art == null || _Art.Hangar == null) return;
+            const float hangarScale = 1.5f;
+            var origin = new Vector3(40f, 0.08f, -48f);
+            var hangar = PlaceModel(_Art.Hangar, transform, origin, Quaternion.identity, Vector3.one * hangarScale);
+            _HangarBounds = hangar.GetComponentInChildren<MeshRenderer>().bounds;
+
+            var shell = new GameObject("Ангар · коллизии");
+            shell.transform.SetParent(transform, false);
+            shell.transform.localPosition = origin;
+            shell.transform.localScale = Vector3.one * hangarScale;
+            void Solid(string name, Vector3 center, Vector3 size, float roofAngle = 0f)
+            {
+                var piece = new GameObject(name);
+                piece.transform.SetParent(shell.transform, false);
+                piece.transform.localPosition = center;
+                piece.transform.localRotation = Quaternion.Euler(0f, 0f, roofAngle);
+                piece.AddComponent<BoxCollider>().size = size;
+            }
+
+            // Верх плиты чуть выше модели пола, основание утоплено в грунт.
+            MakeBox("Сплошной пол ангара", origin + Vector3.down * 0.185f,
+                new Vector3(15.05f, 0.40f, 22.75f), MaterialFor(new Color(0.47f, 0.46f, 0.43f)));
+            Solid("Задняя стена", new Vector3(0f, 2.1f, -7.43f), new Vector3(10f, 4.5f, 0.48f));
+            Solid("Балка над въездом", new Vector3(0f, 4.02f, 7.46f), new Vector3(10f, 0.64f, 0.45f));
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Solid("Боковая стена", new Vector3(side * 4.97f, 2.1f, 0f), new Vector3(0.44f, 4.5f, 15f));
+                Solid("Стена у въезда", new Vector3(side * 4.14f, 1.82f, 7.46f), new Vector3(1.72f, 3.94f, 0.45f));
+                Solid("Скат крыши", new Vector3(side * 2.52f, 5.16f, 0f), new Vector3(5.45f, 0.28f, 15.55f),
+                    -side * 20f);
+            }
+        }
+
+        internal Vector3 KeepPartSpawnOutsideHangar(Vector3 position)
+        {
+            if (_HangarBounds is not Bounds bounds) return position;
+            bounds.Expand(new Vector3(4f, 0f, 4f));
+            if (position.x >= bounds.min.x && position.x <= bounds.max.x &&
+                position.z >= bounds.min.z && position.z <= bounds.max.z)
+                position.z = bounds.max.z + 1f;
+            return position;
+        }
+
+        internal bool PlaceHaulingCart(Transform parent)
+        {
+            if (_Art == null || _Art.HaulingCart == null) return false;
+            var cart = Instantiate(_Art.HaulingCart, parent);
+            cart.transform.localPosition = Vector3.down * 0.55f;
+            return true;
+        }
+
+        readonly System.Collections.Generic.List<Vector2> _FreeJumpRamps = new();
+
+        internal bool PlaceJumpRamp(Vector3 entry, Vector3 lip, float width)
+        {
+            if (_Art == null || _Art.WoodenJumpRamp == null) return false;
+            Vector3 delta = lip - entry;
+            Vector3 flat = Vector3.ProjectOnPlane(delta, Vector3.up);
+            var heading = Quaternion.LookRotation(flat);
+            const float sourceLength = 4.8f, sourceWidth = 2.8f, sourceRise = 1.28f;
+            float rise = Mathf.Max(1.05f, delta.y);
+            var scaledLip = new Vector3(0f, rise, flat.magnitude);
+            var pitch = Quaternion.FromToRotation(scaledLip, Quaternion.Inverse(heading) * delta);
+            var pivot = new GameObject("Деревянный трамплин");
+            pivot.transform.SetParent(transform, false);
+            pivot.transform.SetPositionAndRotation(entry, heading * pitch);
+
+            var model = PlaceModel(_Art.WoodenJumpRamp, pivot.transform, entry, pivot.transform.rotation * Quaternion.Euler(0f, 180f, 0f),
+                new Vector3(width / sourceWidth, rise / sourceRise, flat.magnitude / sourceLength));
+            model.transform.localPosition = new Vector3(0f, -0.03f * rise / sourceRise, flat.magnitude * 0.5f);
+
+            // Единая гладкая поверхность для колёс поверх стыков отдельных досок.
+            Vector2[] profile = { Vector2.zero, new Vector2(0.21f, 0.085f), new Vector2(0.44f, 0.24f),
+                new Vector2(0.61f, 0.44f), new Vector2(0.82f, 0.72f), Vector2.one };
+            var surface = new System.Collections.Generic.List<Vector3>(profile.Length);
+            foreach (var sample in profile)
+                surface.Add(pivot.transform.TransformPoint(0f, sample.y * rise + 0.015f, sample.x * flat.magnitude));
+            MakeStrip("Деревянный трамплин · поверхность", surface, width * 0.5f, MaterialFor(Color.white),
+                visible: false);
+            return true;
+        }
+
+        void PlaceFreeJumpRamps(int seed)
+        {
+            if (_Art == null || _Art.WoodenJumpRamp == null) return;
+            var random = new System.Random(seed ^ 0x4A754D50);
+            var stunts = Layout.StuntSites();
+            const float length = 7.5f, width = 4.5f;
+            for (int attempt = 0; attempt < 1200 && _FreeJumpRamps.Count < 12; attempt++)
+            {
+                var at = new Vector2(random.Next(-1150, 1151), random.Next(-1150, 1151));
+                float road = Layout.RoadDistance(at, out _);
+                if (road < 30f || road > 115f || at.magnitude < 175f) continue;
+                if (_FreeJumpRamps.Exists(other => (other - at).sqrMagnitude < 130f * 130f)) continue;
+                if (stunts.Exists(site => (site.at - at).sqrMagnitude < 70f * 70f) ||
+                    (IslandLayout.Quarry - at).sqrMagnitude < 85f * 85f) continue;
+                bool nearYard = false;
+                for (int i = 0; i < 4; i++)
+                    nearYard |= (Layout.RegionalYard(i) - at).sqrMagnitude < 80f * 80f;
+                if (nearYard) continue;
+
+                float angle = (float)random.NextDouble() * 2f * Mathf.PI;
+                var forward = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                var side = new Vector2(-forward.y, forward.x);
+                float HeightAt(Vector2 point) => _Terrain.SampleHeight(new Vector3(point.x, 0f, point.y)) + HeightOrigin;
+                float ground = HeightAt(at);
+                bool clear = ground > IslandLayout.LakeLevel + 1f;
+                for (int z = -14; clear && z <= 30; z += 4)
+                for (int x = -4; clear && x <= 4; x += 4)
+                {
+                    var sample = at + forward * z + side * x;
+                    clear = Mathf.Abs(HeightAt(sample) - ground) <= 0.75f &&
+                        Layout.RoadDistance(sample, out _) > 18f && Layout.RailClearance(sample) > 22f &&
+                        Mathf.Abs(sample.y - Layout.RiverZ(sample.x)) > 36f &&
+                        (sample - Layout.LakeCenter).sqrMagnitude > 110f * 110f;
+                }
+                if (!clear) continue;
+                var end = at + forward * length;
+                var entry = new Vector3(at.x, ground + 0.10f, at.y);
+                var lip = new Vector3(end.x, HeightAt(end) + 2.2f, end.y);
+                if (PlaceJumpRamp(entry, lip, width)) _FreeJumpRamps.Add(at);
+            }
+        }
+
+        void AddBridgeArt(GameObject deck, GameObject pier, Vector3 center, Vector3 forward,
+            float length, float width, bool rail)
+        {
+            if (_Art == null || _Art.BridgeSpan == null || _Art.BridgeTrestle == null) return;
+            deck.GetComponent<MeshRenderer>().enabled = false;
+            pier.GetComponent<MeshRenderer>().enabled = false;
+
+            int spans = Mathf.CeilToInt(length / 6f);
+            float step = length / spans;
+            float end = length * 0.5f;
+            float surface = center.y + deck.transform.localScale.y * 0.5f;
+            Vector3 Abutment(float offset)
+            {
+                var point = center + forward * offset;
+                point.y = surface;
+                if (!Layout.Natural || rail) return point;
+                if (Layout.RoadDistance(new Vector2(point.x, point.z), out var road) > 30f) return point;
+                return new Vector3(road.x, IslandLayout.RoadElevation(road.magnitude) - 0.05f, road.y);
+            }
+
+            Vector3 start = Abutment(-end);
+            for (int i = 0; i < spans; i++)
+            {
+                Vector3 finish = Abutment(-end + (i + 1) * step);
+                Vector3 delta = finish - start;
+                if (delta.sqrMagnitude < 0.25f) continue;
+                var rotation = Quaternion.LookRotation(delta);
+                var model = (i == 0 || i == spans - 1) && _Art.BridgeApproach != null ? _Art.BridgeApproach : _Art.BridgeSpan;
+                var scale = new Vector3(width / 8f, 1f, delta.magnitude / (model == _Art.BridgeApproach ? 2f : 4f));
+                PlaceModel(model, transform, start, rotation, scale);
+
+                if (!rail && _Art.BridgeGuardrail != null)
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        Vector3 offset = rotation * Vector3.right * (width * 0.5f - 0.05f) * side;
+                        PlaceModel(_Art.BridgeGuardrail, transform, start + offset, rotation,
+                            new Vector3(1f, 1f, delta.magnitude / 4f));
+                        if (_Art.BridgeEndPost != null && (i == 0 || i == spans - 1))
+                            PlaceModel(_Art.BridgeEndPost, transform, (i == 0 ? start : finish) + offset,
+                                rotation, Vector3.one);
+                    }
+
+                if (i % 2 == 0)
+                {
+                    Vector3 midpoint = (start + finish) * 0.5f;
+                    float ground = _Terrain.SampleHeight(midpoint) + HeightOrigin;
+                    float height = Mathf.Max(0.5f, midpoint.y - ground);
+                    if (height > 0.8f)
+                        PlaceModel(_Art.BridgeTrestle, transform, midpoint, rotation,
+                            new Vector3(width / 7.72f, height / 3.63f, 1.6f));
+                }
+                start = finish;
+            }
+        }
+
+        void PlaceRiverStones(Transform parent, int cx, int cz)
+        {
+            if (_Art == null) return;
+            float x = (cx + 0.37f) * SceneryChunkSize;
+            for (int bank = -1; bank <= 1; bank += 2)
+            {
+                float z = Layout.RiverZ(x) + bank * 19f;
+                if (Mathf.FloorToInt(z / SceneryChunkSize) != cz || Mathf.Abs(x) > 1450f) continue;
+                var point = new Vector2(x, z);
+                if (Layout.RoadDistance(point, out _) < 20f || Layout.RailClearance(point) < 15f) continue;
+                var position = new Vector3(x, 0f, z);
+                position.y = _Terrain.SampleHeight(position) + HeightOrigin;
+                if (position.y < IslandLayout.RiverLevel - 1f) continue;
+                var stone = Layout.Biome(point) == RaceBiome.Snow ? _Art.WinterRiverStones : _Art.RiverStones;
+                PlaceEnvironmentProp(stone, parent, position, bank * 13f, 0.7f);
+            }
+        }
+
+        void PlaceForestSlopeTrees(Transform parent, int cx, int cz)
+        {
+            if (_Art == null || _Art.Forest == null || _Art.Forest.Length == 0) return;
+            var random = new System.Random(_ScenerySeed ^ (cx * 374761393) ^ (cz * 668265263));
+            for (int i = 0; i < 80; i++)
+            {
+                var p = new Vector2((cx + (float)random.NextDouble()) * SceneryChunkSize,
+                    (cz + (float)random.NextDouble()) * SceneryChunkSize);
+                if (Layout.Biome(p) != RaceBiome.Forest || p.sqrMagnitude < 145f * 145f ||
+                    Layout.RoadDistance(p, out _) < 26f || Layout.RailClearance(p) < 26f ||
+                    Mathf.Abs(p.y - Layout.RiverZ(p.x)) < 38f ||
+                    (p - Layout.LakeCenter).sqrMagnitude < 115f * 115f ||
+                    (p - Layout.RegionalYard(0)).sqrMagnitude < 70f * 70f ||
+                    _FreeJumpRamps.Exists(at => (p - at).sqrMagnitude < 48f * 48f)) continue;
+                var position = GroundPoint(p);
+                var uv = (p + Vector2.one * IslandLayout.HalfSize) / (IslandLayout.HalfSize * 2f);
+                float slope = _Terrain.terrainData.GetSteepness(uv.x, uv.y);
+                if (position.y < 31f || slope < 8f || slope > 43f) continue;
+                PlaceEnvironmentProp(_Art.Forest[random.Next(_Art.Forest.Length)], parent, position,
+                    random.Next(360), Mathf.Lerp(4.5f, 10f, (float)random.NextDouble()));
+            }
+        }
+
+        void SelectEnvironmentProp(RaceBiome biome, int index, int cx, int cz, bool ridge,
+            ref GameObject model, ref float height)
+        {
+            GameObject variant = null;
+            float variantHeight = height;
+            if (ridge && index == 0)
+                variant = biome switch
+                {
+                    RaceBiome.Desert => _Art.DesertCliff,
+                    RaceBiome.Snow => _Art.WinterCliff,
+                    RaceBiome.Mountains => _Art.Cliff,
+                    _ => null,
+                };
+            else if (!ridge && (index % 4 == 2 || index == 4 && (biome == RaceBiome.Desert || biome == RaceBiome.Snow)))
+            {
+                variant = biome switch
+                {
+                    RaceBiome.Desert => index == 2 ? _Art.DesertRock : _Art.DesertWash,
+                    RaceBiome.Snow => index == 4 ? _Art.WinterRiverStones : _Art.WinterBoulder,
+                    RaceBiome.Mountains => _Art.Boulder,
+                    _ => null,
+                };
+                variantHeight = variant == _Art.DesertWash || variant == _Art.WinterRiverStones ? 0.65f : 2.6f;
+                if (biome == RaceBiome.Forest && _Art.ForestFloor is { Length: > 0 })
+                {
+                    int choice = (int)((uint)unchecked(cx * 37 + cz * 19 + index + _ScenerySeed)
+                        % (uint)_Art.ForestFloor.Length);
+                    variant = _Art.ForestFloor[choice];
+                    // Модели пней, брёвен и ели уже экспортированы в натуральном масштабе.
+                    variantHeight = 0f;
+                }
+            }
+            else if (biome == RaceBiome.Forest && index == 3 && (cx + cz) % 4 == 0)
+            {
+                variant = _Art.ForesterShelter;
+                variantHeight = 0f;
+            }
+
+            if (variant == null) return;
+            model = variant;
+            height = variantHeight;
+        }
+
+        static void PlaceEnvironmentProp(GameObject model, Transform parent, Vector3 position, float angle, float targetHeight)
+        {
+            if (model == null) return;
+            var prop = PlaceModel(model, parent, position, Quaternion.Euler(0f, angle, 0f), Vector3.one);
+            var renderers = prop.GetComponentsInChildren<Renderer>();
+            if (renderers.Length == 0) { Destroy(prop); return; }
+            Bounds bounds = renderers[0].bounds;
+            for (int i = 1; i < renderers.Length; i++) bounds.Encapsulate(renderers[i].bounds);
+            float scale = targetHeight > 0f ? targetHeight / Mathf.Max(0.01f, bounds.size.y) : 1f;
+            prop.transform.localScale *= scale;
+            prop.transform.position += Vector3.up * ((position.y - bounds.min.y - bounds.size.y * 0.045f) * scale);
+        }
+
+        static GameObject PlaceModel(GameObject model, Transform parent, Vector3 position, Quaternion rotation, Vector3 scale)
+        {
+            if (scale == Vector3.one)
+            {
+                var prop = Instantiate(model, parent);
+                prop.transform.SetPositionAndRotation(position, rotation * prop.transform.localRotation);
+                foreach (var collider in prop.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+                return prop;
+            }
+
+            // Масштабируем вдоль осей моста, сохраняя поворот, заданный импортом FBX.
+            var module = new GameObject(model.name);
+            module.transform.SetParent(parent, false);
+            module.transform.SetPositionAndRotation(position, rotation);
+            module.transform.localScale = scale;
+            var instance = Instantiate(model, module.transform);
+            foreach (var collider in instance.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+            return module;
+        }
+    }
+}

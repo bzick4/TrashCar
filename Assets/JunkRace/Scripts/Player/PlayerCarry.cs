@@ -404,6 +404,7 @@ namespace JunkRace
         void CollectFreePoints()
         {
             shownPoints.Clear();
+            chassisRequiredNearby = false;
             if (Held == null) return;
             // Рама ставится установкой на корпус, а не в точки кузова — мест не показываем.
             if (Held is ChassisFrame) return;
@@ -416,6 +417,8 @@ namespace JunkRace
                 if (v == null || v == Held.Vehicle) continue;   // свои же точки (если несём корпус)
                 if (!v.MayUse(World.LocalId)) continue;          // чужая машина — её строит другой
                 if ((p.transform.position - me).sqrMagnitude > r2) continue;
+                if (Vehicle.NeedsChassis(p) && !p.Occupied && p.Accepts(Held) && Part.Fits(Held, p.Slot))
+                    chassisRequiredNearby = true;
                 if (!v.CanAttach(Held, p) || !Tutorial.AllowAttach(Held, p)) continue;
                 shownPoints.Add(p);
             }
@@ -434,6 +437,7 @@ namespace JunkRace
             }
         }
 
+        bool chassisRequiredNearby;
         bool showingAll;
         int hiddenNotFitting;
 
@@ -597,6 +601,8 @@ namespace JunkRace
                 : snapTarget != null ? $"E — прикрутить «{Held.DisplayName}» → {snapTarget.Label} ({AttachPoint.SlotName(snapTarget.Slot)})"
                 : shownPoints.Count > 0 ? $"E — бросить «{Held.DisplayName}»   ({(player.FirstPersonView ? "наведи прицел на зелёное место" : "поднеси к зелёному месту")}, чтобы прикрутить)"
                 : $"E — бросить «{Held.DisplayName}»";
+            if (Held != null && snapTarget == null && chassisRequiredNearby && chassisInstallTarget == null)
+                hint = "Сначала установите корпус на раму";
             if (Held != null && hiddenNotFitting > 0) hint += "   Alt — все места (прикрутить как груз)";
             if (!TouchControls.TouchMode) paint.Label(new Rect(20, Screen.height - 40, 1200, 30), hint, hintStyle);
         }

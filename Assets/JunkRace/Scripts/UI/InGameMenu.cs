@@ -14,7 +14,7 @@ namespace JunkRace
         public static bool IsOpen { get; private set; }
 
         /// <summary>Управление игроком выключено: открыто меню или окно обучения.</summary>
-        public static bool Blocked => IsOpen || Tutorial.ModalOpen;
+        public static bool Blocked => IsOpen || Tutorial.ModalOpen || OpenWorldEntry.MenuOpen;
 
         void Start() => SetOpen(false);
 

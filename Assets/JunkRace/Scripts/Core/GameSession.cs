@@ -4,7 +4,7 @@ using UnityEngine.SceneManagement;
 
 namespace JunkRace
 {
-    public enum GameMode { Solo, Coop, UltraCoop }
+    public enum GameMode { Solo, Coop, UltraCoop, OpenWorld }
 
     /// <summary>Вид гонки: спринт — от свалки до финиша; кольцо — овал на хвостике от свалки, несколько кругов.</summary>
     public enum RaceKind : byte { Sprint, Circuit }
@@ -23,9 +23,27 @@ namespace JunkRace
     {
         public const string MenuScene = "JunkRaceMainMenu";
         public const string TrackScene = "JunkRaceTestTrack";
+        public const string OpenWorldScene = "JunkRaceOpenWorld";
         public const int CoopMaxPlayers = 4;
 
         public static GameMode Mode = GameMode.Solo;
+        public static OpenWorldSave OpenWorld { get; private set; }
+        public static bool EnforceRaceRoadLimits => Mode != GameMode.OpenWorld;
+
+        public static void PrepareOpenWorld(OpenWorldSave world)
+        {
+            OpenWorld = world;
+            Mode = GameMode.OpenWorld;
+            DevRoom = false;
+            Tutorial = false;
+            Time.timeScale = 1f;
+        }
+
+        public static void StartOpenWorld(OpenWorldSave world)
+        {
+            PrepareOpenWorld(world);
+            SceneManager.LoadScene(OpenWorldScene);
+        }
 
         // ---- Настройки гонки (соло — свои, в коопе — от хоста) ----
         public const int MaxLaps = 5;
@@ -216,6 +234,7 @@ namespace JunkRace
         public static void ReturnToMenu(string message = null)
         {
             PendingMessage = message;
+            OpenWorld = null;
             DevRoom = false;
             Tutorial = false;
             raceLoaded = false;   // в коопе были настройки хоста — в меню снова свои

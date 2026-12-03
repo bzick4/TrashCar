@@ -12,6 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d77065b5fd9ab4cb4b78525b05bdac56, type: 3}
   m_Name: "\u041D\u043E\u0443\u0442\u0431\u0443\u043A"
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.SteeringDefinition
+  _TypeId: 3e23a56245f6d49d585abafbc9aa364d
   category: 2
   displayName: "\u041D\u043E\u0443\u0442\u0431\u0443\u043A"
   mass: 2

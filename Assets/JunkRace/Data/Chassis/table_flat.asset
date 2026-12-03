@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: table_flat
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ChassisConfig
   hullDisplayName: "\u0421\u0442\u043E\u043B"
+  vehicleClass: 0
   chassisModel: door_flatbed
   wheelFrontLeft: {x: -0.655, y: 0.2660005, z: 1.2149999}
   wheelFrontRight: {x: 0.655, y: 0.2660005, z: 1.2149999}

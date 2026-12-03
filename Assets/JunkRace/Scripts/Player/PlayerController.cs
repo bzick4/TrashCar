@@ -58,10 +58,7 @@ namespace JunkRace
             if (cameraTransform == null && Camera.main) cameraTransform = Camera.main.transform;
             if (cameraTransform) followCamera = cameraTransform.GetComponent<FollowCamera>();
             World.Local = this;
-            // Свой цвет — по номеру в сети, как тебя видят остальные (соло — жёлтый).
-            var nm = Unity.Netcode.NetworkManager.Singleton;
-            ulong myId = nm != null && nm.IsListening ? nm.LocalClientId : 0UL;
-            CharacterVisual.Attach(transform, CharacterVisual.PlayerColor(myId));
+            CharacterVisual.Attach(transform)?.ApplyOutfit(Wardrobe.Local);
         }
 
         void OnEnable()
@@ -277,9 +274,9 @@ namespace JunkRace
             if (vehicle != null) return true;
 
             bestDist = enterRadius;
-            foreach (var s in FindObjectsByType<SeatPart>(FindObjectsSortMode.None))
+            foreach (var s in SeatPart.All)
             {
-                if (!s.CanSit) continue;
+                if (s == null || !s.CanSit) continue;
                 float d = Vector3.Distance(transform.position, s.SitPoint.position);
                 if (d < bestDist) { bestDist = d; chair = s; }
             }

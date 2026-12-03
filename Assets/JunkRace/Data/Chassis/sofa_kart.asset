@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: sofa_kart
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ChassisConfig
   hullDisplayName: "\u0414\u0438\u0432\u0430\u043D"
+  vehicleClass: 0
   chassisModel: sofa_kart
   wheelFrontLeft: {x: -1.07, y: 0.24600035, z: 0.8199999}
   wheelFrontRight: {x: 1.07, y: 0.24600035, z: 0.8199999}

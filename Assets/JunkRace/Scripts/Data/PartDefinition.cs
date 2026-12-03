@@ -25,6 +25,9 @@ namespace JunkRace
         [SerializeField] float airDrag = 0.05f;
         [SerializeField, TextArea] string description = "";
 
+        [SerializeField, HideInInspector] string _TypeId;
+
+        public string TypeId => _TypeId;
         public PartCategory Category => category;
         public string DisplayName => displayName;
 

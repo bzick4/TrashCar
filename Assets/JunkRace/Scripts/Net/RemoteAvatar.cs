@@ -25,25 +25,13 @@ namespace JunkRace
         UiPainter paint;   // через UGUI: IMGUI в Linear выбеливал цвета
         static readonly UiPainter.Style LabelStyle = new UiPainter.Style(18, new Color(0.92f, 0.92f, 0.92f), TextAnchor.MiddleCenter, true, false);
 
+        CharacterVisual visual;
+
+        internal void ApplyOutfit(byte appearance) => visual?.ApplyOutfit(appearance);
+
         public static RemoteAvatar Create(ulong clientId, string displayName)
         {
-            // Как у локального игрока: 1.7 м, 0.6 м в ширину. Корень не масштабируем — только вид.
             var go = new GameObject($"Remote_{clientId}_{displayName}");
-            var body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            body.name = "Тело";
-            Destroy(body.GetComponent<Collider>());
-            body.transform.SetParent(go.transform, false);
-            body.transform.localScale = new Vector3(0.6f, 0.85f, 0.6f);
-            Paint(body, CharacterVisual.PlayerColor(clientId));
-
-            var nose = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            nose.name = "Нос";
-            Destroy(nose.GetComponent<Collider>());
-            nose.transform.SetParent(go.transform, false);
-            nose.transform.localPosition = new Vector3(0f, 0.45f, 0.3f);
-            nose.transform.localScale = new Vector3(0.22f, 0.15f, 0.22f);
-            Paint(nose, Color.black);
-
             var avatar = go.AddComponent<RemoteAvatar>();
             avatar.ClientId = clientId;
             avatar.DisplayName = displayName;
@@ -51,7 +39,7 @@ namespace JunkRace
             avatar.HoldPoint.SetParent(go.transform, false);
             avatar.HoldPoint.localPosition = new Vector3(0f, 0.3f, 1.5f);
             go.transform.position = new Vector3(0f, -100f, 0f);   // до первой позиции прячем
-            CharacterVisual.Attach(go.transform, CharacterVisual.PlayerColor(clientId));   // человечек своего цвета — как у него самого
+            avatar.visual = CharacterVisual.Attach(go.transform);
             return avatar;
         }
 
@@ -139,9 +127,6 @@ namespace JunkRace
 
         void OnDestroy() => paint?.Destroy();
 
-        static void Paint(GameObject go, Color color)
-        {
-            go.GetComponent<Renderer>().sharedMaterial = CharacterVisual.Material(color);
-        }
+
     }
 }

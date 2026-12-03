@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 493a302faa1a4473cbe6763c73b6802b, type: 3}
+  m_Name: cart_frame_low
+  m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ChassisConfig
+  hullDisplayName: "\u0422\u0435\u043B\u0435\u0436\u043A\u0430"
+  vehicleClass: 1
+  chassisModel: cart_frame_low
+  wheelFrontLeft: {x: -0.317, y: 0.08100003, z: 0.6299999}
+  wheelFrontRight: {x: 0.317, y: 0.08100003, z: 0.6299999}
+  wheelRearLeft: {x: -0.447, y: 0.08099991, z: -0.64}
+  wheelRearRight: {x: 0.447, y: 0.08099991, z: -0.64}
+  wheelMiddleLeft: {x: 0, y: 0, z: 0}
+  wheelMiddleRight: {x: 0, y: 0, z: 0}
+  bodyOffset: {x: 0, y: 1.1569071, z: 0}
+  bodyEuler: {x: 0, y: 0, z: 0}
+  colliderCenter: {x: 0, y: 0.18095346, z: 0.04000002}
+  colliderSize: {x: 1.106, y: 0.2519071, z: 1.7399999}

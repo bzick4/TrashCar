@@ -19,6 +19,11 @@ namespace JunkRace
         public IAvatar Occupant { get; internal set; }
         public Transform SitPoint => sitPoint != null ? sitPoint : transform;
 
+        /// <summary>Все кресла сцены — вместо FindObjectsByType (он перебирает всю сцену).</summary>
+        public static readonly List<SeatPart> All = new List<SeatPart>();
+        void OnEnable() => All.Add(this);
+        void OnDisable() => All.Remove(this);
+
         public override Quaternion MountRotation(AttachPoint point) => Quaternion.Euler(0f, mountedYaw, 0f);
 
         public override SlotType NativeSlot => SlotType.Seat;

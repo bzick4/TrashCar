@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: flamingo_roadster
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ChassisConfig
   hullDisplayName: "\u041D\u0430\u0434\u0443\u0432\u043D\u043E\u0439 \u0444\u043B\u0430\u043C\u0438\u043D\u0433\u043E"
+  vehicleClass: 1
   chassisModel: flamingo_roadster
   wheelFrontLeft: {x: -0.75, y: 0.2360003, z: 0.8949999}
   wheelFrontRight: {x: 0.75, y: 0.2360003, z: 0.8949999}

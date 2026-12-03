@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: surfboard_racer
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ChassisConfig
   hullDisplayName: "\u0414\u043E\u0441\u043A\u0430 \u0434\u043B\u044F \u0441\u0451\u0440\u0444\u0438\u043D\u0433\u0430"
+  vehicleClass: 1
   chassisModel: surfboard_racer
   wheelFrontLeft: {x: -0.48, y: 0.20600045, z: 1.1699998}
   wheelFrontRight: {x: 0.48, y: 0.20600045, z: 1.1699998}

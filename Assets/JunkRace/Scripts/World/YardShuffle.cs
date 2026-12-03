@@ -14,7 +14,7 @@ namespace JunkRace
         /// <summary>Размер свалки: полуширина и глубина (м). Единый источник — по нему строят сцену и трассу.</summary>
         public const float YardHalf = 29.5f, YardDepth = 56f;   // было 21 × 40, увеличено на 40%
         const float PileRadius = 4.5f;        // модель кучи ~7.6 м + запас
-        const float PileGap = 9.5f;           // между центрами куч
+        const float PileGap = 12f;            // между центрами куч (было 9.5 — объекты сидели друг на друге)
         const float CorridorHalf = 7.5f;      // решётка ±3.5 м + полкорпуса + запас
         const float CorridorDepth = 26f;      // от арки назад: два ряда решётки и разгон
         const float PileReach = 5.3f;         // как у кучи (PileWidth / 2 + 1.5)
@@ -233,7 +233,7 @@ namespace JunkRace
 #endif
 
         /// <summary>Свободно лежит на свалке: не прикручена (и не стоит в сцене на другой детали), не в руках.</summary>
-        static bool IsLoose(Part part)
+        internal static bool IsLoose(Part part)
         {
             if (part == null || part.IsCarried || part.MountedOn != null) return false;
             var parent = part.transform.parent;
@@ -304,7 +304,7 @@ namespace JunkRace
             {
                 var p = RandomInYard(rng, 2f);
                 if (BlocksStart(p, 2f)) continue;
-                if (Nearest(p, piles) < PileRadius + 2f || HitsObstacle(p, 2f)) continue;
+                if (Nearest(p, piles) < PileRadius + 3.5f || HitsObstacle(p, 2f, 1.2f)) continue;
                 return p;
             }
             return PickYardSide(rng, 2f);
@@ -317,9 +317,9 @@ namespace JunkRace
             {
                 Vector2 c = piles.Count > 0 ? piles[rng.Next(piles.Count)] : Vector2.zero;
                 float a = (float)rng.NextDouble() * Mathf.PI * 2f;
-                float d = PileReach - 0.5f + (float)rng.NextDouble() * 2f;
+                float d = PileReach + 0.8f + (float)rng.NextDouble() * 2.2f;
                 var p = c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * d;
-                if (!InYard(p, 1f) || BlocksStart(p, 0.5f) || HitsObstacle(p, 0.4f, 0f)) continue;
+                if (!InYard(p, 1f) || BlocksStart(p, 0.5f) || HitsObstacle(p, 0.4f, 0.8f)) continue;
                 return p;
             }
             return PickYardSide(rng, 1f);

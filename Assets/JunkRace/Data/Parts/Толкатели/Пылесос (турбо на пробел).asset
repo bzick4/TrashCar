@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: "\u041F\u044B\u043B\u0435\u0441\u043E\u0441 (\u0442\u0443\u0440\u0431\u043E
     \u043D\u0430 \u043F\u0440\u043E\u0431\u0435\u043B)"
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ThrusterDefinition
+  _TypeId: 1caecaff75b72400c91a7c7f6ea13d38
   category: 1
   displayName: "\u041F\u044B\u043B\u0435\u0441\u043E\u0441 (\u0442\u0443\u0440\u0431\u043E
     \u043D\u0430 \u043F\u0440\u043E\u0431\u0435\u043B)"

@@ -91,6 +91,7 @@
       script.onload = function () {
         createUnityInstance(document.querySelector("#unity-canvas"), {
           arguments: [],
+          autoSyncPersistentDataPath: true,
           dataUrl: "Build/{{{ DATA_FILENAME }}}",
           frameworkUrl: "Build/{{{ FRAMEWORK_FILENAME }}}",
 #if USE_THREADS

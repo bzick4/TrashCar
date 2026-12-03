@@ -25,6 +25,9 @@ namespace JunkRace
 
         public static bool TryGetDepth(Vector3 point, out float depth)
         {
+            if (OpenWorldIsland.Active != null)
+                return OpenWorldIsland.Active.TryWaterDepth(point, out depth);
+
             foreach (var z in zones)
             {
                 Bounds b = z.box.bounds;

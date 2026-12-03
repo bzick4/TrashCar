@@ -15,7 +15,7 @@ namespace JunkRace
     /// Старый MainMenu в сцене остаётся: при загрузке сцены этот скрипт выключает его и встаёт рядом.
     /// Вернуть старое меню: UseUgui = false.
     /// </summary>
-    public class MainMenuUi : MonoBehaviour
+    public partial class MainMenuUi : MonoBehaviour
     {
         public const bool UseUgui = true;
 
@@ -37,15 +37,15 @@ namespace JunkRace
             }
         }
 
-        enum Screen { Main, Browser, Create, Password, Code, Busy, Lobby, Sound, Race, Biome, Playlist }
+        enum Screen { Main, Browser, Create, Password, Code, Busy, Lobby, Sound, Race, Biome, Playlist, OpenWorld, WorldSaves, WorldCode, WorldDelete, Wardrobe }
 
         /// <summary>Глубина экрана: вперёд (глубже) — старое окно уезжает влево, новое выезжает справа; назад — наоборот.</summary>
         static int Depth(Screen s) => s switch
         {
             Screen.Main => 0,
-            Screen.Browser or Screen.Sound or Screen.Race or Screen.Playlist => 1,
-            Screen.Create or Screen.Password or Screen.Code or Screen.Biome => 2,
-            Screen.Busy => 3,
+            Screen.Browser or Screen.Sound or Screen.Race or Screen.Playlist or Screen.OpenWorld or Screen.Wardrobe => 1,
+            Screen.Create or Screen.Password or Screen.Code or Screen.Biome or Screen.WorldSaves or Screen.WorldCode => 2,
+            Screen.Busy or Screen.WorldDelete => 3,
             _ => 4,
         };
 
@@ -65,6 +65,12 @@ namespace JunkRace
         string joinPassword = "";
         string joinCode = "";
         string message;
+        string _worldName = "";
+        string _worldCode = "";
+        bool _openingWorld;
+        OpenWorldSave _offlineWorld;
+        OpenWorldSave _worldToDelete;
+        readonly IOpenWorldSaveStore _worldSaves = new LocalOpenWorldSaveStore();
         ServerInfo joinTarget;
         float copiedAt = -100f;
 
@@ -103,7 +109,7 @@ namespace JunkRace
             fx = new MenuIconFx();
 
             canvas = Ui.Canvas("Меню", 0, transform);
-            var bgTex = Ui.Load("menu_background");
+            var bgTex = Ui.Load("menu_background_blurred") ?? Ui.Load("menu_background");
             if (bgTex != null)
             {
                 var bg = Ui.Raw("Фон", canvas, bgTex);
@@ -132,6 +138,7 @@ namespace JunkRace
 
             // Круглые кнопки в правом нижнем углу: обучение (?) и плейлист (ноты). Только на главном экране.
             BuildCorner();
+            BuildAvatarPanel();
 
             // Слой анимаций — поверх всего, клики не ловит.
             fxLayer = Ui.Stretch(Ui.Node("Анимации", canvas));
@@ -218,6 +225,7 @@ namespace JunkRace
 
         void OnDestroy()
         {
+            DestroyAvatarPanel();
             fx?.Dispose();   // убить твины DOTween, которые крутят иконки
             if (Session != null) Session.Failed -= OnSessionFailed;
         }
@@ -231,7 +239,7 @@ namespace JunkRace
         void Update()
         {
             if (canvas == null) return;   // первый запуск: Start сразу ушёл в обучение, меню не строилось
-            if (Session != null)
+            if (Session != null && !_openingWorld)
             {
                 switch (Session.Current)
                 {
@@ -296,6 +304,12 @@ namespace JunkRace
             mainArea.gameObject.SetActive(main);
             panel.gameObject.SetActive(!main);
             if (corner != null) corner.gameObject.SetActive(main);
+            bool showAvatar = main || screen == Screen.Wardrobe;
+            bool avatarWasVisible = avatarPanel.gameObject.activeSelf;
+            avatarPanel.gameObject.SetActive(showAvatar);
+            customizeButton.Rect.gameObject.SetActive(main);
+            if (showAvatar && !avatarWasVisible) RefreshAvatar();
+            else if (!showAvatar) previewCamera.enabled = false;
             if (main) { fx?.Reset(); BuildMain(); return; }
             fxLayer.gameObject.SetActive(false);
 
@@ -315,6 +329,11 @@ namespace JunkRace
                 case Screen.Race: BuildRace(); break;
                 case Screen.Biome: BuildBiome(); break;
                 case Screen.Playlist: BuildPlaylist(); break;
+                case Screen.Wardrobe: BuildWardrobe(); break;
+                case Screen.OpenWorld: BuildOpenWorld(); break;
+                case Screen.WorldSaves: BuildWorldSaves(); break;
+                case Screen.WorldDelete: BuildWorldDelete(); break;
+                case Screen.WorldCode: BuildWorldCode(); break;
             }
             ErrorLine(content, false);
         }
@@ -390,7 +409,25 @@ namespace JunkRace
             const float bw = 560f;
             bool Busy() => fx != null && fx.Available && fx.Busy;
 
-            soloButton = Ui.Button(area, "Соло", "solo", Ui.Big, () =>
+            Ui.Button(area, "Свободный мир", null, Ui.Big, () =>
+            {
+                if (Busy()) return;
+                message = null;
+                Show(Screen.OpenWorld);
+            }, bw);
+            Ui.Space(area, 8f);
+
+            coopButton = Ui.Button(area, "Кооп гонка", "coop", Ui.Big, () =>
+            {
+                if (Busy()) return;
+                message = Session == null ? "В сцене нет NetworkManager с CoopSession. Пересобери сцены через меню JunkRace." : null;
+                if (Session == null) return;
+                void Open() { Show(Screen.Browser); lastRefresh = -100f; }
+                if (fx != null && fx.Available) fx.LaunchPile(Open); else Open();
+            }, bw);
+            Ui.Space(area, 8f);
+
+            soloButton = Ui.Button(area, "Одиночный заезд", "solo", Ui.Big, () =>
             {
                 if (Busy()) return;
                 void Open() { raceForCoop = false; message = null; Show(Screen.Race); }
@@ -404,25 +441,6 @@ namespace JunkRace
             Ui.Label(area, "все детали рядами, сборка без таймера", 21, Ui.Cream, true, shadow: true);
             Ui.Space(area, 8f);
 #endif
-            coopButton = Ui.Button(area, "Кооп", "coop", Ui.Big, () =>
-            {
-                if (Busy()) return;
-                message = Session == null ? "В сцене нет NetworkManager с CoopSession. Пересобери сцены через меню JunkRace." : null;
-                if (Session == null) return;
-                void Open() { Show(Screen.Browser); lastRefresh = -100f; }
-                if (fx != null && fx.Available) fx.LaunchPile(Open); else Open();
-            }, bw);
-            Ui.Space(area, 8f);
-
-            // Закрытый режим: та же кнопка, но серая и с замком.
-            var ultra = Ui.Button(area, "Ультра кооп", "lock", Ui.Big, null, bw);
-            ultra.Interactable = false;
-            var grey = new Color(0.55f, 0.55f, 0.55f, 1f);
-            ultra.Button.targetGraphic.color = grey;
-            ultra.Text.color *= grey;
-            if (ultra.Icon != null) ultra.Icon.color = grey;
-            Ui.Label(area, "скоро: несколько команд на одной свалке", 21, Ui.Cream, true, shadow: true);
-
             Ui.Space(area, 0f, true);
             var bottom = Ui.Node("Низ", area);
             Ui.Row(bottom, 12f);
@@ -431,6 +449,181 @@ namespace JunkRace
                 Ui.Button(bottom, "Выход", "back", Ui.Big, () => { if (!Busy()) Application.Quit(); }, 300f);
             Ui.Button(bottom, "Звук", null, Ui.Big, () => { if (!Busy()) Show(Screen.Sound); }, 240f);
             ErrorLine(area, true);
+        }
+
+        void BuildOpenWorld()
+        {
+            Ui.Header(content, "Свободный мир");
+            Ui.Button(content, "Создать свой мир", null, Ui.Big, () => Show(Screen.WorldSaves));
+            Ui.Button(content, "Подключиться", null, Ui.Big, () => Show(Screen.WorldCode));
+            Ui.Space(content, 0f, true);
+            Ui.Button(content, "Назад", "back", Ui.Big, () => Show(Screen.Main));
+        }
+
+        void BuildWorldSaves()
+        {
+            Ui.Header(content, "Создать или продолжить");
+            Ui.Body(content, "Название нового мира");
+            Ui.Field(content, _worldName, 48, value => _worldName = value);
+            Ui.Button(content, "Создать мир", null, Ui.Big, CreateOpenWorld);
+
+            try
+            {
+                var worlds = _worldSaves.List();
+                if (worlds.Count > 0)
+                {
+                    Ui.Body(content, "Сохранённые миры");
+                    var list = Ui.Scroll(content, 300f, new Color(0f, 0f, 0f, 0.25f));
+                    foreach (var world in worlds)
+                    {
+                        var row = Ui.Node("Сохранённый мир", list);
+                        Ui.Row(row, 8f);
+                        Ui.Button(row, $"{world.Name} · {world.Seed}", null, Ui.Small, () =>
+                        {
+                            if (screen == Screen.WorldSaves) OpenSavedWorld(world);
+                        }, 435f);
+                        Ui.Button(row, "Удалить", null, Ui.Small, () =>
+                        {
+                            if (_openingWorld || screen != Screen.WorldSaves) return;
+                            _worldToDelete = world;
+                            message = null;
+                            Show(Screen.WorldDelete);
+                        }, 135f);
+                    }
+                }
+            }
+            catch (System.IO.IOException)
+            {
+                message = "Не удалось открыть список сохранений.";
+            }
+            catch (UnauthorizedAccessException)
+            {
+                message = "Нет доступа к папке сохранений.";
+            }
+
+            if (_offlineWorld != null)
+                Ui.Button(content, "Открыть локально", null, Ui.Small, () =>
+                {
+                    if (screen == Screen.WorldSaves && !_openingWorld) GameSession.StartOpenWorld(_offlineWorld);
+                });
+            WorldBackButton();
+        }
+
+        void BuildWorldDelete()
+        {
+            var world = _worldToDelete;
+            Ui.Header(content, "Удалить мир?");
+            Ui.Label(content, $"«{world.Name}» · {world.Seed}", 28, Color.white, wrap: true).supportRichText = false;
+            Ui.Label(content, "Весь прогресс в этом мире будет удалён без возможности восстановления.", 28, Color.white, wrap: true);
+            Ui.Button(content, "Отмена", "back", Ui.Big, ReturnToWorldSaves);
+            Ui.Button(content, "Удалить навсегда", null, Ui.Small, () =>
+            {
+                if (_openingWorld || screen != Screen.WorldDelete || _worldToDelete != world) return;
+                ReturnToWorldSaves();
+                try
+                {
+                    _worldSaves.Delete(world.WorldId);
+                    if (_offlineWorld?.WorldId == world.WorldId) _offlineWorld = null;
+                }
+                catch (System.IO.IOException)
+                {
+                    message = "Не удалось удалить сохранение.";
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    message = "Нет доступа к сохранению.";
+                }
+            });
+        }
+
+        void ReturnToWorldSaves()
+        {
+            _worldToDelete = null;
+            message = null;
+            Show(Screen.WorldSaves);
+        }
+
+        void CreateOpenWorld()
+        {
+            if (_openingWorld || screen != Screen.WorldSaves) return;
+            if (string.IsNullOrWhiteSpace(_worldName))
+            {
+                message = "Введите название мира.";
+                return;
+            }
+
+            var world = OpenWorldSave.Create(_worldName.Trim());
+            try
+            {
+                _worldSaves.Create(world);
+            }
+            catch (System.IO.IOException)
+            {
+                message = "Не удалось сохранить новый мир.";
+                return;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                message = "Нет доступа к папке сохранений.";
+                return;
+            }
+
+            _worldName = "";
+            OpenSavedWorld(world);
+        }
+
+        async void OpenSavedWorld(OpenWorldSave world)
+        {
+            if (_openingWorld) return;
+            _openingWorld = true;
+            _offlineWorld = null;
+            message = "Открываем мир для друзей...";
+            try
+            {
+                if (Session == null) throw new InvalidOperationException("Сеть недоступна.");
+                await Session.HostAsync(world, System.Threading.CancellationToken.None);
+            }
+            catch (Exception error)
+            {
+                if (this == null) return;
+                _offlineWorld = world;
+                message = $"Не удалось открыть сетевой мир. {error.Message}";
+                Show(Screen.WorldSaves);
+                built = null;
+            }
+            finally { _openingWorld = false; }
+        }
+
+        void BuildWorldCode()
+        {
+            Ui.Header(content, "Подключиться к миру");
+            Ui.Body(content, "Код сессии друга");
+            Ui.Field(content, _worldCode, 12, value => _worldCode = value);
+            Ui.Button(content, "Подключиться", null, Ui.Big, JoinOpenWorld);
+            WorldBackButton();
+        }
+
+        async void JoinOpenWorld()
+        {
+            if (_openingWorld) return;
+            if (string.IsNullOrWhiteSpace(_worldCode)) { message = "Введите код сессии."; return; }
+            if (Session == null) { message = "Сеть недоступна."; return; }
+            _openingWorld = true;
+            message = "Подключаемся к миру...";
+            try { await Session.JoinAsync(_worldCode, System.Threading.CancellationToken.None); }
+            catch (Exception error) { if (this != null) message = $"Не удалось подключиться. {error.Message}"; }
+            finally { _openingWorld = false; }
+        }
+
+        void WorldBackButton()
+        {
+            Ui.Space(content, 0f, true);
+            Ui.Button(content, "Назад", "back", Ui.Big, () =>
+            {
+                if (_openingWorld || screen == Screen.WorldDelete) return;
+                message = null;
+                Show(Screen.OpenWorld);
+            });
         }
 
         void BuildSound()

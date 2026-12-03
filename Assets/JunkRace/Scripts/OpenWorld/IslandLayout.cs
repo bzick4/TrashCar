@@ -1,0 +1,224 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace JunkRace
+{
+    /// <summary>Чистые данные острова. Координаты отсчитываются от центральной свалки.</summary>
+    public sealed partial class IslandLayout
+    {
+        public enum SurfaceKind { Dirt, Sand, Snow, Rock, Mud, Ice, ShallowWater, Ford }
+
+        public const int Version = 2;
+        public const int LegacyVersion = 1;
+        public const float HalfSize = 2000f;
+        public const float SeaLevel = -24f;
+        public const float RailRadius = 230f;
+        public const float RoadRadius = 380f;
+        public const float RegionalYardDistance = 650f;
+        public const float LakeLevel = 8f;
+        public const float RiverLevel = 4f;
+        public const float QuarryFloor = 43f;
+        public static readonly Vector2 Quarry = new Vector2(-810f, -250f);
+
+        /// <summary>Броды через реку (по x): дно поднято, глубина ≈ FordDepth — можно переезжать.</summary>
+        public static readonly float[] FordX = { -680f, -120f, 320f, 760f };
+        public const float FordHalfWidth = 26f;
+        public const float FordDepth = 0.45f;
+
+        readonly Vector2 _NoiseOrigin;
+        readonly float _CoastPhase;
+        public Vector2 LakeCenter { get; }
+
+        public IslandLayout(int seed, int version = Version)
+        {
+            Natural = version == Version;
+            var random = new System.Random(seed);
+            _NoiseOrigin = new Vector2(random.Next(200, 3000), random.Next(200, 3000));
+            _CoastPhase = (float)random.NextDouble() * 2f * Mathf.PI;
+            LakeCenter = new Vector2(random.Next(460, 520), random.Next(190, 245));
+            if (Natural)
+            {
+                LakeCenter += new Vector2(360f, 185f);
+                BuildNaturalLayout();
+            }
+        }
+
+        public float RiverZ(float x) => Natural
+            ? 300f + 71f * Mathf.Sin(x * 0.0037f + _CoastPhase) + 46f * Mathf.Sin(x * 0.007f - 0.8f)
+            : 141f + 19f * Mathf.Sin(x * 0.007f + _CoastPhase);
+        public Vector2 RegionalYard(int index) => Natural ? Yards[index] : Axis(index) * RegionalYardDistance;
+
+        /// <summary>
+        /// Каскадёрские площадки по биомам: точка вылета и направление прыжка.
+        /// Испытательный трамплин — на открытом участке вдали от центральной свалки, остальные — в лесу, пустыне,
+        /// горах, снегу и у причала (у озера, его центр зависит от seed).
+        /// </summary>
+        public List<(Vector2 at, Vector2 dir, string name)> StuntSites()
+        {
+            var sites = new List<(Vector2, Vector2, string)>
+            {
+                (new Vector2(700f, -115f), Vector2.right, "Испытательный трамплин"),
+                (new Vector2(720f, 140f), new Vector2(0f, 1f), "Лесной овраг"),
+                (new Vector2(260f, 720f), new Vector2(1f, 0f), "Пустынный каньон"),
+                (new Vector2(-720f, -120f), new Vector2(-1f, 0f), "Горный обрыв"),
+                (new Vector2(-140f, -720f), new Vector2(0f, -1f), "Снежный спуск"),
+                (LakeCenter + new Vector2(0f, 115f), Vector2.up, "Причал"),
+            };
+            return sites;
+        }
+
+        /// <summary>0..1 — насколько точка на броде (вблизи одного из FordX и в русле реки).</summary>
+        public float FordBlend(Vector2 point)
+        {
+            float riverDist = Mathf.Abs(point.y - RiverZ(point.x));
+            if (riverDist > FordHalfWidth * 1.4f) return 0f;
+            float along = 0f;
+            foreach (float x in FordX)
+            {
+                float t = Mathf.InverseLerp(FordHalfWidth * 1.4f, 0f, Mathf.Abs(point.x - x));
+                if (t > along) along = t;
+            }
+            return Mathf.SmoothStep(0f, 1f, along) * Mathf.SmoothStep(0f, 1f, 1f - riverDist / (FordHalfWidth * 1.4f));
+        }
+
+        /// <summary>Точка на броде — глубина меньше FordDepth, переезжаемо.</summary>
+        public bool IsFord(Vector2 point) => FordBlend(point) > 0.5f;
+
+        /// <summary>Глубина воды над точкой (учитывая поднятые броды); 0 — вне воды.</summary>
+        public float WaterDepth(Vector2 point)
+        {
+            float surface;
+            float radius = point.magnitude;
+            if (!Natural && radius > 1700f) surface = SeaLevel;
+            else if (Vector2.Distance(point, LakeCenter) < 100f) surface = LakeLevel;
+            else if (Natural ? InRiver(point) : Mathf.Abs(point.y - RiverZ(point.x)) < 28f && Mathf.Abs(point.x) < 1500f) surface = RiverLevel;
+            else if (Natural) surface = SeaLevel;
+            else return 0f;
+            float ground = Height(point);
+            float depth = surface - ground;
+            return depth > 0.05f ? depth : 0f;
+        }
+
+        /// <summary>
+        /// Тип покрытия под колесом. height — высота точки (из рейкаста),
+        /// depth — глубина воды там же (0 вне воды).
+        /// </summary>
+        public SurfaceKind SurfaceAt(Vector2 point, float height, float depth)
+        {
+            if (depth > 0f)
+            {
+                if (IsFord(point)) return SurfaceKind.Ford;
+                return SurfaceKind.ShallowWater;
+            }
+            // Мокрый грунт у воды: грязь на берегах реки и озера.
+            float riverDist = Mathf.Abs(point.y - RiverZ(point.x));
+            float lakeDist = Vector2.Distance(point, LakeCenter);
+            bool wetShore = (riverDist < 34f || lakeDist < 118f) && height > SeaLevel + 0.5f;
+
+            switch (Biome(point))
+            {
+                case RaceBiome.Desert:
+                    return SurfaceKind.Sand;
+                case RaceBiome.Snow:
+                    // Лёд: снег у воды (замёрзшее мелководье) — скользко, зато почти без сопротивления.
+                    return wetShore ? SurfaceKind.Ice : SurfaceKind.Snow;
+                case RaceBiome.Mountains:
+                    return wetShore ? SurfaceKind.Mud : SurfaceKind.Rock;
+                default:
+                    return wetShore ? SurfaceKind.Mud : SurfaceKind.Dirt;
+            }
+        }
+
+        public static Vector2 Axis(int index) => index switch
+        {
+            0 => Vector2.right,
+            1 => Vector2.up,
+            2 => Vector2.left,
+            _ => Vector2.down,
+        };
+
+        public RaceBiome Biome(Vector2 point)
+        {
+            if (Natural) return NaturalBiome(point);
+            Vector2 distorted = point + new Vector2(Noise(point, 0.0014f) - 0.5f, Noise(point, 0.0011f) - 0.5f) * 170f;
+            if (Mathf.Abs(distorted.x) >= Mathf.Abs(distorted.y))
+                return distorted.x >= 0f ? RaceBiome.Forest : RaceBiome.Mountains;
+            return distorted.y >= 0f ? RaceBiome.Desert : RaceBiome.Snow;
+        }
+
+        public float Height(Vector2 point)
+        {
+            float radius = point.magnitude;
+            Vector2 coastPoint = Natural ? point - new Vector2(190f, -110f) : point;
+            float angle = Mathf.Atan2(coastPoint.y, coastPoint.x);
+            float coast = 1550f + 150f * Mathf.Sin(angle * 3f + _CoastPhase)
+                + 100f * Mathf.Cos(angle * 5f - _CoastPhase);
+            float land = 21f + 44f * Noise(point, 0.0017f) + 10f * Noise(point, 0.008f);
+            float west = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-180f, -1050f, point.x));
+            float south = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-220f, -1100f, point.y));
+            land += west * (35f + 140f * Noise(point, 0.0012f)) + south * 47f;
+            float coastBlend = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(coast - 180f, coast + 190f, coastPoint.magnitude));
+            float height = Mathf.Lerp(land, SeaLevel - 22f, coastBlend);
+
+            float yardDistance = Mathf.Max(Mathf.Abs(point.x), Mathf.Abs(point.y + 5f));
+            if (yardDistance <= 69f) return 0f;
+            height = Mathf.Lerp(0f, height, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(69f, 160f, yardDistance)));
+
+            if (Natural)
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    Vector2 yard = RegionalYard(i);
+                    height = Mathf.Lerp(RoadElevation(yard.magnitude), height,
+                        Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(24f, 60f, Vector2.Distance(point, yard))));
+                }
+                float roadDistance = RoadDistance(point, out var nearest);
+                if (roadDistance < 72f)
+                    height = Mathf.Lerp(RoadElevation(nearest.magnitude) - 0.48f, height,
+                        Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(13f, 72f, roadDistance)));
+            }
+            else if (radius < 710f)
+            {
+                float spoke = Mathf.Min(Mathf.Abs(point.x), Mathf.Abs(point.y));
+                float road = Mathf.Min(Mathf.Abs(radius - RoadRadius), spoke);
+                float desired = RoadElevation(radius);
+                height = Mathf.Lerp(desired, height, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(12f, 42f, road)));
+                for (int i = 0; i < 4; i++)
+                {
+                    float distance = Vector2.Distance(point, RegionalYard(i));
+                    height = Mathf.Lerp(RoadElevation(RegionalYardDistance), height,
+                        Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(22f, 52f, distance)));
+                }
+            }
+
+            float railDistance = RailClearance(point);
+            height = Mathf.Lerp(RoadElevation(RailRadius), height,
+                Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(9f, 36f, railDistance)));
+
+            float riverDist = Mathf.Abs(point.y - RiverZ(point.x));
+            float riverBottom = Mathf.Lerp(RiverLevel - 4f, SeaLevel - 8f, coastBlend);
+            // Брод: дно поднято почти до поверхности воды — проезжаемо.
+            float ford = FordBlend(point);
+            if (ford > 0f) riverBottom = Mathf.Lerp(riverBottom, RiverLevel - FordDepth, ford);
+            height = Mathf.Lerp(riverBottom, height,
+                Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(6f, 28f, riverDist)));
+            Vector2 quarry = point - Quarry;
+            float quarryEdge = Mathf.Max(Mathf.Abs(quarry.x) / 42f, Mathf.Abs(quarry.y + 16f) / 115f);
+            float approach = QuarryFloor + 28f * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-24f, -96f, quarry.y));
+            height = Mathf.Lerp(approach, height, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.64f, 1f, quarryEdge)));
+            float lakeDist = Vector2.Distance(point, LakeCenter);
+            return Mathf.Lerp(LakeLevel - 5f, height,
+                Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(60f, 100f, lakeDist)));
+        }
+
+        public static float RoadElevation(float radius)
+        {
+            // Площадки, кольцо и переезды лежат на пологом профиле.
+            return 22f * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(66f, 205f, radius))
+                + 12f * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(435f, 620f, radius));
+        }
+
+        float Noise(Vector2 point, float scale) =>
+            Mathf.PerlinNoise(_NoiseOrigin.x + point.x * scale, _NoiseOrigin.y + point.y * scale);
+    }
+}

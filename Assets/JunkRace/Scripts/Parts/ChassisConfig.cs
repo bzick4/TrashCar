@@ -2,6 +2,8 @@ using UnityEngine;
 
 namespace JunkRace
 {
+    public enum VehicleClass { Medium, Light, Heavy }
+
     /// <summary>
     /// Редактируемая конфигурация универсальной рамы под конкретный корпус.
     /// Точки колёс — локальные координаты корня рамы (Unity; эталон — пустые узлы Wheel_* в FBX).
@@ -12,6 +14,7 @@ namespace JunkRace
     {
         [Tooltip("DisplayName корпуса (Ванна, Диван, …).")]
         public string hullDisplayName = "Ванна";
+        public VehicleClass vehicleClass;
 
         [Tooltip("Имя FBX в Assets/Prefab/Car/Chassis без расширения.")]
         public string chassisModel = "bathtub_buggy";
