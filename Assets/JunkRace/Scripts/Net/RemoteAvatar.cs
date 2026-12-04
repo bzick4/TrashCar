@@ -27,7 +27,7 @@ namespace JunkRace
 
         CharacterVisual visual;
 
-        internal void ApplyOutfit(byte appearance) => visual?.ApplyOutfit(appearance);
+        internal void ApplyOutfit(ushort appearance) => visual?.ApplyOutfit(appearance);
 
         public static RemoteAvatar Create(ulong clientId, string displayName)
         {

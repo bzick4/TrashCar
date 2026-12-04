@@ -35,12 +35,15 @@ namespace JunkRace
         OpenWorldActivities _Activities;
         OpenWorldYard _Yard;
         OpenWorldRailway _Rail;
+        DayNightCycle _DayNight;
         Section _Dirty;
         bool _Host;
+        bool _InitialSnapshot, _InitialPose, _InitialSpawn;
+        internal bool InitialStateApplied => _InitialSnapshot && _InitialPose && _InitialSpawn;
 
         bool Connected => _Network != null && _Network.IsListening && _Network.CustomMessagingManager != null;
 
-        public void Bind(OpenWorldSave world, OpenWorldMap map, OpenWorldActivities activities, OpenWorldYard yard, OpenWorldRailway rail)
+        public void Bind(OpenWorldSave world, OpenWorldMap map, OpenWorldActivities activities, OpenWorldYard yard, OpenWorldRailway rail, DayNightCycle dayNight)
         {
             _Network = NetworkManager.Singleton;
             _World = world;
@@ -48,6 +51,7 @@ namespace JunkRace
             _Activities = activities;
             _Yard = yard;
             _Rail = rail;
+            _DayNight = dayNight;
             if (!Connected) return;
             _Host = _Network.IsServer;
             if (_Host)
@@ -132,12 +136,10 @@ namespace JunkRace
                 SendSnapshot(sender, CreateSnapshot(Section.All));
                 SendPose(sender);
                 var saved = _World.Player(id);
-                if (saved != null)
-                {
-                    using var w = new FastBufferWriter(16, Allocator.Temp);
-                    w.WriteValueSafe(saved.Position);
-                    _Network.CustomMessagingManager.SendNamedMessage(SpawnKey, sender, w, NetworkDelivery.ReliableSequenced);
-                }
+                using var spawn = new FastBufferWriter(20, Allocator.Temp);
+                spawn.WriteValueSafe(saved != null);
+                if (saved != null) spawn.WriteValueSafe(saved.Position);
+                _Network.CustomMessagingManager.SendNamedMessage(SpawnKey, sender, spawn, NetworkDelivery.ReliableSequenced);
                 return;
             }
 
@@ -225,6 +227,7 @@ namespace JunkRace
                 _Activities.ApplyMessage(state.Message);
             }
             if ((sections & Section.Cargo) != 0) _Yard?.ApplyCargo(state.Stored, state.Cargo);
+            if (sections == Section.All) _InitialSnapshot = true;
         }
 
         IEnumerator PosePump()
@@ -261,7 +264,9 @@ namespace JunkRace
 
         void WritePose(FastBufferWriter w)
         {
-            w.WriteValueSafe(_Network.ServerTime.Time);
+            double now = _Network.ServerTime.Time;
+            w.WriteValueSafe(now);
+            w.WriteValueSafe(_DayNight.IslandHourAt(now));
             w.WriteValueSafe(_Rail.Distance);
             w.WriteValueSafe(_Yard == null ? Vector3.zero : _Yard.TrailerPosition);
             w.WriteValueSafe(_Yard == null ? Quaternion.identity : _Yard.TrailerRotation);
@@ -271,18 +276,26 @@ namespace JunkRace
         {
             if (sender != Server) return;
             r.ReadValueSafe(out double time);
+            r.ReadValueSafe(out float dayHour);
             r.ReadValueSafe(out float distance);
             r.ReadValueSafe(out Vector3 position);
             r.ReadValueSafe(out Quaternion rotation);
             _Rail.SetNetworkAnchor(distance, time);
+            _DayNight.SetIslandAnchor(dayHour, time);
             _Yard?.ApplyTrailerPose(position, rotation);
+            _InitialPose = true;
         }
 
-        static void OnSpawn(ulong sender, FastBufferReader r)
+        void OnSpawn(ulong sender, FastBufferReader r)
         {
             if (sender != Server) return;
-            r.ReadValueSafe(out Vector3 p);
-            if (World.Local is PlayerController player) player.Teleport(p);
+            r.ReadValueSafe(out bool hasSavedPosition);
+            if (hasSavedPosition)
+            {
+                r.ReadValueSafe(out Vector3 position);
+                if (World.Local is PlayerController player) player.SpawnInOpenWorld(position);
+            }
+            _InitialSpawn = true;
         }
 
         public void CapturePlayers()

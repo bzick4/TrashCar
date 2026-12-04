@@ -207,7 +207,7 @@ namespace JunkRace
         void BuildPlaylist()
         {
             Ui.Header(content, "Плейлист");
-            Ui.Hint(content, "Играет по порядку. Уйдёшь на свалку или в гонку — музыка пойдёт по своим правилам.");
+            Ui.Hint(content, "Все треки играют по порядку в меню и в игре.");
             Ui.Space(content, 12f);
             var list = Ui.Scroll(content, 560f, new Color(0f, 0f, 0f, 0.25f));
             int now = MusicPlayer.PlaylistIndex;
@@ -385,6 +385,8 @@ namespace JunkRace
             });
         }
 
+        const float MainButtonWidth = 560f;
+
         void BuildMain()
         {
             fxLayer.gameObject.SetActive(fx != null && fx.Available);
@@ -406,7 +408,6 @@ namespace JunkRace
                 Ui.Space(area, 70f);
             }
 
-            const float bw = 560f;
             bool Busy() => fx != null && fx.Available && fx.Busy;
 
             Ui.Button(area, "Свободный мир", null, Ui.Big, () =>
@@ -414,7 +415,7 @@ namespace JunkRace
                 if (Busy()) return;
                 message = null;
                 Show(Screen.OpenWorld);
-            }, bw);
+            }, MainButtonWidth);
             Ui.Space(area, 8f);
 
             coopButton = Ui.Button(area, "Кооп гонка", "coop", Ui.Big, () =>
@@ -424,7 +425,7 @@ namespace JunkRace
                 if (Session == null) return;
                 void Open() { Show(Screen.Browser); lastRefresh = -100f; }
                 if (fx != null && fx.Available) fx.LaunchPile(Open); else Open();
-            }, bw);
+            }, MainButtonWidth);
             Ui.Space(area, 8f);
 
             soloButton = Ui.Button(area, "Одиночный заезд", "solo", Ui.Big, () =>
@@ -433,11 +434,11 @@ namespace JunkRace
                 void Open() { raceForCoop = false; message = null; Show(Screen.Race); }
                 if (fx != null && fx.Available) fx.LaunchWheel(Open);
                 else Open();
-            }, bw);
+            }, MainButtonWidth);
             Ui.Space(area, 8f);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             // Только для разработки: в обычной сборке игры кнопки нет.
-            Ui.Button(area, "Тест-комната", "wrench", Ui.Big, () => { if (!Busy()) GameSession.StartDevRoom(); }, bw);
+            Ui.Button(area, "Тест-комната", "wrench", Ui.Big, () => { if (!Busy()) GameSession.StartDevRoom(); }, MainButtonWidth);
             Ui.Label(area, "все детали рядами, сборка без таймера", 21, Ui.Cream, true, shadow: true);
             Ui.Space(area, 8f);
 #endif

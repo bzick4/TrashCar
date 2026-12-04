@@ -789,7 +789,6 @@ namespace JunkRace
         }
 
         // ---- Экран загрузки: случайная картинка из Resources/UI/loading, полоска справа внизу ----
-        static Texture2D[] loadingArts;
         static Texture2D barFrame, barFill, barPlate;
         static bool loadingArtLoaded;
         Texture2D loadingArt;
@@ -809,7 +808,6 @@ namespace JunkRace
             if (!loadingArtLoaded)
             {
                 loadingArtLoaded = true;
-                loadingArts = Resources.LoadAll<Texture2D>("UI/loading");
                 barFrame = Resources.Load<Texture2D>("UI/loading_frame");
                 barFill = Resources.Load<Texture2D>("UI/loading_fill");
                 barPlate = Resources.Load<Texture2D>("UI/loading_plate");
@@ -818,7 +816,7 @@ namespace JunkRace
             if (loadingArtFor != loadingStart)
             {
                 loadingArtFor = loadingStart;
-                loadingArt = loadingArts != null && loadingArts.Length > 0 ? loadingArts[UnityEngine.Random.Range(0, loadingArts.Length)] : null;
+                loadingArt = GameLoading.PickArtwork();
             }
 
             var p = loadingPaint;

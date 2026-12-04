@@ -86,6 +86,7 @@ namespace JunkRace
 
         void Update()
         {
+            if (GameLoading.Active) return;
             if (RaceTimer.IsLoading)
             {
                 if (!InVehicle) Move(false);   // экран загрузки: стоим (но не висим в воздухе)
@@ -150,6 +151,18 @@ namespace JunkRace
             if (footCheckTimer <= 0f)
             {
                 footCheckTimer = 0.25f;   // поиск по маршруту не бесплатный
+                var island = OpenWorldIsland.Active;
+                if (island != null && !cc.isGrounded)
+                {
+                    Vector3 ground = island.GroundPoint(new Vector2(p.x, p.z));
+                    if (ground.y > IslandLayout.SeaLevel && p.y < ground.y - 0.3f)
+                    {
+                        knockback = Vector3.zero;
+                        SpawnInOpenWorld(ground);
+                        footFallTime = 0f;
+                        return;
+                    }
+                }
                 footBelowRoad = route != null && route.Nearest(p, false, out var h) && h.Below > route.FallDepth;
             }
             bool falling = p.y < FootFallY || footBelowRoad;
@@ -174,6 +187,12 @@ namespace JunkRace
             Vector3 fwd = transform.forward;
             if (route != null && route.ResetPose(from, 2f, 1.5f, out var pos, out var f)) { to = pos + Vector3.up * 1.2f; fwd = f; }
             else if (hasSafeFoot) to = lastSafeFoot + Vector3.up * 0.5f;
+            else if (OpenWorldIsland.Active != null)
+            {
+                knockback = Vector3.zero;
+                SpawnInOpenWorld(OpenWorldIsland.Active.Layout.MainYardOrigin);
+                return;
+            }
             else return;
             verticalVelocity = 0f;
             knockback = Vector3.zero;
@@ -281,6 +300,23 @@ namespace JunkRace
                 if (d < bestDist) { bestDist = d; chair = s; }
             }
             return chair != null;
+        }
+
+        internal void SpawnInOpenWorld(Vector3 position)
+        {
+            float clearance = cc.height * 0.5f - cc.center.y + 0.12f;
+            var island = OpenWorldIsland.Active;
+            if (island != null)
+                position.y = Mathf.Max(position.y, island.GroundPoint(new Vector2(position.x, position.z)).y + clearance);
+            var origin = position + Vector3.up * 2f;
+            foreach (var hit in Physics.RaycastAll(origin, Vector3.down, 100f,
+                         Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                if (hit.collider.transform.IsChildOf(transform)) continue;
+                position.y = Mathf.Max(position.y, hit.point.y + clearance);
+            }
+            verticalVelocity = 0f;
+            Teleport(position);
         }
 
         public void Teleport(Vector3 position)

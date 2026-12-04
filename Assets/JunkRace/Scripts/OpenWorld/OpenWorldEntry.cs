@@ -2,6 +2,7 @@ using System.Collections;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 
 namespace JunkRace
@@ -17,10 +18,16 @@ namespace JunkRace
         OpenWorldMap _Map;
         OpenWorldActivities _Activities;
         OpenWorldSync _Sync;
+        JunkNet _Net;
+        DayNightCycle _DayNight;
+        VolumeProfile _LookOverride;
+        Camera _LoadingCamera;
+        bool _WorldFrameRendered;
         RectTransform _Menu, _MainPage, _SettingsPage, _MapPage;
         UiText _Status;
         InputAction _MenuInput, _MapInput;
         bool _Leaving;
+        bool _Building;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Register()
@@ -35,6 +42,7 @@ namespace JunkRace
             if (scene.name != GameSession.OpenWorldScene) return;
             foreach (var root in scene.GetRootGameObjects())
                 if (root.GetComponent<OpenWorldEntry>() != null) return;
+            GameLoading.Show(GameSession.OpenWorldScene);
             var instance = new GameObject("Свободный мир");
             SceneManager.MoveGameObjectToScene(instance, scene);
             instance.AddComponent<OpenWorldEntry>();
@@ -43,13 +51,24 @@ namespace JunkRace
         IEnumerator Start()
         {
             MenuOpen = true;
+            _Building = true;
+            Time.timeScale = 0f;
+            var camera = Camera.main;
+            if (camera != null && FindFirstObjectByType<AudioListener>() == null)
+                camera.gameObject.AddComponent<AudioListener>();
+            yield return null; // сначала показать окно, потом начинать генерацию
             var network = NetworkManager.Singleton;
+            bool joining = network != null && network.IsListening && !network.IsServer;
             if (network != null && network.IsListening)
             {
                 Authority.Provider = HasAuthority;
                 // NGO может загрузить сцену до возврата JoinSessionByCodeAsync.
                 if (!network.IsServer && GameSession.OpenWorld == null)
-                    yield return new WaitUntil(() => GameSession.OpenWorld != null || network == null || !network.IsListening);
+                {
+                    float deadline = Time.realtimeSinceStartup + 25f;
+                    yield return new WaitUntil(() => GameSession.OpenWorld != null || network == null ||
+                        !network.IsListening || Time.realtimeSinceStartup >= deadline);
+                }
                 if (GameSession.OpenWorld == null)
                 {
                     GameSession.ReturnToMenu("Не получены параметры мира.");
@@ -57,22 +76,81 @@ namespace JunkRace
                 }
             }
 
+            try
+            {
+                BuildWorld(network);
+            }
+            catch (System.Exception error)
+            {
+                Debug.LogException(error);
+                GameSession.ReturnToMenu("Свободный мир не удалось загрузить.");
+                yield break;
+            }
+            if (joining)
+            {
+                float deadline = Time.realtimeSinceStartup + 25f;
+                while (network != null && network.IsListening && Time.realtimeSinceStartup < deadline &&
+                       !InitialNetworkStateApplied())
+                    yield return null;
+                if (network == null || !network.IsListening || !InitialNetworkStateApplied())
+                {
+                    GameSession.ReturnToMenu("Не удалось получить начальное состояние мира.");
+                    yield break;
+                }
+            }
+
+            // В URP первый кадр сцены рисуется под непрозрачным окном и прогревает видимые материалы.
+            GetComponent<OpenWorldIsland>().PrepareSpawnScenery();
+            Physics.SyncTransforms();
+            _LoadingCamera = Camera.main;
+            if (_LoadingCamera != null && _LoadingCamera.isActiveAndEnabled)
+            {
+                _WorldFrameRendered = false;
+                RenderPipelineManager.endCameraRendering += OnLoadingCameraRendered;
+                yield return new WaitUntil(() => _WorldFrameRendered || _LoadingCamera == null ||
+                    !_LoadingCamera.isActiveAndEnabled);
+                RenderPipelineManager.endCameraRendering -= OnLoadingCameraRendered;
+                _LoadingCamera = null;
+            }
+            yield return null;
+            Time.timeScale = 1f;
+            yield return new WaitForFixedUpdate();
+            _Building = false;
+            GameLoading.Hide(GameSession.OpenWorldScene);
+            SetMenu(false);
+            if (Authority.IsAuthority) StartCoroutine(AutoSave());
+        }
+
+        void BuildWorld(NetworkManager network)
+        {
             _World = GameSession.OpenWorld ?? OpenWorldSave.Create("Тестовый остров");
             GameSession.Mode = GameMode.OpenWorld;
             var island = gameObject.AddComponent<OpenWorldIsland>();
             island.Build(_World);
             gameObject.AddComponent<StylizedAtmosphere>();
             Weather.BeginIsland(transform, island.Layout, _World.Seed);
+            _DayNight = DayNightCycle.BeginIsland(transform, _World.Seed,
+                _World.HasSavedDayHour ? _World.DayHour : 9f, island.DayCycleMinutes);
+            _LookOverride = ScriptableObject.CreateInstance<VolumeProfile>();
+            var bloom = _LookOverride.Add<UnityEngine.Rendering.Universal.Bloom>();
+            bloom.intensity.Override(0.18f);
+            bloom.threshold.Override(1.2f);
+            var look = gameObject.AddComponent<Volume>();
+            look.isGlobal = true;
+            look.priority = 100f;
+            look.sharedProfile = _LookOverride;
 
+            Physics.SyncTransforms();
             foreach (var root in gameObject.scene.GetRootGameObjects())
             {
                 if (root.TryGetComponent<PlayerController>(out var player))
                 {
                     OpenWorldIdentity.Assign(root, OpenWorldIdentity.LocalPlayerId);
                     var saved = _World.Player(OpenWorldIdentity.LocalPlayerId);
-                    if (saved != null && Authority.IsAuthority) player.Teleport(saved.Position);
+                    player.SpawnInOpenWorld(saved != null && Authority.IsAuthority ? saved.Position : root.transform.position + island.Layout.MainYardOrigin);
                 }
                 if (root.name != "Junkyard") continue;
+                root.transform.position += island.Layout.MainYardOrigin;
                 _Yard = gameObject.AddComponent<OpenWorldYard>();
                 _Yard.Build(island, _World, root.transform);
             }
@@ -83,18 +161,24 @@ namespace JunkRace
             _Activities.Build(island, _World);
             _Sync = gameObject.AddComponent<OpenWorldSync>();
             BuildMenu(island.Layout);
-            _Sync.Bind(_World, _Map, _Activities, _Yard, _Railway);
-            if (network != null && network.IsListening) gameObject.AddComponent<JunkNet>();
-            SetMenu(false);
+            _Sync.Bind(_World, _Map, _Activities, _Yard, _Railway, _DayNight);
+            if (network != null && network.IsListening) _Net = gameObject.AddComponent<JunkNet>();
 
             _MenuInput = new InputAction(type: InputActionType.Button, binding: "<Keyboard>/escape");
             _MenuInput.AddBinding("<Gamepad>/start");
-            _MenuInput.performed += _ => SetMenu(!MenuOpen);
+            _MenuInput.performed += _ => { if (!GameLoading.Active) SetMenu(!MenuOpen); };
             _MenuInput.Enable();
             _MapInput = new InputAction(type: InputActionType.Button, binding: "<Keyboard>/m");
-            _MapInput.performed += _ => ToggleMap();
+            _MapInput.AddBinding("<Gamepad>/dpad/up");
+            _MapInput.performed += _ => { if (!GameLoading.Active) ToggleMap(); };
             _MapInput.Enable();
-            if (Authority.IsAuthority) StartCoroutine(AutoSave());
+        }
+
+        bool InitialNetworkStateApplied() => _Sync.InitialStateApplied && _Net != null && _Net.InitialStateApplied;
+
+        void OnLoadingCameraRendered(ScriptableRenderContext context, Camera camera)
+        {
+            if (camera == _LoadingCamera) _WorldFrameRendered = true;
         }
 
         static bool HasAuthority()
@@ -197,6 +281,11 @@ namespace JunkRace
             _Yard?.Capture();
             _Sync?.CapturePlayers();
             if (_Railway != null) _World.TrainDistance = _Railway.Distance;
+            if (_DayNight != null)
+            {
+                _World.HasSavedDayHour = true;
+                _World.DayHour = _DayNight.Hour;
+            }
             try
             {
                 _Saves.Save(_World);
@@ -237,6 +326,13 @@ namespace JunkRace
 
         void OnDestroy()
         {
+            RenderPipelineManager.endCameraRendering -= OnLoadingCameraRendered;
+            if (_Building)
+            {
+                Time.timeScale = 1f;
+                GameLoading.Hide(GameSession.OpenWorldScene);
+            }
+            if (_LookOverride != null) Destroy(_LookOverride);
             _MenuInput?.Dispose();
             _MapInput?.Dispose();
             MenuOpen = false;

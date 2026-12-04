@@ -29,7 +29,7 @@ namespace JunkRace
         {
             bool toggle = (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
                        || (Gamepad.current != null && Gamepad.current.startButton.wasPressedThisFrame);
-            if (toggle && !RaceTimer.IsLoading) SetOpen(!IsOpen);
+            if (toggle && !RaceTimer.IsLoading && !GameLoading.Active) SetOpen(!IsOpen);
         }
 
         void SetOpen(bool open)

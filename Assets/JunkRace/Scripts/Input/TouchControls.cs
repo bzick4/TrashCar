@@ -83,7 +83,7 @@ namespace JunkRace
         enum Ctl
         {
             None, Stick, Look,
-            Action, Enter, Rotate, Jump, Ready, Menu, View,
+            Action, Enter, Rotate, Jump, Ready, Menu, View, Map,
             Left, Right, Gas, Brake, Boost, Handbrake, Exit, Flip, Again
         }
 
@@ -153,8 +153,9 @@ namespace JunkRace
         {
             var me = World.Local as PlayerController;
             var rt = RaceTimer.Instance;
-            if (me == null || rt == null || RaceTimer.IsLoading || InGameMenu.Blocked) return Mode.Off;
-            if (rt.Phase == MatchPhase.Results) return Mode.Results;
+            if (me == null || GameLoading.Active || RaceTimer.IsLoading || InGameMenu.Blocked) return Mode.Off;
+            if (rt == null && GameSession.Mode != GameMode.OpenWorld) return Mode.Off;
+            if (rt != null && rt.Phase == MatchPhase.Results) return Mode.Results;
             if (me.IsDriving) return Mode.Drive;
             if (me.InVehicle) return Mode.Passenger;
             return Mode.Foot;
@@ -189,7 +190,9 @@ namespace JunkRace
                     AddPill(Ctl.Again, W * 0.5f, H - m - 40f * k, 240f, 72f, "Ещё раз");
                 return;
             }
-            if (rt.Phase == MatchPhase.Build && Tutorial.AllowReady)
+            if (GameSession.Mode == GameMode.OpenWorld)
+                AddPill(Ctl.Map, W - m - 60f * k, m + 92f * k, 120f, 52f, "Карта");
+            if (rt != null && rt.Phase == MatchPhase.Build && Tutorial.AllowReady)
             {
                 bool ready = rt.IsBuildReady(World.LocalId);
                 // Под «Меню», а не слева от него: сверху справа в Telegram висят его кнопки (⌄ ⋯).
@@ -393,6 +396,7 @@ namespace JunkRace
             }
             s = With(s, GamepadButton.DpadLeft, held.Contains(Ctl.Ready));
             s = With(s, GamepadButton.Start, held.Contains(Ctl.Menu));
+            s = With(s, GamepadButton.DpadUp, held.Contains(Ctl.Map));
             s = With(s, GamepadButton.RightStick, held.Contains(Ctl.View));
 
             InputSystem.QueueStateEvent(pad, s);

@@ -12,7 +12,7 @@ namespace JunkRace
     public partial class CoopSession
     {
         const string WorldHeaderKey = "ow";
-        static string OpenWorldVersion => NetVersion + "/ow2";
+        static string OpenWorldVersion => NetVersion + "/ow6";
 
         [Serializable]
         sealed class WorldHeader
@@ -50,12 +50,13 @@ namespace JunkRace
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!nm.IsListening || nm.SceneManager == null) throw new InvalidOperationException("Сеть мира не запустилась.");
                 AcceptWorld(world);
-                var status = nm.SceneManager.LoadScene(GameSession.OpenWorldScene, LoadSceneMode.Single);
+                var status = GameLoading.LoadNetwork(nm.SceneManager, GameSession.OpenWorldScene);
                 if (status != SceneEventProgressStatus.Started)
                     throw new InvalidOperationException($"Не удалось открыть сцену мира ({status}).");
             }
             catch
             {
+                GameLoading.Hide(GameSession.OpenWorldScene);
                 await LeaveAsync();
                 throw;
             }
@@ -77,7 +78,7 @@ namespace JunkRace
                     throw new InvalidOperationException("Код относится к другому режиму или версии игры.");
                 var header = JsonUtility.FromJson<WorldHeader>(property.Value);
                 if (header == null || !Guid.TryParseExact(header.Id, "N", out _) ||
-                    (header.Generator != IslandLayout.Version && header.Generator != IslandLayout.LegacyVersion) || string.IsNullOrWhiteSpace(header.Name))
+                    !IslandLayout.SupportsVersion(header.Generator) || string.IsNullOrWhiteSpace(header.Name))
                     throw new InvalidOperationException("Версия острова несовместима с этой сборкой.");
                 var world = new OpenWorldSave
                 {

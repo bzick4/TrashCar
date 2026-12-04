@@ -10,7 +10,7 @@ namespace JunkRace
         {
             if (_Art == null || _Art.Hangar == null) return;
             const float hangarScale = 1.5f;
-            var origin = new Vector3(40f, 0.08f, -48f);
+            var origin = Layout.MainYardOrigin + new Vector3(40f, 0.08f, -48f);
             var hangar = PlaceModel(_Art.Hangar, transform, origin, Quaternion.identity, Vector3.one * hangarScale);
             _HangarBounds = hangar.GetComponentInChildren<MeshRenderer>().bounds;
 
@@ -100,7 +100,7 @@ namespace JunkRace
             {
                 var at = new Vector2(random.Next(-1150, 1151), random.Next(-1150, 1151));
                 float road = Layout.RoadDistance(at, out _);
-                if (road < 30f || road > 115f || at.magnitude < 175f) continue;
+                if (road < 30f || road > 115f || Layout.MainYardDistance(at) < 175f) continue;
                 if (_FreeJumpRamps.Exists(other => (other - at).sqrMagnitude < 130f * 130f)) continue;
                 if (stunts.Exists(site => (site.at - at).sqrMagnitude < 70f * 70f) ||
                     (IslandLayout.Quarry - at).sqrMagnitude < 85f * 85f) continue;
@@ -213,7 +213,7 @@ namespace JunkRace
             {
                 var p = new Vector2((cx + (float)random.NextDouble()) * SceneryChunkSize,
                     (cz + (float)random.NextDouble()) * SceneryChunkSize);
-                if (Layout.Biome(p) != RaceBiome.Forest || p.sqrMagnitude < 145f * 145f ||
+                if (Layout.Biome(p) != RaceBiome.Forest || Layout.MainYardDistance(p) < 145f ||
                     Layout.RoadDistance(p, out _) < 26f || Layout.RailClearance(p) < 26f ||
                     Mathf.Abs(p.y - Layout.RiverZ(p.x)) < 38f ||
                     (p - Layout.LakeCenter).sqrMagnitude < 115f * 115f ||
@@ -271,12 +271,35 @@ namespace JunkRace
             height = variantHeight;
         }
 
-        static void PlaceEnvironmentProp(GameObject model, Transform parent, Vector3 position, float angle, float targetHeight)
+        readonly System.Collections.Generic.Dictionary<Material, Material> _MattePropMaterials = new();
+
+        void PlaceEnvironmentProp(GameObject model, Transform parent, Vector3 position, float angle, float targetHeight)
         {
             if (model == null) return;
             var prop = PlaceModel(model, parent, position, Quaternion.Euler(0f, angle, 0f), Vector3.one);
             var renderers = prop.GetComponentsInChildren<Renderer>();
             if (renderers.Length == 0) { Destroy(prop); return; }
+            foreach (var renderer in renderers)
+            {
+                var materials = renderer.sharedMaterials;
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    var source = materials[i];
+                    if (source == null) continue;
+                    if (!_MattePropMaterials.TryGetValue(source, out var matte))
+                    {
+                        matte = Own(new Material(source));
+                        foreach (string property in new[] { "_Smoothness", "_Metallic", "_SpecStrength", "_RimStrength",
+                                     "_SpecularHighlights", "_EnvironmentReflections" })
+                            if (matte.HasProperty(property)) matte.SetFloat(property, 0f);
+                        matte.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+                        matte.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+                        _MattePropMaterials.Add(source, matte);
+                    }
+                    materials[i] = matte;
+                }
+                renderer.sharedMaterials = materials;
+            }
             Bounds bounds = renderers[0].bounds;
             for (int i = 1; i < renderers.Length; i++) bounds.Encapsulate(renderers[i].bounds);
             float scale = targetHeight > 0f ? targetHeight / Mathf.Max(0.01f, bounds.size.y) : 1f;

@@ -1050,51 +1050,24 @@ namespace JunkRace.EditorTools
         /// <summary>Ставит в кучу модель из папки Trash. false — модели нет.</summary>
         static int pileModelIndex;
 
-        /// <summary>
-        /// Подгонка тона моделей куч друг к другу: множитель цвета. Эталон — trash_Pile;
-        /// junky светлее и рыжее (средний цвет текстуры 0.46/0.38/0.33 против 0.39/0.36/0.32).
-        /// </summary>
-        static readonly Dictionary<string, Color> PileTints = new Dictionary<string, Color>
+        static List<GameObject> PileModels()
         {
-            { "junky", new Color(0.85f, 0.93f, 0.99f) },
-        };
-
-        static readonly Dictionary<Material, Material> tintedMaterials = new Dictionary<Material, Material>();
-
-        static void TintPile(GameObject view, Color tint)
-        {
-            foreach (var r in view.GetComponentsInChildren<Renderer>(true))
-            {
-                var mats = r.sharedMaterials;
-                for (int i = 0; i < mats.Length; i++)
-                {
-                    var m = mats[i];
-                    if (m == null) continue;
-                    if (!tintedMaterials.TryGetValue(m, out var tinted) || tinted == null)
-                    {
-                        tinted = new Material(m) { name = m.name + " (тон)" };
-                        tinted.color = m.color * tint;
-                        tintedMaterials[m] = tinted;
-                    }
-                    mats[i] = tinted;
-                }
-                r.sharedMaterials = mats;
-            }
+            var models = ModelFitter.FindAll(TrashFolder);
+            models.RemoveAll(model => !model.name.StartsWith("JunkRace-garbage-pile-", System.StringComparison.Ordinal));
+            return models;
         }
 
         static bool DressPile(Transform t)
         {
-            // Моделей куч может быть несколько — каждой куче случайная.
-            var models = ModelFitter.FindAll(TrashFolder);
+            var models = PileModels();
             if (models.Count == 0) return false;
-            // По очереди, а не случайно: моделей поровну (две модели — 50/50).
+            // Варианты чередуются, чтобы каждый был представлен на свалке.
             var model = models[pileModelIndex++ % models.Count];
             var turn = new GameObject("Поворот").transform;
             turn.SetParent(t, false);
             turn.localRotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
             var view = ModelFitter.Attach(model, turn, new Vector3(0f, PileHeight / 2f, 0f),
                                           new Vector3(PileWidth, PileHeight, PileWidth), keepProportions: true);
-            if (PileTints.TryGetValue(model.name, out var tint)) TintPile(view, tint);
             ModelFitter.AddConvexColliders(view);
             // keepProportions уменьшает по самой тесной оси — ставим низом на землю.
             SitOnGround(view.transform, t);
@@ -1131,7 +1104,7 @@ namespace JunkRace.EditorTools
         [MenuItem("JunkRace/Кучи: поставить модель в открытой сцене")]
         public static void DressPilesInOpenScene()
         {
-            if (ModelFitter.FindFirst(TrashFolder) == null)
+            if (PileModels().Count == 0)
             {
                 Debug.LogWarning($"JunkRace: в {TrashFolder} нет модели кучи.");
                 return;

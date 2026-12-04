@@ -32,6 +32,7 @@ namespace JunkRace
         const ushort NoIndex = ushort.MaxValue;
 
         public static JunkNet Instance { get; private set; }
+        internal bool InitialStateApplied { get; private set; }
         public bool IsServer => nm != null && nm.IsServer;
         public ulong LocalClientId => nm != null ? nm.LocalClientId : 0UL;
 
@@ -41,7 +42,7 @@ namespace JunkRace
         readonly List<Part> parts = new List<Part>();
         readonly List<JunkPile> piles = new List<JunkPile>();
         readonly Dictionary<ulong, RemoteAvatar> ghosts = new Dictionary<ulong, RemoteAvatar>();
-        readonly Dictionary<ulong, (string Name, byte Outfit)> roster = new();
+        readonly Dictionary<ulong, (string Name, ushort Outfit)> roster = new();
         readonly HashSet<ulong> readyClients = new HashSet<ulong>();
         readonly Dictionary<int, (Vector3 pos, Quaternion rot)> targets = new Dictionary<int, (Vector3, Quaternion)>();
         readonly List<Vehicle> vehicles = new List<Vehicle>();
@@ -321,7 +322,7 @@ namespace JunkRace
         void OnHello(ulong sender, FastBufferReader r)
         {
             r.ReadValueSafe(out string playerName);
-            r.ReadValueSafe(out byte outfit);
+            r.ReadValueSafe(out ushort outfit);
             var profile = (Name: SafeName(playerName), Outfit: Wardrobe.Sanitize(outfit));
             roster[sender] = profile;
             readyClients.Add(sender);
@@ -771,7 +772,7 @@ namespace JunkRace
             {
                 r.ReadValueSafe(out ulong id);
                 r.ReadValueSafe(out string playerName);
-                r.ReadValueSafe(out byte outfit);
+                r.ReadValueSafe(out ushort outfit);
                 present.Add(id);
                 roster[id] = (playerName, Wardrobe.Sanitize(outfit));
                 if (id != LocalClientId) EnsureGhost(id, playerName, outfit);
@@ -923,6 +924,7 @@ namespace JunkRace
 
         void OnFull(ulong sender, FastBufferReader r)
         {
+            if (sender != NetworkManager.ServerClientId) return;
             r.ReadValueSafe(out int routeSeed);
             r.ReadValueSafe(out int players);
             r.ReadValueSafe(out byte raceKind);
@@ -1012,6 +1014,7 @@ namespace JunkRace
                 if (v != null) v.ApplyOwner(owner);
             }
 
+            InitialStateApplied = true;
             // Свалка разложена, всё состояние получено — прогреваем шейдеры и сообщаем хосту «готов».
             if (RaceTimer.Instance != null) RaceTimer.Instance.ClientPrepare(() => SendSimpleRequest(ReqReady));
             else SendSimpleRequest(ReqReady);
@@ -1075,7 +1078,7 @@ namespace JunkRace
 
         // ============================ Призраки ============================
 
-        void EnsureGhost(ulong id, string displayName, byte outfit)
+        void EnsureGhost(ulong id, string displayName, ushort outfit)
         {
             if (id == LocalClientId) return;
             if (!ghosts.TryGetValue(id, out var g))

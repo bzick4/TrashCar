@@ -29,6 +29,10 @@ namespace JunkRace
         [SerializeField] float nowHour;
 
         float startHour, azimuth, localStart;
+        bool islandClock;
+        float islandSecondsPerHour;
+        double islandEpoch;
+        float islandStartHour;
         Light sun;
         float sunShadows = 1f;
 
@@ -67,6 +71,39 @@ namespace JunkRace
             c.localStart = Time.time;
         }
 
+        internal static DayNightCycle BeginIsland(Transform parent, int seed, float hour, float cycleMinutes)
+        {
+            var clock = BeginForIsland(parent, seed);
+            clock.islandClock = true;
+            clock.islandSecondsPerHour = Mathf.Max(1f, cycleMinutes) * 60f / 24f;
+            clock.SetIslandAnchor(hour, IslandNow());
+            return clock;
+        }
+
+        static DayNightCycle BeginForIsland(Transform parent, int seed)
+        {
+            var go = new GameObject("Смена дня и ночи");
+            go.transform.SetParent(parent, false);
+            var clock = go.AddComponent<DayNightCycle>();
+            clock.azimuth = (float)new System.Random(seed * 31 + 7).NextDouble() * 360f;
+            return clock;
+        }
+
+        static double IslandNow()
+        {
+            var nm = Unity.Netcode.NetworkManager.Singleton;
+            return nm != null && nm.IsListening ? nm.ServerTime.Time : Time.realtimeSinceStartupAsDouble;
+        }
+
+        internal void SetIslandAnchor(float hour, double epoch)
+        {
+            islandStartHour = Mathf.Repeat(hour, 24f);
+            islandEpoch = epoch;
+        }
+
+        internal float IslandHourAt(double time) =>
+            Mathf.Repeat(islandStartHour + (float)((time - islandEpoch) / islandSecondsPerHour), 24f);
+
         void Awake() => Instance = this;
 
         static readonly int SkyBlendId = Shader.PropertyToID("_JR_SkyBlend");
@@ -75,7 +112,7 @@ namespace JunkRace
         void OnDestroy()
         {
             if (Instance == this) Instance = null;
-            Shader.SetGlobalVector(SkyBlendId, Vector4.zero);   // без смены суток небо — дневное
+            if (Instance == null) Shader.SetGlobalVector(SkyBlendId, Vector4.zero);   // без смены суток небо — дневное
         }
 
         /// <summary>Секунды с начала отсчёта: в сети — серверное время (у всех одно), иначе свои часы.</summary>
@@ -88,7 +125,8 @@ namespace JunkRace
 
         void LateUpdate()
         {
-            Hour = testHour >= 0f ? testHour : Mathf.Repeat(startHour + Clock() / SecondsPerHour, 24f);
+            Hour = testHour >= 0f ? testHour : islandClock ? IslandHourAt(IslandNow()) :
+                Mathf.Repeat(startHour + Clock() / SecondsPerHour, 24f);
             nowHour = Mathf.Round(Hour * 100f) / 100f;
             if (sun == null)
             {

@@ -248,6 +248,8 @@ namespace JunkRace
         }
 
         GameObject chassisModelInstance;
+        internal GameObject WheelHardwareVisual => chassisModelInstance != null
+            ? chassisModelInstance : compactVisual != null ? compactVisual.gameObject : null;
 
         void ShowConfigVisual(ChassisConfig cfg)
         {

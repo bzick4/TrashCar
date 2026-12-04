@@ -191,7 +191,7 @@ namespace JunkRace
                     pixels[y * Resolution + x] = new Color32(238, 210, 156, 255);
             }
 
-            Dot(pixels, Vector2.zero, new Color32(245, 163, 76, 255), 3);
+            Dot(pixels, _Layout.MainYard, new Color32(245, 163, 76, 255), 3);
             for (int i = 0; i < 4; i++) DrawDiscovered(pixels, _Layout.RegionalYard(i));
             DrawDiscovered(pixels, IslandLayout.Quarry);
             // Встроенные точки: мосты, станции, старты — только после открытия.

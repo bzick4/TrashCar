@@ -14,6 +14,10 @@ namespace JunkRace
         public GameObject[] Mountains;
         public GameObject[] SnowMountains;
         public Shader SurfaceShader;
+        public Shader LitShader;
+        public Shader TerrainShader;
+        public Material SkyPanorama;
+        [Min(1f)] public float DayCycleMinutes = 30f;
 
         public GameObject Hangar;
         public GameObject HaulingCart;

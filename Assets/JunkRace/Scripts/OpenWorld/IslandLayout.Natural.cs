@@ -36,16 +36,24 @@ namespace JunkRace
                 desertFork, new Vector2(110, 600), new Vector2(-203, 530), new Vector2(-425, 355),
                 new Vector2(-387, 172), westFork, new Vector2(-112, 95),
                 new Vector2(5, 126), new Vector2(88, 124));
-            AddRoad(false, eastFork, new Vector2(519, 71), RegionalYard(0));
-            AddRoad(false, desertFork, new Vector2(449, 650), RegionalYard(1));
-            AddRoad(false, westFork, northFork, new Vector2(-400, -229), new Vector2(-607, -107), RegionalYard(2));
+            AddRoad(false, eastFork, new Vector2(519, 71), Yards[0]);
+            AddRoad(false, desertFork, new Vector2(449, 650), Yards[1]);
+            AddRoad(false, westFork, northFork, new Vector2(-400, -229), new Vector2(-607, -107), Yards[2]);
             AddRoad(false, northFork, new Vector2(-219, -366), new Vector2(-57, -519),
-                new Vector2(124, -578), RegionalYard(3));
+                new Vector2(124, -578), Yards[3]);
 
             _RailLengths = new float[RailSteps + 1];
             for (int i = 1; i <= RailSteps; i++)
                 _RailLengths[i] = _RailLengths[i - 1] + Vector2.Distance(RailPoint(i - 1), RailPoint(i));
 
+            IndexNaturalRoads();
+        }
+
+        void IndexNaturalRoads()
+        {
+            _RoadCells.Clear();
+            _Bridges.Clear();
+            _RailCrossings.Clear();
             for (int roadIndex = 0; roadIndex < _Roads.Count; roadIndex++)
             {
                 var road = _Roads[roadIndex];
@@ -77,6 +85,56 @@ namespace JunkRace
             for (int i = 1; i <= RailSteps; i++) AddBridge(RailPoint(i - 1), RailPoint(i), 1.7f);
         }
 
+        void PlaceMainYard(int seed)
+        {
+            var random = new System.Random(seed ^ 0x2a9c05);
+            int region = random.Next(5) - 1;
+            if (region < 0) return;
+
+            Vector2 mini = RegionalYard(region);
+            RaceBiome biome = Biome(mini);
+            var road = _Roads[region + 2];
+            int begin = Mathf.Max(0, road.Length - 45);
+            for (int attempt = 0; attempt < 120; attempt++)
+            {
+                Vector2 join = road[random.Next(begin, road.Length)];
+                Vector2 center = join + new Vector2(random.Next(-160, 161), -random.Next(140, 241));
+                if (Biome(center) != biome || Vector2.Distance(center, mini) < 140f ||
+                    RoadDistance(center, out _) < 103f || RailClearance(center) < 120f ||
+                    Mathf.Abs(center.y - RiverZ(center.x)) < 115f ||
+                    Vector2.Distance(center, LakeCenter) < 205f ||
+                    Vector2.Distance(center, Quarry) < 190f ||
+                    Height(center) < LakeLevel + 5f) continue;
+
+                Vector2 gate = center + Vector2.up * 54f;
+                Vector2 approach = center + Vector2.up * 90f;
+                bool clear = true;
+                for (int i = 0; i <= 12 && clear; i++)
+                {
+                    Vector2 p = Vector2.Lerp(approach, join, i / 12f);
+                    clear = RailClearance(p) > 22f && Mathf.Abs(p.y - RiverZ(p.x)) > 44f &&
+                        Vector2.Distance(p, LakeCenter) > 122f;
+                }
+                if (!clear) continue;
+
+                MainYard = center;
+                MainYardHeight = RoadHeight(join);
+                var access = new List<Vector2> { gate - Vector2.up * 10f };
+                void Extend(Vector2 end)
+                {
+                    Vector2 start = access[access.Count - 1];
+                    int segments = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(start, end) / 4f));
+                    for (int i = 1; i <= segments; i++)
+                        access.Add(Vector2.Lerp(start, end, i / (float)segments));
+                }
+                Extend(approach);
+                Extend(join);
+                _Roads[0] = access.ToArray();
+                IndexNaturalRoads();
+                return;
+            }
+        }
+
         void AddRoad(bool loop, params Vector2[] knots)
         {
             var samples = new List<Vector2>();
@@ -91,13 +149,31 @@ namespace JunkRace
                 for (int j = 0; j < steps; j++)
                 {
                     float t = (float)j / steps;
-                    samples.Add(0.5f * (2f * b + (c - a) * t
+                    samples.Add(VaryLayoutPoint(0.5f * (2f * b + (c - a) * t
                         + (2f * a - 5f * b + 4f * c - d) * (t * t)
-                        + (3f * b - a - 3f * c + d) * (t * t * t)));
+                        + (3f * b - a - 3f * c + d) * (t * t * t))));
                 }
             }
-            samples.Add(loop ? knots[0] : knots[last]);
+            samples.Add(VaryLayoutPoint(loop ? knots[0] : knots[last]));
             _Roads.Add(samples.ToArray());
+        }
+
+        Vector2 VaryLayoutPoint(Vector2 point)
+        {
+            if (!_Varied) return point;
+            // Центральный подъезд и переезды сохраняют профиль. За ними дороги и площадки
+            // используют одно смещение, чтобы развилки и концы дорог оставались соединены.
+            float weight = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(340f, 590f, point.magnitude));
+            weight *= Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(85f, 210f, Vector2.Distance(point, Quarry)));
+            Vector2 shift = new Vector2(
+                Mathf.Sin(point.y * 0.004f + _LayoutWave.x) * 122f,
+                Mathf.Sin(point.x * 0.004f + _LayoutWave.y) * 104f);
+            // Объезд озера и подъезды к мостам сохраняют свободный коридор.
+            float lakeDistance = Vector2.Distance(point, LakeCenter);
+            weight = Mathf.Min(weight, Mathf.Clamp01((lakeDistance - 118f) / 180f));
+            float riverDistance = Mathf.Abs(point.y - RiverZ(point.x));
+            weight = Mathf.Min(weight, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(50f, 235f, riverDistance)));
+            return point + shift * weight;
         }
 
         public bool InRiver(Vector2 point)
@@ -142,6 +218,29 @@ namespace JunkRace
             return Mathf.Sqrt(best);
         }
 
+        public float RoadHeight(Vector2 point)
+        {
+            float height = RoadElevation(point.magnitude);
+            if (!Natural) return height;
+            // Два сближающихся полотна у съезда со свалки используют общий продольный профиль.
+            float blend = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(48f, 78f, point.x))
+                * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(200f, 162f, point.x))
+                * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(70f, 91f, point.y))
+                * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(155f, 130f, point.y));
+            height = Mathf.Lerp(height, RoadElevation(new Vector2(point.x, 112f).magnitude), blend);
+            if (MainYard != Vector2.zero)
+                height = Mathf.Lerp(MainYardHeight, height,
+                    Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(70f, 118f, MainYardDistance(point))));
+            return height;
+        }
+
+        internal float RoadSurfaceHeight(Vector2 point, float crown)
+        {
+            float approach = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(3f, 16f, RailClearance(point)));
+            // Полотно переезда чуть выше балласта, головки рельсов остаются над дорогой.
+            return Mathf.Lerp(RoadElevation(RailRadius) + 0.09f, RoadHeight(point) + crown, approach);
+        }
+
         static float RailAngle(Vector2 point) => Mathf.Atan2(point.y / 0.79f, point.x - 35f);
         float RailShape(float angle) => 284f + 47f * Mathf.Sin(2f * angle + 0.7f) + 22f * Mathf.Cos(3f * angle);
         float RailOffset(Vector2 point) =>
@@ -180,7 +279,7 @@ namespace JunkRace
         public Vector2 RailDirection(float distance) =>
             (RailPosition(distance + 1f) - RailPosition(distance - 1f)).normalized;
 
-        RaceBiome NaturalBiome(Vector2 point)
+        Vector4 BiomeScores(Vector2 point)
         {
             Vector2 warped = point + new Vector2(
                 Noise(point + new Vector2(317, -186), 0.0017f) - 0.5f,
@@ -189,9 +288,48 @@ namespace JunkRace
             float desert = ((warped - new Vector2(265, 800)) / new Vector2(920, 655)).sqrMagnitude;
             float mountains = ((warped - new Vector2(-790, 155)) / new Vector2(610, 950)).sqrMagnitude;
             float snow = ((warped - new Vector2(110, -975)) / new Vector2(990, 680)).sqrMagnitude;
-            if (forest <= Mathf.Min(desert, mountains, snow)) return RaceBiome.Forest;
-            if (desert <= Mathf.Min(mountains, snow)) return RaceBiome.Desert;
-            return mountains <= snow ? RaceBiome.Mountains : RaceBiome.Snow;
+            return new Vector4(forest, desert, mountains, snow);
+        }
+
+        Vector4 _BiomeBias;
+
+        static int BestBiome(Vector4 score)
+        {
+            if (score.x <= Mathf.Min(score.y, score.z, score.w)) return 0;
+            if (score.y <= Mathf.Min(score.z, score.w)) return 1;
+            return score.z <= score.w ? 2 : 3;
+        }
+
+        RaceBiome NaturalBiome(Vector2 point) => (RaceBiome)(1 + BestBiome(BiomeScores(point) + _BiomeBias));
+
+        void BalanceBiomes()
+        {
+            const float cell = 50f;
+            var land = new List<Vector4>();
+            for (float x = -HalfSize + cell * 0.5f; x < HalfSize; x += cell)
+            for (float z = -HalfSize + cell * 0.5f; z < HalfSize; z += cell)
+            {
+                var point = new Vector2(x, z);
+                if (Height(point) <= SeaLevel + 0.5f || InRiver(point) ||
+                    (point - LakeCenter).sqrMagnitude < 100f * 100f) continue;
+                land.Add(BiomeScores(point));
+            }
+
+            // Сдвигаем границы целых областей, сохраняя плавную форму, заданную шумом.
+            var counts = new int[4];
+            for (int pass = 0; pass < 128; pass++)
+            {
+                System.Array.Clear(counts, 0, counts.Length);
+                foreach (var scores in land) counts[BestBiome(scores + _BiomeBias)]++;
+                bool balanced = true;
+                for (int i = 0; i < counts.Length; i++)
+                {
+                    float share = (float)counts[i] / land.Count;
+                    balanced &= share >= 0.22f && share <= 0.28f;
+                    _BiomeBias[i] += (share - 0.25f) * 1.8f;
+                }
+                if (balanced) return;
+            }
         }
 
         public Vector3[] NaturalRace(int index)
@@ -219,7 +357,7 @@ namespace JunkRace
             {
                 int sample = first + (last - first) * i / (count - 1);
                 Vector2 point = index == 1 ? road[sample % (road.Length - 1)] : road[sample];
-                points[i] = new Vector3(point.x, RoadElevation(point.magnitude) + 0.16f, point.y);
+                points[i] = new Vector3(point.x, RoadSurfaceHeight(point, 0.16f), point.y);
             }
             return points;
         }

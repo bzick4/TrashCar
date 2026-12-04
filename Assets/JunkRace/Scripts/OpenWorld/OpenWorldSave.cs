@@ -52,6 +52,8 @@ namespace JunkRace
         public Vector3 TrailerPosition;
         public Quaternion TrailerRotation;
         public float TrainDistance;
+        public bool HasSavedDayHour;
+        public float DayHour;
         public List<int> DiscoveredCells = new();
         public List<OpenWorldMapMarker> MapMarkers = new();
         public List<OpenWorldResult> Results = new();

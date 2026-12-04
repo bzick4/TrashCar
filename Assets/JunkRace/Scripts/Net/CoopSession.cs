@@ -54,7 +54,7 @@ namespace JunkRace
         /// зайдёт к новой — и всё развалится). Меняется сама с версией игры (Player Settings → Version);
         /// NetProtocol — поднять вручную, если поменялось что-то сетевое, а версию забыли.
         /// </summary>
-        const int NetProtocol = 5;   // 2 — Relay по WebSocket (WSS); 3 — настройки гонки (спринт/кольцо) в состоянии; 4 — ручник во вводе; 5 — одежда в списке игроков
+        const int NetProtocol = 6;   // 2 — Relay по WebSocket (WSS); 3 — настройки гонки (спринт/кольцо) в состоянии; 4 — ручник во вводе; 5 — одежда в списке игроков; 6 — расширенный гардероб
         public static string NetVersion => Application.version + "/" + NetProtocol;
         const float StartCountdown = 3f;
 
@@ -94,6 +94,7 @@ namespace JunkRace
         public event Action<string> Failed;
 
         NetworkManager nm;
+        NetworkSceneManager loadingScenes;
         ISession session;
         Task<bool> signIn;
         bool startRequested;
@@ -114,6 +115,7 @@ namespace JunkRace
             transport.MaxPacketQueueSize = 4096;
             DontDestroyOnLoad(gameObject);
             SceneManager.activeSceneChanged += OnSceneChanged;
+            nm.OnClientStarted += ObserveNetworkLoading;
         }
 
         void Start()
@@ -126,6 +128,8 @@ namespace JunkRace
         void OnDestroy()
         {
             SceneManager.activeSceneChanged -= OnSceneChanged;
+            nm.OnClientStarted -= ObserveNetworkLoading;
+            if (loadingScenes != null) loadingScenes.OnLoad -= OnNetworkLoad;
             Unsubscribe();
             if (Instance == this) Instance = null;
         }
@@ -350,8 +354,14 @@ namespace JunkRace
             startRequested = true;
             CountdownLeft = -1f;
             Current = State.InGame;
-            LockSession();
-            nm.SceneManager.LoadScene(GameSession.TrackScene, LoadSceneMode.Single);
+            var status = GameLoading.LoadNetwork(nm.SceneManager, GameSession.TrackScene);
+            if (status == SceneEventProgressStatus.Started) LockSession();
+            else
+            {
+                startRequested = false;
+                Current = State.InLobby;
+                Failed?.Invoke($"Не удалось загрузить гонку ({status}).");
+            }
         }
 
         async void LockSession()
@@ -373,6 +383,19 @@ namespace JunkRace
             GameSession.Mode = GameMode.Coop;
             ResetLobby();
             Current = State.InLobby;
+        }
+
+        void ObserveNetworkLoading()
+        {
+            if (loadingScenes != null) loadingScenes.OnLoad -= OnNetworkLoad;
+            loadingScenes = nm.SceneManager;
+            if (loadingScenes != null) loadingScenes.OnLoad += OnNetworkLoad;
+        }
+
+        void OnNetworkLoad(ulong clientId, string sceneName, LoadSceneMode mode, AsyncOperation operation)
+        {
+            if (clientId == nm.LocalClientId && mode == LoadSceneMode.Single)
+                GameLoading.Show(sceneName);
         }
 
         void OnSceneChanged(Scene previous, Scene next)

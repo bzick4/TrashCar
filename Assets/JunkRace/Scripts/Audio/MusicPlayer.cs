@@ -6,9 +6,7 @@ using DG.Tweening;
 namespace JunkRace
 {
     /// <summary>
-    /// Музыка по папкам в Resources/Audio/Music: Menu — главное меню, Yard — сборка на свалке, Race — гонка.
-    /// Треки в случайном порядке без повторов подряд, плавный переход между треками и при смене экрана.
-    /// Пустая папка — берём из любой непустой; музыки нет вовсе — тишина. Живёт между сценами.
+    /// Общий плейлист из Resources/Audio/Music с плавными переходами. Живёт между сценами.
     /// Новый трек — плашка «сейчас играет» слева вверху, как в гоночных играх: выезжает, висит и уезжает.
     /// Имя файла «Исполнитель - Название» → две строки; без « - » — только название.
     /// </summary>
@@ -20,16 +18,9 @@ namespace JunkRace
         const float RetryDelay = 0.5f;
         const float BaseVolume = 0.7f;   // музыка не должна забивать мотор
 
-        enum Mood { Menu, Yard, Race }
-
         static MusicPlayer instance;
-        readonly Dictionary<Mood, AudioClip[]> clips = new Dictionary<Mood, AudioClip[]>();
-        readonly Dictionary<Mood, List<int>> queue = new Dictionary<Mood, List<int>>();
         AudioSource active, fading;
         float activeWeight, fadingWeight;
-        Mood mood;
-        bool started;
-        AudioClip last;
         AudioClip pending;
         float loadDeadline, nextLoadCheck, retryAt, playbackGraceUntil;
         readonly HashSet<AudioClip> unavailable = new HashSet<AudioClip>();
@@ -52,9 +43,7 @@ namespace JunkRace
             instance = this;
             if (active == null) active = MakeSource();
             if (fading == null) fading = MakeSource();
-            if (clips.Count == 0)
-                foreach (Mood m in System.Enum.GetValues(typeof(Mood)))
-                    clips[m] = Resources.LoadAll<AudioClip>(Folder + m);
+
         }
 
         void OnDisable()
@@ -80,48 +69,29 @@ namespace JunkRace
             return s;
         }
 
-        static Mood CurrentMood()
-        {
-            if (SceneManager.GetActiveScene().name == GameSession.MenuScene) return Mood.Menu;
-            // Свободный мир: крутится вся музыка (Menu+Yard+Race), а не только папка Yard.
-            if (SceneManager.GetActiveScene().name == GameSession.OpenWorldScene) return Mood.Yard;
-            var t = RaceTimer.Instance;
-            if (t == null) return Mood.Yard;
-            switch (t.Phase)
-            {
-                case MatchPhase.Countdown:
-                case MatchPhase.Race:
-                case MatchPhase.Results:
-                case MatchPhase.RaceLoading:
-                    return Mood.Race;
-                default:
-                    return Mood.Yard;
-            }
-        }
-
-        /// <summary>В свободном мире — все треки сразу, без разбивки по папкам.</summary>
-        static bool InOpenWorld => SceneManager.GetActiveScene().name == GameSession.OpenWorldScene;
-
-        // ============================ Плейлист (в меню) ============================
-        // Кнопка «плеер» в меню: играет выбранный трек, потом по порядку списка. Как только уходим играть —
-        // плейлист гаснет и музыка идёт по обычным правилам (свалка, гонка).
-
         bool manual;
-        int manualIndex;
+        int manualIndex = -1;
         List<AudioClip> allTracks;
+        List<AudioClip> worldTracks;
+        int worldIndex = -1;
+        bool inOpenWorld;
 
         /// <summary>Все треки без повторов, по папкам и по имени: номер в плейлисте = позиция в этом списке.</summary>
         List<AudioClip> AllTracks()
         {
             if (allTracks != null) return allTracks;
-            allTracks = new List<AudioClip>();
-            foreach (Mood m in System.Enum.GetValues(typeof(Mood)))
-            {
-                var part = new List<AudioClip>(clips[m]);
-                part.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
-                foreach (var c in part) if (!allTracks.Contains(c)) allTracks.Add(c);
-            }
+            allTracks = new List<AudioClip>(Resources.LoadAll<AudioClip>(Folder.TrimEnd('/')));
+            allTracks.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
             return allTracks;
+        }
+
+        List<AudioClip> WorldTracks()
+        {
+            if (worldTracks != null) return worldTracks;
+            worldTracks = new List<AudioClip>(Resources.LoadAll<AudioClip>(Folder + "Menu"));
+            worldTracks.AddRange(Resources.LoadAll<AudioClip>(Folder + "Yard"));
+            worldTracks.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
+            return worldTracks;
         }
 
         /// <summary>Сколько треков в плейлисте.</summary>
@@ -146,17 +116,12 @@ namespace JunkRace
 
         void Update()
         {
-            var m = CurrentMood();
-            // Ушли из меню — плейлист гаснет, дальше правила (свалка / гонка).
-            if (manual && m != Mood.Menu) manual = false;
-            if (!started || m != mood)
-            {
-                started = true;
-                mood = m;
-                PlayNext();
-            }
-            else if (pending != null)
-                CheckPending();
+            string scene = SceneManager.GetActiveScene().name;
+            if (manual && scene != GameSession.MenuScene) manual = false;
+            bool enteringOpenWorld = !inOpenWorld && scene == GameSession.OpenWorldScene;
+            inOpenWorld = scene == GameSession.OpenWorldScene;
+            if (enteringOpenWorld) PlayNext();
+            else if (pending != null) CheckPending();
             else if (Time.unscaledTime >= retryAt && (active.clip == null
                      || (active.isPlaying ? active.time >= active.clip.length - FadeTime
                                           : Time.unscaledTime >= playbackGraceUntil)))
@@ -177,28 +142,20 @@ namespace JunkRace
             }
         }
 
-        /// <summary>Следующий трек: в плейлисте — по списку, иначе — по настроению экрана.</summary>
         void PlayNext()
         {
-            if (manual || InOpenWorld)
+            var list = inOpenWorld ? WorldTracks() : AllTracks();
+            ref int index = ref (inOpenWorld ? ref worldIndex : ref manualIndex);
+            for (int i = 0; i < list.Count; i++)
             {
-                // Свободный мир: весь список (меню + свалка + гонка), как плейлист.
-                var list = AllTracks();
-                if (list.Count == 0) { retryAt = Time.unscaledTime + RetryDelay; return; }
-                for (int i = 0; i < list.Count; i++)
-                {
-                    manualIndex = (manualIndex + 1) % list.Count;
-                    if (unavailable.Contains(list[manualIndex])) continue;
-                    Begin(list[manualIndex]);
-                    return;
-                }
-                if (manual) manual = false;
-                retryAt = Time.unscaledTime + RetryDelay;
+                index = (index + 1) % list.Count;
+                if (unavailable.Contains(list[index])) continue;
+                Begin(list[index]);
                 return;
             }
-            var clip = Pick(mood);
-            if (clip != null || active.isPlaying) Begin(clip);
-            else retryAt = Time.unscaledTime + RetryDelay;
+            if (inOpenWorld) Begin(null);
+            manual = false;
+            retryAt = Time.unscaledTime + RetryDelay;
         }
 
         void Begin(AudioClip clip)
@@ -272,7 +229,7 @@ namespace JunkRace
                         pending = null;
                         decoded.name = original.name;
                         editorPreviewClips.Add(decoded);
-                        StartClip(decoded, original);
+                        StartClip(decoded);
                     }
                     else SkipFailed(original);
                 }
@@ -298,7 +255,7 @@ namespace JunkRace
         }
 
         /// <summary>Трек плавно заменяет играющий: текущий уходит в затухание, новый нарастает.</summary>
-        void StartClip(AudioClip clip, AudioClip original = null)
+        void StartClip(AudioClip clip)
         {
             if (clip == null && active.clip == null) return;
             if (clip == active.clip && active.isPlaying && active.time < active.clip.length - FadeTime) return;
@@ -313,7 +270,6 @@ namespace JunkRace
             active.clip = clip;
             playbackGraceUntil = Time.unscaledTime + RetryDelay;
             if (clip != null) active.Play();
-            last = original != null ? original : clip;
             if (clip != null) ShowNowPlaying(clip);
         }
 
@@ -432,33 +388,5 @@ namespace JunkRace
             return text;
         }
 
-        AudioClip Pick(Mood m)
-        {
-            var set = clips[m];
-            if (!System.Array.Exists(set, clip => !unavailable.Contains(clip)))
-            {
-                // Нет доступного трека под этот экран — берём из другой папки.
-                foreach (var kv in clips)
-                {
-                    if (!System.Array.Exists(kv.Value, clip => !unavailable.Contains(clip))) continue;
-                    set = kv.Value;
-                    m = kv.Key;
-                    break;
-                }
-            }
-            if (!queue.TryGetValue(m, out var q)) queue[m] = q = new List<int>();
-            q.RemoveAll(i => unavailable.Contains(set[i]));
-            if (q.Count == 0)
-            {
-                for (int i = 0; i < set.Length; i++)
-                    if (!unavailable.Contains(set[i])) q.Add(i);
-                for (int i = q.Count - 1; i > 0; i--) { int j = Random.Range(0, i + 1); (q[i], q[j]) = (q[j], q[i]); }
-                if (q.Count > 1 && set[q[0]] == last) (q[0], q[1]) = (q[1], q[0]);   // не тот же трек подряд
-            }
-            if (q.Count == 0) return null;
-            var clip = set[q[0]];
-            q.RemoveAt(0);
-            return clip;
-        }
     }
 }

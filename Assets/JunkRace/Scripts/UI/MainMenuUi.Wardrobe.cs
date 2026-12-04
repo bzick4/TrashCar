@@ -12,15 +12,16 @@ namespace JunkRace
         CharacterVisual previewCharacter;
         Camera previewCamera;
         RenderTexture previewTexture;
-        byte previewOutfit;
+        ushort previewOutfit;
         readonly System.Collections.Generic.List<System.Action> outfitHighlights = new();
 
         void BuildAvatarPanel()
         {
             avatarPanel = Ui.Node("Аватар игрока", canvas);
-            avatarPanel.anchorMin = new Vector2(0.56f, 0.14f);
-            avatarPanel.anchorMax = new Vector2(0.96f, 0.96f);
-            avatarPanel.offsetMin = avatarPanel.offsetMax = Vector2.zero;
+            avatarPanel.anchorMin = new Vector2(mainArea.anchorMin.x, 0.14f);
+            avatarPanel.anchorMax = new Vector2(1f, 0.96f);
+            avatarPanel.offsetMin = new Vector2(mainHome.x + MainButtonWidth, 0f);
+            avatarPanel.offsetMax = Vector2.zero;
 
             var portrait = Ui.Stretch(Ui.Node("Портрет", avatarPanel), 0f, 0f, 0f, 115f);
             previewTexture = new RenderTexture(384, 512, 24, RenderTextureFormat.ARGB32)
@@ -57,14 +58,14 @@ namespace JunkRace
 
             var cameraNode = new GameObject("Камера аватара");
             cameraNode.transform.SetParent(avatarStage.transform, false);
-            cameraNode.transform.localPosition = new Vector3(2.25f, 1.43f, 5.6f);
+            cameraNode.transform.localPosition = new Vector3(0f, 1.04f, 5.6f);
             cameraNode.transform.rotation = Quaternion.LookRotation(avatarStage.transform.TransformPoint(0f, 1.04f, 0f) - cameraNode.transform.position);
             previewCamera = cameraNode.AddComponent<Camera>();
             previewCamera.enabled = false;
             previewCamera.clearFlags = CameraClearFlags.SolidColor;
             previewCamera.backgroundColor = Color.clear;
             previewCamera.orthographic = true;
-            previewCamera.orthographicSize = 1.25f;
+            previewCamera.orthographicSize = 1.25f / 1.10f;
             previewCamera.nearClipPlane = 0.1f;
             previewCamera.farClipPlane = 16f;
             previewCamera.allowHDR = false;
@@ -149,7 +150,7 @@ namespace JunkRace
 
         void OutfitTile(RectTransform grid, JunkRace.Wardrobe.Slot slot, int option, string name, Texture icon)
         {
-            bool locked = option > JunkRace.Wardrobe.Unlocked;
+            bool locked = !JunkRace.Wardrobe.CanSelect(slot, option);
             var tile = Ui.Node(name, grid);
             var background = tile.gameObject.AddComponent<Image>();
             var button = tile.gameObject.AddComponent<Button>();

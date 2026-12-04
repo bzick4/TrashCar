@@ -164,7 +164,7 @@ namespace JunkRace
 
         void Update()
         {
-            if (InGameMenu.Blocked || RaceTimer.IsLoading) return;
+            if (InGameMenu.Blocked || RaceTimer.IsLoading || GameLoading.Active) return;
             if (player.InVehicle || RaceTimer.InteractionLocked)
             {
                 if (searchPile != null && !waitingResult) CancelSearch(null);

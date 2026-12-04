@@ -36,13 +36,12 @@ namespace JunkRace
             Mode = GameMode.OpenWorld;
             DevRoom = false;
             Tutorial = false;
-            Time.timeScale = 1f;
         }
 
         public static void StartOpenWorld(OpenWorldSave world)
         {
             PrepareOpenWorld(world);
-            SceneManager.LoadScene(OpenWorldScene);
+            GameLoading.Load(OpenWorldScene);
         }
 
         // ---- Настройки гонки (соло — свои, в коопе — от хоста) ----
@@ -184,7 +183,7 @@ namespace JunkRace
             Mode = GameMode.Solo;
             DevRoom = false;
             Tutorial = true;
-            SceneManager.LoadScene(TrackScene);
+            GameLoading.Load(TrackScene);
         }
 
         public static void StartSolo()
@@ -192,7 +191,7 @@ namespace JunkRace
             Mode = GameMode.Solo;
             DevRoom = false;
             Tutorial = false;
-            SceneManager.LoadScene(TrackScene);
+            GameLoading.Load(TrackScene);
         }
 
         public static void StartDevRoom()
@@ -201,7 +200,7 @@ namespace JunkRace
             Mode = GameMode.Solo;
             DevRoom = true;
             Tutorial = false;
-            SceneManager.LoadScene(TrackScene);
+            GameLoading.Load(TrackScene);
 #endif
         }
 
@@ -225,14 +224,15 @@ namespace JunkRace
             Time.timeScale = 1f;
             var nm = NetworkManager.Singleton;
             if (nm != null && nm.IsListening && nm.SceneManager != null)
-                nm.SceneManager.LoadScene(TrackScene, LoadSceneMode.Single);
+                GameLoading.LoadNetwork(nm.SceneManager, TrackScene);
             else
-                SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+                GameLoading.Load(TrackScene);
         }
 
         /// <summary>Выход в меню из любого места. Глушит сеть и убирает NetworkManager, чтобы в меню не было дубля.</summary>
         public static void ReturnToMenu(string message = null)
         {
+            GameLoading.Show(MenuScene);
             PendingMessage = message;
             OpenWorld = null;
             DevRoom = false;
@@ -246,7 +246,7 @@ namespace JunkRace
                 if (nm.IsListening) nm.Shutdown();
                 Object.Destroy(nm.gameObject);
             }
-            SceneManager.LoadScene(MenuScene);
+            GameLoading.Load(MenuScene);
         }
     }
 }

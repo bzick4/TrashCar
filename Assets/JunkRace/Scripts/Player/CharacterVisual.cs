@@ -37,7 +37,7 @@ namespace JunkRace
         public static readonly Color DefaultColor = new Color(0.78f, 0.78f, 0.76f);
         SkinnedMeshRenderer skin;
         readonly SkinnedMeshRenderer[] clothes = new SkinnedMeshRenderer[3];
-        byte outfit;
+        ushort outfit;
 
         /// <summary>
         /// Поставить вид на игрока: собранная модель (если есть), иначе человечек из примитивов.
@@ -80,7 +80,7 @@ namespace JunkRace
             basePos = transform.localPosition;
         }
 
-        internal void ApplyOutfit(byte appearance)
+        internal void ApplyOutfit(ushort appearance)
         {
             appearance = Wardrobe.Sanitize(appearance);
             if (skin == null || appearance == outfit) return;

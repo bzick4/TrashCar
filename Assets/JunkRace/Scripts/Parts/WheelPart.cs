@@ -42,6 +42,8 @@ namespace JunkRace
         [Tooltip("Полуширина модели шины (ставит сборщик сцены). 0 — мерить по мешам.")]
         [SerializeField] float modelHalfWidth;
         float halfWidth = -1f;
+        Transform frameSpindle;
+        GameObject spindleFrameVisual;
 
         public override SlotType NativeSlot => SlotType.Wheel;
         public override float AsSteering => 0.6f;   // колесо вместо руля: крутить можно, но туго
@@ -79,6 +81,7 @@ namespace JunkRace
             base.OnDetached();
             // LateUpdate выключен вместе с деталью: шину — на место, без подвески и поворота.
             if (visual != null) { visual.localPosition = Vector3.zero; visual.localRotation = Quaternion.identity; }
+            if (frameSpindle != null) frameSpindle.gameObject.SetActive(false);
             hasLastPos = false;
             WheelTracks.Break(trail);
         }
@@ -106,10 +109,58 @@ namespace JunkRace
                 }
                 else grounded = GroundCast(transform.position, down, radius + suspension, out hit);
                 if (grounded) drop = Mathf.Clamp(hit.distance - radius, 0f, suspension);
-                visual.localPosition = transform.InverseTransformDirection(down) * drop + InsetTowardHull();
+                Vector3 travel = transform.InverseTransformDirection(down) * drop;
+                if (MountedOn.Owner is ChassisFrame frame)
+                    SeatOnFrame(frame, travel);
+                else
+                    visual.localPosition = travel + InsetTowardHull();
                 KickDust(grounded, hit);
             }
             else { visual.localPosition = Vector3.zero; hasLastPos = false; WheelTracks.Break(trail); }
+        }
+
+        void SeatOnFrame(ChassisFrame frame, Vector3 travel)
+        {
+            if (halfWidth < 0f) halfWidth = MeasureHalfWidth();
+            float side = Mathf.Sign(MountedOn.transform.localPosition.x);
+            Vector3 outward = transform.InverseTransformDirection(frame.transform.right * side);
+            Quaternion steer = Quaternion.Euler(0f, wheelSteerAngle, 0f);
+            Vector3 hubAxis = steer * outward;
+
+            // Точка рамы — торец оси. Ступица садится снаружи, а цапфа следует за ходом подвески.
+            const float clearance = 0.035f;
+            visual.localPosition = travel + outward * (halfWidth + clearance);
+            Vector3 hub = visual.localPosition - hubAxis * Mathf.Max(0f, halfWidth - 0.025f);
+            Vector3 start = -outward * 0.035f;
+            Vector3 span = hub - start;
+
+            if (frameSpindle == null)
+            {
+                var spindle = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                spindle.name = "Цапфа колеса";
+                var collider = spindle.GetComponent<Collider>();
+                collider.enabled = false;
+                Destroy(collider);
+                frameSpindle = spindle.transform;
+                frameSpindle.SetParent(transform, false);
+            }
+            GameObject frameVisual = frame.WheelHardwareVisual;
+            if (spindleFrameVisual != frameVisual && frameVisual != null)
+            {
+                spindleFrameVisual = frameVisual;
+                var renderers = frameVisual.GetComponentsInChildren<Renderer>();
+                foreach (var renderer in renderers)
+                {
+                    if (renderer.sharedMaterial == null ||
+                        renderer.name.IndexOf("Cast alloy", System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    frameSpindle.GetComponent<Renderer>().sharedMaterial = renderer.sharedMaterial;
+                    break;
+                }
+            }
+            frameSpindle.gameObject.SetActive(true);
+            frameSpindle.localPosition = (start + hub) * 0.5f;
+            frameSpindle.localRotation = Quaternion.FromToRotation(Vector3.up, span);
+            frameSpindle.localScale = new Vector3(0.09f, span.magnitude * 0.5f, 0.09f);
         }
 
         Collider lastGround;

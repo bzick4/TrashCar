@@ -12,7 +12,9 @@ namespace JunkRace
         const float VerticalSize = 360f;
         readonly List<Object> _OwnedAssets = new();
         OpenWorldLandscapeArt _Art;
+        internal float DayCycleMinutes => _Art != null ? _Art.DayCycleMinutes : 30f;
         Terrain _Terrain;
+        Texture2D _MatteGroundMask;
         public IslandLayout Layout { get; private set; }
 
         public void Build(OpenWorldSave world)
@@ -20,6 +22,7 @@ namespace JunkRace
             Active = this;
             Layout = new IslandLayout(world.Seed, world.GeneratorVersion);
             _Art = Resources.Load<OpenWorldLandscapeArt>("Environment/OpenWorldLandscapeArt");
+            if (_Art != null && _Art.SkyPanorama != null) RenderSettings.skybox = _Art.SkyPanorama;
             var data = Own(new TerrainData
             {
                 heightmapResolution = HeightResolution,
@@ -32,6 +35,11 @@ namespace JunkRace
             for (int x = 0; x < HeightResolution; x++)
                 heights[z, x] = (Layout.Height(GridPoint(x, z, HeightResolution)) - HeightOrigin) / VerticalSize;
             data.SetHeights(0, 0, heights);
+
+            // URP Terrain читает гладкость из альфа-канала цветовой текстуры, если нет маски.
+            _MatteGroundMask = Own(new Texture2D(1, 1, TextureFormat.RGBA32, false, true));
+            _MatteGroundMask.SetPixel(0, 0, new Color(0f, 1f, 0f, 0f));
+            _MatteGroundMask.Apply(false, true);
 
             data.terrainLayers = new[]
             {
@@ -46,7 +54,7 @@ namespace JunkRace
             for (int x = 0; x < ColorResolution; x++)
             {
                 Vector2 p = GridPoint(x, z, ColorResolution);
-                float yardDistance = Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.y + 5f));
+                float yardDistance = Layout.MainYardDistance(p);
                 float yardWeight = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(49f, 73f, yardDistance));
                 for (int i = 0; i < 4; i++)
                     yardWeight = Mathf.Max(yardWeight, 1f - Mathf.SmoothStep(0f, 1f,
@@ -62,7 +70,18 @@ namespace JunkRace
             terrain.transform.SetParent(transform);
             terrain.transform.position = new Vector3(-IslandLayout.HalfSize, HeightOrigin, -IslandLayout.HalfSize);
             _Terrain = terrain.GetComponent<Terrain>();
+            var terrainCollider = terrain.GetComponent<TerrainCollider>();
+            if (terrainCollider == null) terrainCollider = terrain.AddComponent<TerrainCollider>();
+            terrainCollider.terrainData = data;
+            terrainCollider.enabled = true;
+            // Плоская свалка имеет отдельную опору для PhysX, пока браузер подготавливает TerrainCollider.
+            var yardSupport = new GameObject("Коллизия грунта свалки");
+            yardSupport.transform.SetParent(transform, false);
+            yardSupport.transform.localPosition = Layout.MainYardOrigin + new Vector3(0f, -1.04f, -5f);
+            yardSupport.AddComponent<BoxCollider>().size = new Vector3(124f, 2f, 136f);
             _Terrain.heightmapPixelError = 10f;
+            if (_Art != null && _Art.TerrainShader != null)
+                _Terrain.materialTemplate = Own(new Material(_Art.TerrainShader));
 
             BuildRoads();
             BuildWater();
@@ -106,6 +125,13 @@ namespace JunkRace
             for (int i = 0; i < roads.Length; i++)
                 roads[i] = LandscapeMaterial(_Art != null ? _Art.Roads[i] : null, new Color(0.43f, 0.34f, 0.25f));
             if (roads[1].mainTexture != null) roads[1].color = new Color(0.87f, 0.84f, 0.80f);
+            var shoulders = new Material[roads.Length];
+            var layers = _Terrain.terrainData.terrainLayers;
+            for (int i = 0; i < shoulders.Length; i++)
+            {
+                shoulders[i] = LandscapeMaterial(layers[i].diffuseTexture, Color.white);
+                shoulders[i].color = (Color)layers[i].diffuseRemapMax;
+            }
             if (Layout.Natural)
             {
                 for (int i = 0; i < Layout.Roads.Count; i++)
@@ -113,12 +139,10 @@ namespace JunkRace
                     var road = Layout.Roads[i];
                     var points = new List<Vector3>(road.Length);
                     foreach (var p in road)
-                        points.Add(new Vector3(p.x, IslandLayout.RoadElevation(p.magnitude) + 0.16f, p.y));
+                        points.Add(new Vector3(p.x, Layout.RoadSurfaceHeight(p, 0.16f), p.y));
                     float width = i == 1 ? 4.5f : 3.4f;
                     MakeStrip($"Дорога острова {i + 1}", points, width, roads[0], biomeMaterials: roads);
-                    var shoulders = new List<Vector3>(points.Count);
-                    foreach (var p in points) shoulders.Add(p - Vector3.up * 0.035f);
-                    MakeStrip($"Обочина {i + 1}", shoulders, width + 1.1f, roads[0], collision: false, biomeMaterials: roads);
+                    MakeRoadShoulders(points, width, shoulders, layers);
                 }
             }
             else
@@ -126,6 +150,7 @@ namespace JunkRace
                 var circle = new List<Vector3>(361);
                 for (int i = 0; i <= 360; i++) circle.Add(RingPoint(IslandLayout.RoadRadius, i * Mathf.Deg2Rad));
                 MakeStrip("Кольцевая дорога", circle, 4.5f, roads[0], biomeMaterials: roads);
+                MakeRoadShoulders(circle, 4.5f, shoulders, layers);
                 for (int i = 0; i < 4; i++)
                 {
                     Vector2 axis = IslandLayout.Axis(i);
@@ -133,14 +158,66 @@ namespace JunkRace
                     for (int distance = 48; distance <= IslandLayout.RegionalYardDistance; distance += 2)
                     {
                         Vector2 p = axis * distance;
-                        points.Add(new Vector3(p.x, IslandLayout.RoadElevation(distance) + 0.10f, p.y));
+                        points.Add(new Vector3(p.x, Layout.RoadSurfaceHeight(p, 0.10f), p.y));
                     }
                     MakeStrip($"Подъезд {i + 1}", points, 2.5f, roads[0], biomeMaterials: roads);
-                    var shoulders = new List<Vector3>(points.Count);
-                    foreach (var point in points) shoulders.Add(point - Vector3.up * 0.035f);
-                    MakeStrip($"Обочина подъезда {i + 1}", shoulders, 3.7f, roads[0], collision: false, biomeMaterials: roads);
+                    MakeRoadShoulders(points, 2.5f, shoulders, layers);
                 }
             }
+        }
+
+        void MakeRoadShoulders(List<Vector3> road, float halfWidth, Material[] materials, TerrainLayer[] layers)
+        {
+            const float shoulderWidth = 5f;
+            var vertices = new List<Vector3>(road.Count * 4);
+            var uv = new List<Vector2>(road.Count * 4);
+            var triangles = new[] { new List<int>(), new List<int>(), new List<int>(), new List<int>() };
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int i = 1; i < road.Count; i++)
+                {
+                    Vector3 a = road[i - 1], b = road[i];
+                    Vector3 Outward(int sample)
+                    {
+                        Vector3 tangent = road[Mathf.Min(sample + 1, road.Count - 1)] - road[Mathf.Max(sample - 1, 0)];
+                        return Vector3.Cross(Vector3.up, tangent).normalized * side;
+                    }
+                    Vector3 outwardA = Outward(i - 1), outwardB = Outward(i);
+                    Vector3 innerA = a + outwardA * halfWidth, innerB = b + outwardB * halfWidth;
+                    Vector3 edgeA = innerA + outwardA * shoulderWidth, edgeB = innerB + outwardB * shoulderWidth;
+                    Vector3 outerA = GroundPoint(new Vector2(edgeA.x, edgeA.z));
+                    Vector3 outerB = GroundPoint(new Vector2(edgeB.x, edgeB.z));
+                    var midpoint = (innerA + innerB) * 0.5f;
+                    var p = new Vector2(midpoint.x, midpoint.z);
+                    if (Layout.InRiver(p) || Layout.RailClearance(p) < 8f ||
+                        Mathf.Abs(outerA.y - innerA.y) > 1.5f || Mathf.Abs(outerB.y - innerB.y) > 1.5f) continue;
+                    // Нижний край немного уходит под грунт, верхний совпадает с краем полотна.
+                    outerA.y -= 0.06f;
+                    outerB.y -= 0.06f;
+                    int v = vertices.Count;
+                    if (side < 0) vertices.AddRange(new[] { outerA, innerA, outerB, innerB });
+                    else vertices.AddRange(new[] { innerA, outerA, innerB, outerB });
+                    int biome = (int)Layout.Biome(p) - 1;
+                    for (int j = 0; j < 4; j++)
+                    {
+                        var point = vertices[v + j];
+                        var terrainPosition = new Vector2(point.x, point.z) + Vector2.one * IslandLayout.HalfSize;
+                        uv.Add(Vector2.Scale(terrainPosition, new Vector2(1f / layers[biome].tileSize.x, 1f / layers[biome].tileSize.y)));
+                    }
+                    triangles[biome].AddRange(new[] { v, v + 2, v + 1, v + 1, v + 2, v + 3 });
+                }
+            }
+            if (vertices.Count == 0) return;
+            var mesh = Own(new Mesh { name = "Плавная обочина", subMeshCount = materials.Length });
+            mesh.SetVertices(vertices);
+            mesh.SetUVs(0, uv);
+            for (int i = 0; i < materials.Length; i++) mesh.SetTriangles(triangles[i], i);
+            mesh.RecalculateNormals();
+            var node = new GameObject(mesh.name);
+            node.transform.SetParent(transform, false);
+            node.AddComponent<MeshFilter>().sharedMesh = mesh;
+            node.AddComponent<MeshRenderer>().sharedMaterials = materials;
+            node.AddComponent<MeshCollider>().sharedMesh = mesh;
         }
 
         /// <summary>
@@ -160,13 +237,13 @@ namespace JunkRace
                 float step = length / steps;
                 bool IsRoad(float offset)
                 {
-                    Vector3 p = center + along * offset;
+                    Vector3 p = Layout.MainYardOrigin + center + along * offset;
                     return Layout.RoadDistance(new Vector2(p.x, p.z), out _) < roadClearance;
                 }
                 void Segment(float from, float to)
                 {
                     if (to - from < 0.5f) return;
-                    BuildFenceSide(label, center + along * ((from + to) * 0.5f),
+                    BuildFenceSide(label, Layout.MainYardOrigin + center + along * ((from + to) * 0.5f),
                         normal, to - from, height, thick, fence);
                 }
 
@@ -182,9 +259,9 @@ namespace JunkRace
                     else if (front && runStart < 0f && edge > 0f)
                     {
                         foreach (float end in new[] { runStart - 0.5f, edge + 0.5f })
-                            MakeBox("Ворота свалки · столб", center + along * end + Vector3.up * 2.55f,
+                            MakeBox("Ворота свалки · столб", Layout.MainYardOrigin + center + along * end + Vector3.up * 2.55f,
                                 new Vector3(0.8f, 5.1f, 0.8f), post);
-                        MakeBox("Ворота свалки · балка", center + along * ((runStart + edge) * 0.5f) + Vector3.up * 5.05f,
+                        MakeBox("Ворота свалки · балка", Layout.MainYardOrigin + center + along * ((runStart + edge) * 0.5f) + Vector3.up * 5.05f,
                             new Vector3(edge - runStart + 1.8f, 0.7f, 0.9f), post);
                     }
                     runStart = edge;
@@ -412,6 +489,8 @@ namespace JunkRace
             StreamScenery();
         }
 
+        internal void PrepareSpawnScenery() => StreamScenery();
+
         void StreamScenery()
         {
             // Ориентиры — все игроки: у хоста это все участники (физика коллизий общая),
@@ -496,7 +575,7 @@ namespace JunkRace
                 bool nearRoad = Layout.Natural ? Layout.RoadDistance(p, out _) < 24f :
                     Mathf.Abs(radius - IslandLayout.RoadRadius) < 16f ||
                     radius < 700f && Mathf.Min(Mathf.Abs(p.x), Mathf.Abs(p.y)) < 24f;
-                if (radius < 110f || Layout.RailClearance(p) < 20f || nearRoad ||
+                if (Layout.MainYardDistance(p) < 110f || Layout.RailClearance(p) < 20f || nearRoad ||
                     Mathf.Abs(p.y - Layout.RiverZ(p.x)) < 28f) continue;
                 float height = _Terrain.SampleHeight(new Vector3(p.x, 0f, p.y)) + HeightOrigin;
                 if (height < IslandLayout.LakeLevel + 0.5f) continue;
@@ -610,7 +689,8 @@ namespace JunkRace
 
         public Material MaterialFor(Color color)
         {
-            var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            var shader = _Art != null ? _Art.LitShader : null;
+            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
             var material = Own(new Material(shader) { color = color });
             material.SetFloat("_Smoothness", 0f);
             return material;
@@ -635,12 +715,14 @@ namespace JunkRace
                     diffuseTexture = diffuse,
                     tileSize = Vector2.one * (biome == 4 ? 13f : 24f),
                     smoothness = 0f,
+                    metallic = 0f,
+                    maskMapTexture = _MatteGroundMask,
                     diffuseRemapMax = biome == 1 ? new Vector4(0.75f, 0.76f, 0.78f, 1f) : Vector4.one,
                 });
             var texture = Own(new Texture2D(1, 1));
             texture.SetPixel(0, 0, color);
             texture.Apply();
-            return Own(new TerrainLayer { diffuseTexture = texture, tileSize = Vector2.one * 16f });
+            return Own(new TerrainLayer { diffuseTexture = texture, tileSize = Vector2.one * 16f, maskMapTexture = _MatteGroundMask });
         }
 
         static Vector2 GridPoint(int x, int z, int resolution) =>

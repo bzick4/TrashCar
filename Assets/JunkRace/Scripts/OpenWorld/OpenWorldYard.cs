@@ -14,7 +14,8 @@ namespace JunkRace
         const int Capacity = 8;
         /// <summary>Минимум свободных деталей каждого базового типа на свалке — до столько пополняем.</summary>
         const int BaseReserve = 2;
-        static readonly Vector3 Depot = new Vector3(15f, 0f, -39f);
+        Vector3 _YardOrigin;
+        Vector3 Depot => _YardOrigin + new Vector3(15f, 0f, -39f);
         readonly Dictionary<string, Part> _Parts = new();
         readonly Dictionary<string, Part> _BaseTemplates = new();
         readonly Dictionary<string, int> _RestockSerial = new();
@@ -37,6 +38,7 @@ namespace JunkRace
         public void Build(OpenWorldIsland island, OpenWorldSave world, Transform yard)
         {
             _World = world;
+            _YardOrigin = island.Layout.MainYardOrigin;
             var parts = yard.GetComponentsInChildren<Part>(true);
             for (int i = 0; i < parts.Length; i++)
             {
@@ -109,11 +111,11 @@ namespace JunkRace
                 if (Mathf.Abs(point.x) < 9f || !island.Layout.Natural && Mathf.Abs(point.y) < 9f ||
                     new Rect(4f, -52f, 22f, 23f).Contains(point) ||
                     new Rect(-4f, -36f, 20f, 14f).Contains(point) ||
-                    (island.KeepPartSpawnOutsideHangar(new Vector3(point.x, 0f, point.y)).z != point.y)) continue;
+                    (island.KeepPartSpawnOutsideHangar(_YardOrigin + new Vector3(point.x, 0f, point.y)).z != _YardOrigin.z + point.y)) continue;
                 bool obstructed = false;
                 foreach (var prop in props)
                 {
-                    Vector3 position = prop.transform.position;
+                    Vector3 position = prop.transform.position - _YardOrigin;
                     float clearance = Mathf.Max(1f, prop.Radius) + 1.2f;
                     obstructed |= (point - new Vector2(position.x, position.z)).sqrMagnitude < clearance * clearance;
                 }
@@ -140,7 +142,9 @@ namespace JunkRace
                 if (best < 0) continue;
                 Vector2 at = slots[best];
                 pileCounts[Quadrant(at)]++;
-                pile.transform.position = new Vector3(at.x, pile.transform.position.y, at.y);
+                float y = island.Layout.MainYard == Vector2.zero
+                    ? pile.transform.position.y : island.GroundPoint(island.Layout.MainYard + at).y;
+                pile.transform.position = new Vector3(_YardOrigin.x + at.x, y, _YardOrigin.z + at.y);
                 slots.RemoveAll(point => (point - at).sqrMagnitude < 9f * 9f);
             }
 
@@ -204,7 +208,7 @@ namespace JunkRace
                         ? Quaternion.Euler(roll, 0f, tilt)
                         : Quaternion.Euler(tilt, 0f, roll);
                 }
-                PutStock(part, island.GroundPoint(slots[last]), rotation);
+                PutStock(part, island.GroundPoint(island.Layout.MainYard + slots[last]), rotation);
                 slots.RemoveAt(last);
             }
             Physics.SyncTransforms();

@@ -8,7 +8,9 @@ namespace JunkRace
     {
         public enum SurfaceKind { Dirt, Sand, Snow, Rock, Mud, Ice, ShallowWater, Ford }
 
-        public const int Version = 2;
+        public const int Version = 4;
+        const int VariedVersion = 3;
+        const int FirstNaturalVersion = 2;
         public const int LegacyVersion = 1;
         public const float HalfSize = 2000f;
         public const float SeaLevel = -24f;
@@ -27,26 +29,60 @@ namespace JunkRace
 
         readonly Vector2 _NoiseOrigin;
         readonly float _CoastPhase;
+        readonly bool _Varied;
+        readonly Vector2 _CoastCenter;
+        readonly Vector2 _CoastScale;
+        readonly float _CoastDetailPhase;
+        readonly float _ReliefScale;
+        readonly Vector2 _LayoutWave;
         public Vector2 LakeCenter { get; }
+        public Vector2 MainYard { get; private set; }
+        public float MainYardHeight { get; private set; }
+        internal Vector3 MainYardOrigin => new Vector3(MainYard.x, MainYardHeight, MainYard.y);
+        internal float MainYardDistance(Vector2 point)
+        {
+            var local = point - MainYard;
+            return Mathf.Max(Mathf.Abs(local.x), Mathf.Abs(local.y + 5f));
+        }
+
+        public static bool SupportsVersion(int version) => version >= LegacyVersion && version <= Version;
 
         public IslandLayout(int seed, int version = Version)
         {
-            Natural = version == Version;
+            Natural = version >= FirstNaturalVersion;
+            _Varied = version >= VariedVersion;
             var random = new System.Random(seed);
             _NoiseOrigin = new Vector2(random.Next(200, 3000), random.Next(200, 3000));
             _CoastPhase = (float)random.NextDouble() * 2f * Mathf.PI;
             LakeCenter = new Vector2(random.Next(460, 520), random.Next(190, 245));
+            _CoastCenter = Natural ? new Vector2(190f, -110f) : Vector2.zero;
+            _CoastScale = Vector2.one;
+            _ReliefScale = 1f;
+            if (_Varied)
+            {
+                float Range(float min, float max) => Mathf.Lerp(min, max, (float)random.NextDouble());
+                _CoastCenter = new Vector2(Range(-145f, 180f), Range(-150f, 140f));
+                _CoastScale = new Vector2(Range(0.87f, 1.12f), Range(0.87f, 1.12f));
+                _CoastDetailPhase = Range(0f, 2f * Mathf.PI);
+                _ReliefScale = Range(0.76f, 1.26f);
+                _LayoutWave = new Vector2(Range(0f, 2f * Mathf.PI), Range(0f, 2f * Mathf.PI));
+            }
             if (Natural)
             {
                 LakeCenter += new Vector2(360f, 185f);
                 BuildNaturalLayout();
+                if (version >= 4)
+                {
+                    BalanceBiomes();
+                    PlaceMainYard(seed);
+                }
             }
         }
 
         public float RiverZ(float x) => Natural
             ? 300f + 71f * Mathf.Sin(x * 0.0037f + _CoastPhase) + 46f * Mathf.Sin(x * 0.007f - 0.8f)
             : 141f + 19f * Mathf.Sin(x * 0.007f + _CoastPhase);
-        public Vector2 RegionalYard(int index) => Natural ? Yards[index] : Axis(index) * RegionalYardDistance;
+        public Vector2 RegionalYard(int index) => Natural ? VaryLayoutPoint(Yards[index]) : Axis(index) * RegionalYardDistance;
 
         /// <summary>
         /// Каскадёрские площадки по биомам: точка вылета и направление прыжка.
@@ -149,20 +185,23 @@ namespace JunkRace
         public float Height(Vector2 point)
         {
             float radius = point.magnitude;
-            Vector2 coastPoint = Natural ? point - new Vector2(190f, -110f) : point;
+            Vector2 coastPoint = point - _CoastCenter;
+            coastPoint = new Vector2(coastPoint.x / _CoastScale.x, coastPoint.y / _CoastScale.y);
             float angle = Mathf.Atan2(coastPoint.y, coastPoint.x);
             float coast = 1550f + 150f * Mathf.Sin(angle * 3f + _CoastPhase)
                 + 100f * Mathf.Cos(angle * 5f - _CoastPhase);
+            if (_Varied)
+                coast += 175f * Mathf.Cos(angle * 2f + _CoastDetailPhase);
             float land = 21f + 44f * Noise(point, 0.0017f) + 10f * Noise(point, 0.008f);
             float west = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-180f, -1050f, point.x));
             float south = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-220f, -1100f, point.y));
-            land += west * (35f + 140f * Noise(point, 0.0012f)) + south * 47f;
+            land += (west * (35f + 140f * Noise(point, 0.0012f)) + south * 47f) * _ReliefScale;
             float coastBlend = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(coast - 180f, coast + 190f, coastPoint.magnitude));
             float height = Mathf.Lerp(land, SeaLevel - 22f, coastBlend);
 
-            float yardDistance = Mathf.Max(Mathf.Abs(point.x), Mathf.Abs(point.y + 5f));
-            if (yardDistance <= 69f) return 0f;
-            height = Mathf.Lerp(0f, height, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(69f, 160f, yardDistance)));
+            float yardDistance = MainYardDistance(point);
+            if (yardDistance <= 69f) return MainYardHeight;
+            height = Mathf.Lerp(MainYardHeight, height, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(69f, 160f, yardDistance)));
 
             if (Natural)
             {
@@ -174,7 +213,7 @@ namespace JunkRace
                 }
                 float roadDistance = RoadDistance(point, out var nearest);
                 if (roadDistance < 72f)
-                    height = Mathf.Lerp(RoadElevation(nearest.magnitude) - 0.48f, height,
+                    height = Mathf.Lerp(RoadHeight(nearest) - 0.48f, height,
                         Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(13f, 72f, roadDistance)));
             }
             else if (radius < 710f)

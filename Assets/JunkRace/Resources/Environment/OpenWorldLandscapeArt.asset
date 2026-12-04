@@ -44,6 +44,10 @@ MonoBehaviour:
   - {fileID: 4189735617429111718, guid: c767dd50017594e9f8801f35221a1ce5, type: 3}
   - {fileID: 8876548039832058669, guid: 62a398963077c404da69948fcd628874, type: 3}
   SurfaceShader: {fileID: 4800000, guid: 3805d05efa3124386b1c820f759f22db, type: 3}
+  LitShader: {fileID: 4800000, guid: 933532a4fcc9baf4fa0491de14d08ed7, type: 3}
+  TerrainShader: {fileID: 4800000, guid: 69c1f799e772cb6438f56c23efccb782, type: 3}
+  SkyPanorama: {fileID: 2100000, guid: c98a7d585c48d49d68fe9555044d2078, type: 2}
+  DayCycleMinutes: 30
   Hangar: {fileID: 919132149155446097, guid: c1b0f2045f9024420a33fc3f02fc0a0b, type: 3}
   HaulingCart: {fileID: 919132149155446097, guid: 848525e4743774607807d57c59adeb34, type: 3}
   BridgeSpan: {fileID: 919132149155446097, guid: 6a26913361e23414bacb94f49ea4c06a, type: 3}
