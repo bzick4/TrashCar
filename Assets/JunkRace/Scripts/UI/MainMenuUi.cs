@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
@@ -139,6 +140,7 @@ namespace JunkRace
             // Круглые кнопки в правом нижнем углу: обучение (?) и плейлист (ноты). Только на главном экране.
             BuildCorner();
             BuildAvatarPanel();
+            BuildNicknamePanel();
 
             // Слой анимаций — поверх всего, клики не ловит.
             fxLayer = Ui.Stretch(Ui.Node("Анимации", canvas));
@@ -146,6 +148,10 @@ namespace JunkRace
         }
 
         RectTransform corner;   // круглые кнопки в правом нижнем углу
+        RectTransform nicknameRoot;
+        TMP_InputField nicknameField;
+        Ui.UiButton nicknameButton;
+        bool nicknameEditing;
         static Sprite discSprite;
 
         static Sprite Disc()
@@ -304,6 +310,11 @@ namespace JunkRace
             mainArea.gameObject.SetActive(main);
             panel.gameObject.SetActive(!main);
             if (corner != null) corner.gameObject.SetActive(main);
+            if (nicknameRoot != null)
+            {
+                nicknameRoot.gameObject.SetActive(main);
+                if (main) SyncNicknameField();
+            }
             bool showAvatar = main || screen == Screen.Wardrobe;
             bool avatarWasVisible = avatarPanel.gameObject.activeSelf;
             avatarPanel.gameObject.SetActive(showAvatar);
@@ -451,6 +462,72 @@ namespace JunkRace
             Ui.Button(bottom, "Звук", null, Ui.Big, () => { if (!Busy()) Show(Screen.Sound); }, 240f);
             ErrorLine(area, true);
         }
+
+        /// <summary>
+        /// Никнейм — правый верхний угол главного меню (не в левой колонке, не в игре).
+        /// Поле + «редактировать никнейм» → «сохранить». Масштаб 0.9 (−10%).
+        /// </summary>
+        void BuildNicknamePanel()
+        {
+            nicknameRoot = Ui.Node("Никнейм_угол", canvas);
+            nicknameRoot.anchorMin = nicknameRoot.anchorMax = nicknameRoot.pivot = new Vector2(1f, 1f);
+            nicknameRoot.anchoredPosition = new Vector2(-24f, -24f);
+            nicknameRoot.sizeDelta = new Vector2(420f, 160f);
+            nicknameRoot.localScale = Vector3.one * 0.9f;   // чуть меньше на 10%
+            Ui.Column(nicknameRoot, 6f, align: TextAnchor.UpperRight);
+
+            Ui.Label(nicknameRoot, "Никнейм", 21, Ui.Cream, true, TextAnchor.UpperRight, shadow: true);
+            nicknameField = Ui.Field(nicknameRoot, ShownName(), 16, _ => { });
+            Ui.Size(nicknameField, 400f, 64f);
+            nicknameField.readOnly = true;
+            if (nicknameField.targetGraphic != null) nicknameField.targetGraphic.raycastTarget = true;
+
+            nicknameEditing = false;
+            nicknameButton = Ui.Button(nicknameRoot, "редактировать никнейм", null, Ui.Small, ToggleNicknameEdit, 400f);
+            nicknameRoot.gameObject.SetActive(false);
+        }
+
+        void SyncNicknameField()
+        {
+            if (nicknameField == null || nicknameEditing || nicknameField.isFocused) return;
+            string shown = ShownName();
+            if (nicknameField.text != shown) nicknameField.text = shown;
+        }
+
+        void ToggleNicknameEdit()
+        {
+            if (fx != null && fx.Available && fx.Busy) return;
+            if (nicknameField == null || nicknameButton == null) return;
+
+            if (!nicknameEditing)
+            {
+                nicknameEditing = true;
+                nicknameField.readOnly = false;
+                nicknameField.text = string.IsNullOrWhiteSpace(GameSession.PlayerName) ? "" : GameSession.PlayerName.Trim();
+                nicknameButton.Text.text = "сохранить";
+                nicknameField.ActivateInputField();
+                nicknameField.Select();
+                return;
+            }
+
+            string raw = (nicknameField.text ?? "").Trim();
+            if (raw.Length > 16) raw = raw.Substring(0, 16);
+            if (raw.Length == 0)
+            {
+                message = "Сначала введи имя игрока.";
+                return;
+            }
+            GameSession.PlayerName = raw;
+            playerName = raw;
+            nicknameField.text = raw;
+            nicknameField.readOnly = true;
+            nicknameButton.Text.text = "редактировать никнейм";
+            nicknameEditing = false;
+            message = null;
+        }
+
+        static string ShownName() =>
+            string.IsNullOrWhiteSpace(GameSession.PlayerName) ? "" : GameSession.PlayerName.Trim();
 
         void BuildOpenWorld()
         {
@@ -639,8 +716,10 @@ namespace JunkRace
         void BuildBrowser()
         {
             Ui.Header(content, "Кооп");
-            Ui.Body(content, "Имя игрока");
-            Ui.Field(content, playerName, 16, v => playerName = v);
+            // Никнейм задаётся только в правом верхнем углу главного экрана (BuildNicknamePanel).
+            playerName = ShownName();
+            Ui.Body(content, $"Никнейм: {(string.IsNullOrEmpty(playerName) ? "—" : playerName)}");
+            Ui.Hint(content, "Сменить можно на главном экране меню.");
             Ui.Space(content, 20f);
 
             var head = Ui.Node("Заголовок_списка", content);

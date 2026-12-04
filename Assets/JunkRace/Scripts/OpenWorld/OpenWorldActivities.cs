@@ -21,6 +21,8 @@ namespace JunkRace
         const float JoinRadius = 28f;
         /// <summary>Сколько секунд можно не проезжать ворота, прежде чем считать заезд брошенным.</summary>
         const double StalledSeconds = 120d;
+        /// <summary>Через сколько секунд само закрывается всплывающее сообщение (прыжок, статус заезда).</summary>
+        const float MessageSeconds = 3f;
         readonly List<OpenWorldGate>[] _Routes = new List<OpenWorldGate>[4];
         readonly Dictionary<ulong, int> _Progress = new();
         readonly Dictionary<ulong, double> _ActivityAt = new();
@@ -32,6 +34,8 @@ namespace JunkRace
         double _Start;
         bool _Racing;
         public string Message { get; private set; }
+        /// <summary>Когда гаснет всплывающее сообщение, с (unscaled). 0 — показывать не нужно.</summary>
+        float _MessageUntil;
 
         readonly struct Jump
         {
@@ -308,6 +312,25 @@ namespace JunkRace
         {
             Message = message;
             if (_Hud != null) _Hud.text = message;
+            // Всплывающее сообщение гаснет через 3 с (результат прыжка, отсчёт и т.п.).
+            // Unscaled: не зависят от паузы (timeScale = 0) и надёжнее Invoke.
+            _MessageUntil = string.IsNullOrEmpty(message) ? 0f : Time.unscaledTime + MessageSeconds;
+        }
+
+        void Update()
+        {
+            if (_MessageUntil <= 0f || Time.unscaledTime < _MessageUntil) return;
+            ClearMessage();
+        }
+
+        void ClearMessage()
+        {
+            _MessageUntil = 0f;
+            if (Message == null && (_Hud == null || string.IsNullOrEmpty(_Hud.text))) return;
+            Message = null;
+            if (_Hud != null) _Hud.text = "";
+            // Кооп: убрать сообщение и у клиентов.
+            Changed?.Invoke();
         }
 
         void SetMessage(string message)

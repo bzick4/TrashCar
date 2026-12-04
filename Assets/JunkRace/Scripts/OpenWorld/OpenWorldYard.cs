@@ -12,6 +12,8 @@ namespace JunkRace
     {
         const float InteractionRange = 4f;
         const int Capacity = 8;
+        /// <summary>Через сколько секунд само закрывается всплывающий статус прицепа/гаража.</summary>
+        const float StatusSeconds = 3f;
         /// <summary>Минимум свободных деталей каждого базового типа на свалке — до столько пополняем.</summary>
         const int BaseReserve = 2;
         Vector3 _YardOrigin;
@@ -27,6 +29,7 @@ namespace JunkRace
         static readonly Vector3 TrailerHitchAnchor = new Vector3(0f, -0.13f, 1.53f);
         UiPainter _Hud;
         string _Status;
+        float _StatusUntil;
         UiText _Hint;
         InputAction _HitchInput, _LoadInput, _UnloadInput, _WithdrawInput;
         public event Action Changed;
@@ -434,7 +437,7 @@ namespace JunkRace
                 _Hitch.connectedBody = null;
                 Destroy(_Hitch);
                 _Hitch = null;
-                _Status = "Прицеп отцеплен";
+                SetStatus("Прицеп отцеплен");
                 Changed?.Invoke();
                 return;
             }
@@ -449,7 +452,7 @@ namespace JunkRace
             _Hitch.connectedAnchor = new Vector3(0f, 0f, -1.35f);
             _Hitch.xMotion = _Hitch.yMotion = _Hitch.zMotion = ConfigurableJointMotion.Locked;
             _Hitch.angularXMotion = _Hitch.angularYMotion = _Hitch.angularZMotion = ConfigurableJointMotion.Free;
-            _Status = "Прицеп сцеплен";
+            SetStatus("Прицеп сцеплен");
             Changed?.Invoke();
         }
 
@@ -460,17 +463,17 @@ namespace JunkRace
                 (part.Vehicle != null && part.Vehicle.RootPart != part)) return;
             if (part.Vehicle != null && !EmptyHull(part))
             {
-                _Status = "Сначала снимите детали с корпуса";
+                SetStatus("Сначала снимите детали с корпуса");
                 return;
             }
             if (UsedCapacity() + Units(part) > Capacity)
             {
-                _Status = "Прицеп заполнен";
+                SetStatus("Прицеп заполнен");
                 return;
             }
             World.ServerRelease(player.ClientId, null, Vector3.zero);
             LoadPart(part);
-            _Status = $"Груз: {UsedCapacity()} / {Capacity}";
+            SetStatus($"Груз: {UsedCapacity()} / {Capacity}");
             Changed?.Invoke();
         }
 
@@ -514,7 +517,7 @@ namespace JunkRace
                 _Trailer.mass -= part.Mass;
             }
             _Cargo.Clear();
-            _Status = $"В гараже: {_Storage.Count}";
+            SetStatus($"В гараже: {_Storage.Count}");
             Changed?.Invoke();
         }
 
@@ -524,7 +527,7 @@ namespace JunkRace
             var part = _Storage[^1];
             _Storage.RemoveAt(_Storage.Count - 1);
             ReleaseStoredPart(part);
-            _Status = $"Выдано: {part.DisplayName}";
+            SetStatus($"Выдано: {part.DisplayName}");
             Changed?.Invoke();
             if (Authority.IsAuthority) Restock();
         }
@@ -681,6 +684,13 @@ namespace JunkRace
             }
         }
 
+        void SetStatus(string text)
+        {
+            _Status = text;
+            // Всплывающий статус гаснет через 3 с (unscaled — не зависит от паузы).
+            _StatusUntil = string.IsNullOrEmpty(text) ? 0f : Time.unscaledTime + StatusSeconds;
+        }
+
         string GetHint()
         {
             if (_Trailer == null || OpenWorldEntry.MenuOpen || World.Local is not PlayerController player) return "";
@@ -690,6 +700,12 @@ namespace JunkRace
                 return $"U — разгрузить прицеп   I — взять из гаража ({_Storage.Count})";
             if (Near(player.transform.position, _Trailer.position))
                 return $"Y — положить деталь в прицеп ({UsedCapacity()}/{Capacity})";
+            if (Time.unscaledTime >= _StatusUntil)
+            {
+                // Лимит вышел — не держим текст в памяти, чтобы не мигал после паузы.
+                if (_Status != null) { _Status = null; _StatusUntil = 0f; }
+                return "";
+            }
             return _Status ?? "";
         }
     }

@@ -334,6 +334,7 @@ namespace JunkRace.EditorTools
         public static GameObject Attach(GameObject model, Transform owner, Vector3 center, Vector3 size, bool keepProportions = false,
                                         Quaternion? preRotation = null, bool flat = false, bool preserveFacing = false)
         {
+            EnsureReadable(model);
             Quaternion pre = preRotation ?? Quaternion.identity;
             // Контейнер: поворот и масштаб подгонки — на нём, а у самой модели остаётся
             // свой импортный поворот (у моделей из Blender ось Z вверх) и масштаб.
@@ -415,6 +416,7 @@ namespace JunkRace.EditorTools
         /// </summary>
         public static GameObject AttachWheel(GameObject model, Transform pivot, float diameter, float visualYaw = 0f)
         {
+            EnsureReadable(model);
             var go = new GameObject("Модель");
             go.transform.SetParent(pivot, false);
             var inst = (GameObject)PrefabUtility.InstantiatePrefab(model, go.transform);
@@ -515,6 +517,21 @@ namespace JunkRace.EditorTools
         }
 
         static float Safe(float want, float have) => have > 1e-4f ? want / have : 1f;
+
+        /// <summary>
+        /// Меш должен читаться: иначе GetVertices молча вернёт пустоту, габариты обнулятся
+        /// и модель схлопывается в невидимку (так делала новые кучи).
+        /// </summary>
+        public static void EnsureReadable(GameObject model)
+        {
+            if (model == null) return;
+            string path = UnityEditor.AssetDatabase.GetAssetPath(model);
+            if (UnityEditor.AssetImporter.GetAtPath(path) is UnityEditor.ModelImporter mi && !mi.isReadable)
+            {
+                mi.isReadable = true;
+                mi.SaveAndReimport();
+            }
+        }
 
         /// <summary>Габариты всех мешей объекта в координатах owner.</summary>
         /// <summary>
