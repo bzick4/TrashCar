@@ -1176,26 +1176,16 @@ namespace JunkRace
             while (pos.y > 3f) Run(main, 60f, RandRange(-20f, 20f), -Mathf.Min(pos.y - 1f, RandRange(8f, 12f)));
         }
 
-        /// <summary>
-        /// Трасса обучения: один лес без рек и развилок, ~1 км — на собранной из хлама машине
-        /// это около 2–2,5 минут. Куски — все лесные по разу, чтобы попробовать и слалом, и брёвна, и горки.
-        /// </summary>
+        /// <summary>Короткий учебный заезд: один лес, слалом, брёвна и горки.</summary>
         void TutorialForest()
         {
-            riverInSection = true;   // без рек
-            Run(main, 20f, RandRange(-20f, 20f), -Mathf.Min(pos.y, 1f), ForestWidth);
-            ForestRoadChunk();
-            ForestSweep();
+            riverInSection = true;
+            Run(main, 20f, RandRange(-12f, 12f), -Mathf.Min(pos.y, 1f), ForestWidth);
+            Run(main, 45f, 0f, 0f, ForestWidth);
             ForestSlalom();
-            ForestRoadChunk();
             ForestLogs();
-            ForestSweep();
+            Run(main, 42f, RandRange(-25f, 25f), 0f, ForestWidth + 2f);
             ForestHills();
-            ForestRoadChunk();
-            // +40%: обучение проходили и пешком — пусть заезд будет заметнее.
-            ForestSlalom();
-            ForestRoadChunk();
-            ForestSweep();
         }
 
         // ---------------- Куски леса ----------------

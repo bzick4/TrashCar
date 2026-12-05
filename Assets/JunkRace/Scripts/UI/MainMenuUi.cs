@@ -88,7 +88,7 @@ namespace JunkRace
 
         // Анимированные иконки главного экрана (колесо у «Соло», куча у «Кооп»).
         MenuIconFx fx;
-        Ui.UiButton soloButton, coopButton;
+        Ui.UiButton openWorldButton, coopButton;
 
         void Start()
         {
@@ -268,12 +268,12 @@ namespace JunkRace
 
         void LateUpdate()
         {
-            if (fx == null || !fx.Available || screen != Screen.Main || soloButton == null || coopButton == null) return;
-            Rect solo = InLayer(soloButton.Rect), coop = InLayer(coopButton.Rect);
+            if (fx == null || !fx.Available || screen != Screen.Main || openWorldButton == null || coopButton == null) return;
+            Rect openWorld = InLayer(openWorldButton.Rect), coop = InLayer(coopButton.Rect);
             Vector2 mouse = Mouse.current != null ? Mouse.current.position.ReadValue() : Vector2.zero;
-            fx.WheelHovered = !fx.Busy && RectTransformUtility.RectangleContainsScreenPoint(soloButton.Rect, mouse, null);
+            fx.WheelHovered = !fx.Busy && RectTransformUtility.RectangleContainsScreenPoint(openWorldButton.Rect, mouse, null);
             fx.PileHovered = !fx.Busy && RectTransformUtility.RectangleContainsScreenPoint(coopButton.Rect, mouse, null);
-            fx.Draw(solo, coop);
+            fx.Draw(openWorld, coop);
         }
 
         /// <summary>Прямоугольник элемента в координатах слоя анимаций (от левого верхнего угла, y вниз).</summary>
@@ -304,7 +304,7 @@ namespace JunkRace
         {
             built = screen;
             refreshers.Clear();
-            soloButton = coopButton = null;
+            openWorldButton = coopButton = null;
             Ui.Clear(mainArea);
             Ui.Clear(panelContent);
             bool main = screen == Screen.Main;
@@ -422,11 +422,12 @@ namespace JunkRace
 
             bool Busy() => fx != null && fx.Available && fx.Busy;
 
-            Ui.Button(area, "Свободный мир", null, Ui.Big, () =>
+            openWorldButton = Ui.Button(area, "Свободный мир", null, Ui.Big, () =>
             {
                 if (Busy()) return;
-                message = null;
-                Show(Screen.OpenWorld);
+                void Open() { message = null; Show(Screen.OpenWorld); }
+                if (fx != null && fx.Available) fx.LaunchWheel(Open);
+                else Open();
             }, MainButtonWidth);
             Ui.Space(area, 8f);
 
@@ -440,14 +441,6 @@ namespace JunkRace
             }, MainButtonWidth);
             Ui.Space(area, 8f);
 
-            soloButton = Ui.Button(area, "Одиночный заезд", "solo", Ui.Big, () =>
-            {
-                if (Busy()) return;
-                void Open() { raceForCoop = false; message = null; Show(Screen.Race); }
-                if (fx != null && fx.Available) fx.LaunchWheel(Open);
-                else Open();
-            }, MainButtonWidth);
-            Ui.Space(area, 8f);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             // Только для разработки: в обычной сборке игры кнопки нет.
             Ui.Button(area, "Тест-комната", "wrench", Ui.Big, () => { if (!Busy()) GameSession.StartDevRoom(); }, MainButtonWidth);

@@ -333,19 +333,19 @@ namespace JunkRace
         int used;
 
         /// <summary>
-        /// Нарисовать кадр. soloButton, coopButton — прямоугольники кнопок в координатах слоя (y вниз).
+        /// Нарисовать кадр. wheelButton, coopButton — прямоугольники кнопок в координатах слоя (y вниз).
         /// Зовётся каждый кадр после Update.
         /// </summary>
-        public void Draw(Rect soloButton, Rect coopButton)
+        public void Draw(Rect wheelButton, Rect coopButton)
         {
             if (!Available || Layer == null) return;
             used = 0;
 
             // Иконка размером с высоту кнопки, центр — на её правом краю (наполовину заходит на кнопку).
-            WheelSize = soloButton.height * 1.0f;
+            WheelSize = wheelButton.height * 1.0f;
             float pileH = coopButton.height * 0.85f;
             PileSize = new Vector2(pileH * 150f / 93f, pileH);
-            wheelCenter = new Vector2(soloButton.xMax - WheelSize * 0.05f, soloButton.center.y);
+            wheelCenter = new Vector2(wheelButton.xMax - WheelSize * 0.05f, wheelButton.center.y);
             pileCenter = new Vector2(coopButton.xMax + PileSize.x * 0.05f, coopButton.center.y);
 
             Put(backdrop, wheelCenter + new Vector2(0f, WheelSize * 0.0f), new Vector2(WheelSize * 1.7f, WheelSize * 1.6f), 0f, Vector2.one, 1f);
