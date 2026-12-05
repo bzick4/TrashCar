@@ -175,7 +175,7 @@ namespace JunkRace
             var t = img.GetComponentInChildren<UiText>(true);
             if (t.text != text) t.text = text;
             int size = Mathf.RoundToInt(fontSize * Scale);
-            if (t.fontSize != size) t.fontSize = size;
+            Ui.FitButtonText(t, size);
             return clicked.Remove(b);
         }
 
@@ -265,7 +265,7 @@ namespace JunkRace
                     b.onClick.AddListener(() => clicked.Add(b));
                     buttons.Add(b);
                     var label = Ui.Label(rt, "", skin.FontSize, skin.TextColor, true, TextAnchor.MiddleCenter);
-                    Ui.Stretch(label.rectTransform);
+                    Ui.Stretch(label.rectTransform, 14f, 5f, 14f, 5f);
                     g = img;
                     break;
                 }

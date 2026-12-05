@@ -84,6 +84,7 @@ namespace JunkRace
                 _Terrain.materialTemplate = Own(new Material(_Art.TerrainShader));
 
             BuildRoads();
+            BuildRoadTunnels();
             BuildWater();
             BuildYardFence();
             PlaceYards(world);
@@ -454,6 +455,59 @@ namespace JunkRace
             }
         }
 
+        Vector2 RegionalEntrance(int region)
+        {
+            if (!Layout.Natural) return -IslandLayout.Axis(region);
+            var road = Layout.Roads[region + 2];
+            return (road[Mathf.Max(0, road.Length - 5)] - road[road.Length - 1]).normalized;
+        }
+
+        internal Vector2 RegionalStockPoint(int region, int slot)
+        {
+            Vector2 forward = RegionalEntrance(region);
+            Vector2 right = new Vector2(forward.y, -forward.x);
+            return Layout.RegionalYard(region) + right * ((slot % 2 == 0 ? -1f : 1f) * (4f + (slot / 2 % 3) * 3f))
+                + forward * (3f - slot / 6 * 3f);
+        }
+
+        internal List<JunkPile>[] BuildRegionalYards(List<JunkPile> templates)
+        {
+            var result = new List<JunkPile>[4];
+            var material = MaterialFor(new Color(0.51f, 0.44f, 0.34f));
+            for (int region = 0; region < result.Length; region++)
+            {
+                var center = Layout.RegionalYard(region);
+                Vector2 forward = RegionalEntrance(region);
+                Vector2 right = new Vector2(forward.y, -forward.x);
+                Vector3 facing = new Vector3(forward.x, 0f, forward.y);
+                Vector3 sideways = new Vector3(right.x, 0f, right.y);
+                result[region] = new List<JunkPile>(2);
+
+                void Fence(Vector2 point, Vector3 normal, float length)
+                {
+                    BuildFenceSide($"Региональная свалка {region + 1} · забор", GroundPoint(point),
+                        normal, length, 2f, 0.2f, material);
+                }
+
+                Fence(center - forward * 14f, facing, 28f);
+                Fence(center - right * 14f, sideways, 28f);
+                Fence(center + right * 14f, -sideways, 28f);
+                Fence(center + forward * 14f - right * 9.5f, -facing, 9f);
+                Fence(center + forward * 14f + right * 9.5f, -facing, 9f);
+                for (int j = 0; j < 2 && templates.Count > 0; j++)
+                {
+                    Vector2 point = center - forward * 8.5f + right * (j == 0 ? -8.5f : 8.5f);
+                    var clone = Instantiate(templates[(region * 2 + j) % templates.Count], GroundPoint(point),
+                        Quaternion.LookRotation(facing), transform);
+                    clone.name = $"Региональная свалка {region + 1} · куча {j + 1}";
+                    clone.ClearStash();
+                    clone.transform.localScale *= 0.7f;
+                    result[region].Add(clone);
+                }
+            }
+            return result;
+        }
+
         internal Vector3 GroundPoint(Vector2 point)
         {
             var position = new Vector3(point.x, 0f, point.y);
@@ -466,7 +520,7 @@ namespace JunkRace
             // Деревья и камни — тяжёлые объекты: не строим все сразу, а грузим чанками
             // вокруг игроков. Размещение в чанке детерминировано (seed + его координаты).
             _ScenerySeed = seed;
-            StreamScenery();
+            StartCoroutine(SceneryStream());
         }
 
         // ---------------- Потоковая загрузка декораций ----------------
@@ -479,63 +533,73 @@ namespace JunkRace
 
         readonly Dictionary<long, GameObject> _SceneryChunks = new();
         int _ScenerySeed;
-        float _SceneryStreamTimer;
+        int _SmallDecorLayer = -1, _TreeDecorLayer = -1;
+        Vector2 _LastSceneryCenter;
+        bool _SceneryCentered;
+        readonly List<long> _SceneryToRemove = new();
 
-        void Update()
+        System.Collections.IEnumerator SceneryStream()
         {
-            _SceneryStreamTimer -= Time.deltaTime;
-            if (_SceneryStreamTimer > 0f) return;
-            _SceneryStreamTimer = SceneryStreamStep;
-            StreamScenery();
+            var wait = new WaitForSeconds(SceneryStreamStep);
+            while (true)
+            {
+                yield return wait;
+                StreamScenery();
+            }
         }
 
-        internal void PrepareSpawnScenery() => StreamScenery();
-
-        void StreamScenery()
+        internal void ApplySceneryCulling(Camera camera, StylizedAtmosphere atmosphere)
         {
-            // Ориентиры — все игроки: у хоста это все участники (физика коллизий общая),
-            // у клиента — свой аватар и телепортированные позиции чужих.
-            var centers = new List<Vector2>();
-            foreach (var avatar in World.All())
-            {
-                if (avatar is not Component c) continue;
-                var p = c.transform.position;
-                centers.Add(new Vector2(p.x, p.z));
-            }
-            if (centers.Count == 0) centers.Add(Vector2.zero);
+            _SmallDecorLayer = LayerMask.NameToLayer("JR_DecorSmall");
+            _TreeDecorLayer = LayerMask.NameToLayer("JR_DecorTrees");
+            if (camera == null) return;
+            float scale = TouchControls.TouchMode ? 0.78f : 1f;
+            var distances = camera.layerCullDistances;
+            if (_SmallDecorLayer >= 0) distances[_SmallDecorLayer] = atmosphere.SmallCullDistance * scale;
+            if (_TreeDecorLayer >= 0) distances[_TreeDecorLayer] = atmosphere.TreeCullDistance * scale;
+            camera.layerCullDistances = distances;
+            camera.layerCullSpherical = true;
+        }
 
-            int range = Mathf.CeilToInt(SceneryUnloadRadius / SceneryChunkSize);
-            var wanted = new HashSet<long>();
+        internal void PrepareSpawnScenery() => StreamScenery(force: true);
 
-            foreach (var center in centers)
+        void StreamScenery(bool force = false)
+        {
+            // У потокового декора коллайдеры выключены. Каждый клиент загружает только своё окружение.
+            Vector2 center = Layout.MainYard;
+            if (World.Local is Component local)
             {
-                int cx0 = Mathf.FloorToInt((center.x - SceneryLoadRadius) / SceneryChunkSize);
-                int cz0 = Mathf.FloorToInt((center.y - SceneryLoadRadius) / SceneryChunkSize);
-                int cx1 = Mathf.FloorToInt((center.x + SceneryLoadRadius) / SceneryChunkSize);
-                int cz1 = Mathf.FloorToInt((center.y + SceneryLoadRadius) / SceneryChunkSize);
-                for (int cx = cx0; cx <= cx1; cx++)
-                    for (int cz = cz0; cz <= cz1; cz++)
-                    {
-                        var key = ChunkKey(cx, cz);
-                        if (!wanted.Add(key) || _SceneryChunks.ContainsKey(key)) continue;
-                        if ((ChunkCenter(cx, cz) - center).magnitude > SceneryLoadRadius + SceneryChunkSize) continue;
-                        LoadSceneryChunk(cx, cz, key);
-                    }
+                Vector3 position = local.transform.position;
+                center = new Vector2(position.x, position.z);
             }
 
-            // Выгрузка: чанк дальше радиуса выгрузки от ВСЕХ игроков.
-            if (_SceneryChunks.Count == 0) return;
-            var remove = new List<long>();
+            const float moveThresholdSquared = 16f * 16f;
+            if (!force && _SceneryCentered && (center - _LastSceneryCenter).sqrMagnitude < moveThresholdSquared) return;
+            _SceneryCentered = true;
+            _LastSceneryCenter = center;
+
+            const float loadSquared = 720f * 720f;
+            const float unloadSquared = SceneryUnloadRadius * SceneryUnloadRadius;
+            int cx0 = Mathf.FloorToInt((center.x - SceneryLoadRadius) / SceneryChunkSize);
+            int cz0 = Mathf.FloorToInt((center.y - SceneryLoadRadius) / SceneryChunkSize);
+            int cx1 = Mathf.FloorToInt((center.x + SceneryLoadRadius) / SceneryChunkSize);
+            int cz1 = Mathf.FloorToInt((center.y + SceneryLoadRadius) / SceneryChunkSize);
+            for (int cx = cx0; cx <= cx1; cx++)
+            for (int cz = cz0; cz <= cz1; cz++)
+            {
+                var key = ChunkKey(cx, cz);
+                if (_SceneryChunks.ContainsKey(key) ||
+                    (ChunkCenter(cx, cz) - center).sqrMagnitude > loadSquared) continue;
+                LoadSceneryChunk(cx, cz, key);
+            }
+
+            _SceneryToRemove.Clear();
             foreach (var pair in _SceneryChunks)
             {
                 Unpack(pair.Key, out int cx, out int cz);
-                var at = ChunkCenter(cx, cz);
-                bool near = false;
-                foreach (var center in centers)
-                    if ((at - center).magnitude <= SceneryUnloadRadius) { near = true; break; }
-                if (!near) remove.Add(pair.Key);
+                if ((ChunkCenter(cx, cz) - center).sqrMagnitude > unloadSquared) _SceneryToRemove.Add(pair.Key);
             }
-            foreach (var key in remove)
+            foreach (var key in _SceneryToRemove)
             {
                 Destroy(_SceneryChunks[key]);
                 _SceneryChunks.Remove(key);
@@ -589,7 +653,7 @@ namespace JunkRace
                     bool nearYard = false;
                     for (int yard = 0; yard < 4; yard++)
                         nearYard |= (p - Layout.RegionalYard(yard)).sqrMagnitude < 60f * 60f;
-                    if (nearYard || ridge && (Layout.RoadDistance(p, out _) < 88f || Layout.RailClearance(p) < 75f)) continue;
+                    if (nearYard || NearRoadTunnel(p, ridge ? 56f : 30f) || ridge && (Layout.RoadDistance(p, out _) < 88f || Layout.RailClearance(p) < 75f)) continue;
                 }
                 else if (ridge && Mathf.Min(Mathf.Abs(p.x), Mathf.Abs(p.y)) < 85f) continue;
                 float rampClearance = ridge ? 90f : 48f;
@@ -611,7 +675,9 @@ namespace JunkRace
                 var model = models[random.Next(models.Length)];
                 float angle = random.Next(360);
                 if (!roadside) SelectEnvironmentProp(biome, i, cx, cz, ridge, ref model, ref targetHeight);
-                PlaceEnvironmentProp(model, root.transform, position, angle, targetHeight);
+                int renderLayer = ridge ? -1 : targetHeight < 4.5f ? _SmallDecorLayer :
+                    biome == RaceBiome.Forest || biome == RaceBiome.Snow ? _TreeDecorLayer : -1;
+                PlaceEnvironmentProp(model, root.transform, position, angle, targetHeight, renderLayer, embedOnSlope: ridge);
             }
         }
 

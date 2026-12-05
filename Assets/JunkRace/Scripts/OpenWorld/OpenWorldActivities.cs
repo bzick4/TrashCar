@@ -35,7 +35,7 @@ namespace JunkRace
         bool _Racing;
         public string Message { get; private set; }
         /// <summary>Когда гаснет всплывающее сообщение, с (unscaled). 0 — показывать не нужно.</summary>
-        float _MessageUntil;
+        Coroutine _MessageExpiry;
 
         readonly struct Jump
         {
@@ -314,19 +314,15 @@ namespace JunkRace
             if (_Hud != null) _Hud.text = message;
             // Всплывающее сообщение гаснет через 3 с (результат прыжка, отсчёт и т.п.).
             // Unscaled: не зависят от паузы (timeScale = 0) и надёжнее Invoke.
-            _MessageUntil = string.IsNullOrEmpty(message) ? 0f : Time.unscaledTime + MessageSeconds;
+            if (_MessageExpiry != null) StopCoroutine(_MessageExpiry);
+            _MessageExpiry = string.IsNullOrEmpty(message) ? null : StartCoroutine(ExpireMessage());
         }
 
-        void Update()
+        IEnumerator ExpireMessage()
         {
-            if (_MessageUntil <= 0f || Time.unscaledTime < _MessageUntil) return;
-            ClearMessage();
-        }
-
-        void ClearMessage()
-        {
-            _MessageUntil = 0f;
-            if (Message == null && (_Hud == null || string.IsNullOrEmpty(_Hud.text))) return;
+            yield return new WaitForSecondsRealtime(MessageSeconds);
+            _MessageExpiry = null;
+            if (Message == null && (_Hud == null || string.IsNullOrEmpty(_Hud.text))) yield break;
             Message = null;
             if (_Hud != null) _Hud.text = "";
             // Кооп: убрать сообщение и у клиентов.

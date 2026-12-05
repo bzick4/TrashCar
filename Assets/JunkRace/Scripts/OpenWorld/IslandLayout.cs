@@ -8,7 +8,8 @@ namespace JunkRace
     {
         public enum SurfaceKind { Dirt, Sand, Snow, Rock, Mud, Ice, ShallowWater, Ford }
 
-        public const int Version = 4;
+        public const int Version = 5;
+        const int BalancedVersion = 4;
         const int VariedVersion = 3;
         const int FirstNaturalVersion = 2;
         public const int LegacyVersion = 1;
@@ -35,6 +36,10 @@ namespace JunkRace
         readonly float _CoastDetailPhase;
         readonly float _ReliefScale;
         readonly Vector2 _LayoutWave;
+        readonly RaceBiome[] _RegionBiomes = { RaceBiome.Forest, RaceBiome.Desert, RaceBiome.Mountains, RaceBiome.Snow };
+        readonly Vector2 _MountainAxis = Vector2.left, _SnowAxis = Vector2.down;
+        readonly float _RiverShift, _ShoreBays;
+        readonly float _RiverScale = 1f, _BiomeWarp = 420f;
         public Vector2 LakeCenter { get; }
         public Vector2 MainYard { get; private set; }
         public float MainYardHeight { get; private set; }
@@ -67,22 +72,43 @@ namespace JunkRace
                 _ReliefScale = Range(0.76f, 1.26f);
                 _LayoutWave = new Vector2(Range(0f, 2f * Mathf.PI), Range(0f, 2f * Mathf.PI));
             }
+            if (version >= Version)
+            {
+                for (int i = _RegionBiomes.Length - 1; i > 0; i--)
+                {
+                    int j = random.Next(i + 1);
+                    (_RegionBiomes[i], _RegionBiomes[j]) = (_RegionBiomes[j], _RegionBiomes[i]);
+                }
+                _MountainAxis = Axis(YardIndexForBiome(RaceBiome.Mountains));
+                _SnowAxis = Axis(YardIndexForBiome(RaceBiome.Snow));
+                _BiomeWarp = 600f + 140f * (float)random.NextDouble();
+                _ShoreBays = 60f + 80f * (float)random.NextDouble();
+                _RiverShift = Mathf.Lerp(-65f, 65f, (float)random.NextDouble());
+                _RiverScale = Mathf.Lerp(0.74f, 1.16f, (float)random.NextDouble());
+            }
             if (Natural)
             {
                 LakeCenter += new Vector2(360f, 185f);
+                for (int i = 0; i < _RegionalYardPositions.Length; i++)
+                    _RegionalYardPositions[i] = VaryLayoutPoint(Yards[i]);
                 BuildNaturalLayout();
-                if (version >= 4)
+                if (version >= BalancedVersion)
                 {
                     BalanceBiomes();
                     PlaceMainYard(seed);
                 }
             }
+            else
+                for (int i = 0; i < _RegionalYardPositions.Length; i++)
+                    _RegionalYardPositions[i] = Axis(i) * RegionalYardDistance;
         }
 
         public float RiverZ(float x) => Natural
-            ? 300f + 71f * Mathf.Sin(x * 0.0037f + _CoastPhase) + 46f * Mathf.Sin(x * 0.007f - 0.8f)
+            ? 300f + _RiverShift + _RiverScale * (71f * Mathf.Sin(x * 0.0037f + _CoastPhase) + 46f * Mathf.Sin(x * 0.007f - 0.8f))
             : 141f + 19f * Mathf.Sin(x * 0.007f + _CoastPhase);
-        public Vector2 RegionalYard(int index) => Natural ? VaryLayoutPoint(Yards[index]) : Axis(index) * RegionalYardDistance;
+        readonly Vector2[] _RegionalYardPositions = new Vector2[4];
+        public Vector2 RegionalYard(int index) => _RegionalYardPositions[index];
+        public int YardIndexForBiome(RaceBiome biome) => System.Array.IndexOf(_RegionBiomes, biome);
 
         /// <summary>
         /// Каскадёрские площадки по биомам: точка вылета и направление прыжка.
@@ -175,6 +201,10 @@ namespace JunkRace
 
         public RaceBiome Biome(Vector2 point)
         {
+            // У каждой региональной свалки свой биом, даже когда граница проходит через её окрестности.
+            for (int i = 0; i < _RegionalYardPositions.Length; i++)
+                if ((point - _RegionalYardPositions[i]).sqrMagnitude <= 33f * 33f)
+                    return _RegionBiomes[i];
             if (Natural) return NaturalBiome(point);
             Vector2 distorted = point + new Vector2(Noise(point, 0.0014f) - 0.5f, Noise(point, 0.0011f) - 0.5f) * 170f;
             if (Mathf.Abs(distorted.x) >= Mathf.Abs(distorted.y))
@@ -191,10 +221,11 @@ namespace JunkRace
             float coast = 1550f + 150f * Mathf.Sin(angle * 3f + _CoastPhase)
                 + 100f * Mathf.Cos(angle * 5f - _CoastPhase);
             if (_Varied)
-                coast += 175f * Mathf.Cos(angle * 2f + _CoastDetailPhase);
+                coast += 175f * Mathf.Cos(angle * 2f + _CoastDetailPhase)
+                    + _ShoreBays * Mathf.Sin(angle * 4f + _CoastPhase + _CoastDetailPhase);
             float land = 21f + 44f * Noise(point, 0.0017f) + 10f * Noise(point, 0.008f);
-            float west = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-180f, -1050f, point.x));
-            float south = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-220f, -1100f, point.y));
+            float west = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(180f, 1050f, Vector2.Dot(point, _MountainAxis)));
+            float south = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(220f, 1100f, Vector2.Dot(point, _SnowAxis)));
             land += (west * (35f + 140f * Noise(point, 0.0012f)) + south * 47f) * _ReliefScale;
             float coastBlend = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(coast - 180f, coast + 190f, coastPoint.magnitude));
             float height = Mathf.Lerp(land, SeaLevel - 22f, coastBlend);

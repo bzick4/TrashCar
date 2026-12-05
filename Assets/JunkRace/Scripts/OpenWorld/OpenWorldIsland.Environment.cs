@@ -41,13 +41,23 @@ namespace JunkRace
             }
         }
 
+        internal bool BlocksStockSpawn(Vector2 point) => TryHangarStockExit(point, out _);
+
+        bool TryHangarStockExit(Vector2 point, out float exitZ)
+        {
+            exitZ = point.y;
+            if (_HangarBounds is not Bounds bounds) return false;
+            bounds.Expand(new Vector3(4f, 0f, 4f));
+            if (point.x < bounds.min.x || point.x > bounds.max.x ||
+                point.y < bounds.min.z || point.y > bounds.max.z) return false;
+            exitZ = bounds.max.z + 1f;
+            return true;
+        }
+
         internal Vector3 KeepPartSpawnOutsideHangar(Vector3 position)
         {
-            if (_HangarBounds is not Bounds bounds) return position;
-            bounds.Expand(new Vector3(4f, 0f, 4f));
-            if (position.x >= bounds.min.x && position.x <= bounds.max.x &&
-                position.z >= bounds.min.z && position.z <= bounds.max.z)
-                position.z = bounds.max.z + 1f;
+            if (TryHangarStockExit(new Vector2(position.x, position.z), out float exitZ))
+                position.z = exitZ;
             return position;
         }
 
@@ -100,7 +110,7 @@ namespace JunkRace
             {
                 var at = new Vector2(random.Next(-1150, 1151), random.Next(-1150, 1151));
                 float road = Layout.RoadDistance(at, out _);
-                if (road < 30f || road > 115f || Layout.MainYardDistance(at) < 175f) continue;
+                if (road < 30f || road > 115f || Layout.MainYardDistance(at) < 175f || NearRoadTunnel(at, 55f)) continue;
                 if (_FreeJumpRamps.Exists(other => (other - at).sqrMagnitude < 130f * 130f)) continue;
                 if (stunts.Exists(site => (site.at - at).sqrMagnitude < 70f * 70f) ||
                     (IslandLayout.Quarry - at).sqrMagnitude < 85f * 85f) continue;
@@ -201,7 +211,7 @@ namespace JunkRace
                 position.y = _Terrain.SampleHeight(position) + HeightOrigin;
                 if (position.y < IslandLayout.RiverLevel - 1f) continue;
                 var stone = Layout.Biome(point) == RaceBiome.Snow ? _Art.WinterRiverStones : _Art.RiverStones;
-                PlaceEnvironmentProp(stone, parent, position, bank * 13f, 0.7f);
+                PlaceEnvironmentProp(stone, parent, position, bank * 13f, 0.7f, _SmallDecorLayer);
             }
         }
 
@@ -209,23 +219,35 @@ namespace JunkRace
         {
             if (_Art == null || _Art.Forest == null || _Art.Forest.Length == 0) return;
             var random = new System.Random(_ScenerySeed ^ (cx * 374761393) ^ (cz * 668265263));
-            for (int i = 0; i < 80; i++)
+            const int cells = 9;
+            for (int i = 0; i < cells * cells; i++)
             {
-                var p = new Vector2((cx + (float)random.NextDouble()) * SceneryChunkSize,
-                    (cz + (float)random.NextDouble()) * SceneryChunkSize);
-                if (Layout.Biome(p) != RaceBiome.Forest || Layout.MainYardDistance(p) < 145f ||
+                var p = new Vector2((cx + (i % cells + (float)random.NextDouble()) / cells) * SceneryChunkSize,
+                    (cz + (i / cells + (float)random.NextDouble()) / cells) * SceneryChunkSize);
+                var biome = Layout.Biome(p);
+                var trees = biome == RaceBiome.Snow ? _Art.Snow : _Art.Forest;
+                if ((biome != RaceBiome.Forest && biome != RaceBiome.Snow) || trees == null || trees.Length == 0 ||
+                    Layout.MainYardDistance(p) < 145f || NearRoadTunnel(p, 30f) ||
                     Layout.RoadDistance(p, out _) < 26f || Layout.RailClearance(p) < 26f ||
                     Mathf.Abs(p.y - Layout.RiverZ(p.x)) < 38f ||
                     (p - Layout.LakeCenter).sqrMagnitude < 115f * 115f ||
-                    (p - Layout.RegionalYard(0)).sqrMagnitude < 70f * 70f ||
+                    NearRegionalYard(p) ||
                     _FreeJumpRamps.Exists(at => (p - at).sqrMagnitude < 48f * 48f)) continue;
                 var position = GroundPoint(p);
                 var uv = (p + Vector2.one * IslandLayout.HalfSize) / (IslandLayout.HalfSize * 2f);
                 float slope = _Terrain.terrainData.GetSteepness(uv.x, uv.y);
-                if (position.y < 31f || slope < 8f || slope > 43f) continue;
-                PlaceEnvironmentProp(_Art.Forest[random.Next(_Art.Forest.Length)], parent, position,
-                    random.Next(360), Mathf.Lerp(4.5f, 10f, (float)random.NextDouble()));
+                float grove = Mathf.PerlinNoise(p.x * 0.012f + (_ScenerySeed & 1023), p.y * 0.012f);
+                if (position.y < IslandLayout.LakeLevel + 2f || slope > 43f || grove < 0.32f) continue;
+                PlaceEnvironmentProp(trees[random.Next(trees.Length)], parent, position,
+                    random.Next(360), Mathf.Lerp(4.5f, 10f, (float)random.NextDouble()), _TreeDecorLayer);
             }
+        }
+
+        bool NearRegionalYard(Vector2 point)
+        {
+            for (int i = 0; i < 4; i++)
+                if ((Layout.RegionalYard(i) - point).sqrMagnitude < 70f * 70f) return true;
+            return false;
         }
 
         void SelectEnvironmentProp(RaceBiome biome, int index, int cx, int cz, bool ridge,
@@ -273,7 +295,7 @@ namespace JunkRace
 
         readonly System.Collections.Generic.Dictionary<Material, Material> _MattePropMaterials = new();
 
-        void PlaceEnvironmentProp(GameObject model, Transform parent, Vector3 position, float angle, float targetHeight)
+        void PlaceEnvironmentProp(GameObject model, Transform parent, Vector3 position, float angle, float targetHeight, int renderLayer, bool embedOnSlope = false)
         {
             if (model == null) return;
             var prop = PlaceModel(model, parent, position, Quaternion.Euler(0f, angle, 0f), Vector3.one);
@@ -281,6 +303,7 @@ namespace JunkRace
             if (renderers.Length == 0) { Destroy(prop); return; }
             foreach (var renderer in renderers)
             {
+                if (renderLayer >= 0) renderer.gameObject.layer = renderLayer;
                 var materials = renderer.sharedMaterials;
                 for (int i = 0; i < materials.Length; i++)
                 {
@@ -304,7 +327,17 @@ namespace JunkRace
             for (int i = 1; i < renderers.Length; i++) bounds.Encapsulate(renderers[i].bounds);
             float scale = targetHeight > 0f ? targetHeight / Mathf.Max(0.01f, bounds.size.y) : 1f;
             prop.transform.localScale *= scale;
-            prop.transform.position += Vector3.up * ((position.y - bounds.min.y - bounds.size.y * 0.045f) * scale);
+            float baseHeight = position.y;
+            if (embedOnSlope)
+            {
+                Vector3 half = bounds.extents * (scale * 0.8f);
+                Vector3 center = position + (bounds.center - position) * scale;
+                for (int x = -1; x <= 1; x++)
+                for (int z = -1; z <= 1; z++)
+                    baseHeight = Mathf.Min(baseHeight, GroundPoint(
+                        new Vector2(center.x + x * half.x, center.z + z * half.z)).y);
+            }
+            prop.transform.position += Vector3.up * ((position.y - bounds.min.y - bounds.size.y * 0.045f) * scale + baseHeight - position.y);
         }
 
         static GameObject PlaceModel(GameObject model, Transform parent, Vector3 position, Quaternion rotation, Vector3 scale)

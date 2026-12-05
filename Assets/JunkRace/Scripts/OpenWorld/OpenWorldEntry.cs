@@ -127,7 +127,8 @@ namespace JunkRace
             GameSession.Mode = GameMode.OpenWorld;
             var island = gameObject.AddComponent<OpenWorldIsland>();
             island.Build(_World);
-            gameObject.AddComponent<StylizedAtmosphere>();
+            var atmosphere = gameObject.AddComponent<StylizedAtmosphere>();
+            island.ApplySceneryCulling(Camera.main, atmosphere);
             Weather.BeginIsland(transform, island.Layout, _World.Seed);
             _DayNight = DayNightCycle.BeginIsland(transform, _World.Seed,
                 _World.HasSavedDayHour ? _World.DayHour : 9f, island.DayCycleMinutes);
@@ -228,9 +229,11 @@ namespace JunkRace
 
             Ui.Header(_SettingsPage, "Настройки");
             Ui.VolumeSliders(_SettingsPage, 520f);
+            Ui.TouchSensitivitySlider(_SettingsPage, 520f);
             Ui.Button(_SettingsPage, "Назад", "back", Ui.Small, () =>
             {
                 GameAudio.Save();
+                TouchControls.SaveSettings();
                 ShowPage(_MainPage);
             }, 420f);
 
@@ -316,7 +319,11 @@ namespace JunkRace
         void SetMenu(bool open)
         {
             if (_Menu == null || _Leaving) return;
-            if (!open && _SettingsPage.gameObject.activeSelf) GameAudio.Save();
+            if (!open && _SettingsPage.gameObject.activeSelf)
+            {
+                GameAudio.Save();
+                TouchControls.SaveSettings();
+            }
             if (open) ShowPage(_MainPage);
             MenuOpen = open;
             _Menu.gameObject.SetActive(open);

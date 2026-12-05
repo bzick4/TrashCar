@@ -283,7 +283,7 @@ namespace JunkRace
         {
             Vector2 warped = point + new Vector2(
                 Noise(point + new Vector2(317, -186), 0.0017f) - 0.5f,
-                Noise(point + new Vector2(-169, 341), 0.0017f) - 0.5f) * 420f;
+                Noise(point + new Vector2(-169, 341), 0.0017f) - 0.5f) * _BiomeWarp;
             float forest = ((warped - new Vector2(350, -50)) / new Vector2(940, 410)).sqrMagnitude;
             float desert = ((warped - new Vector2(265, 800)) / new Vector2(920, 655)).sqrMagnitude;
             float mountains = ((warped - new Vector2(-790, 155)) / new Vector2(610, 950)).sqrMagnitude;
@@ -300,7 +300,7 @@ namespace JunkRace
             return score.z <= score.w ? 2 : 3;
         }
 
-        RaceBiome NaturalBiome(Vector2 point) => (RaceBiome)(1 + BestBiome(BiomeScores(point) + _BiomeBias));
+        RaceBiome NaturalBiome(Vector2 point) => _RegionBiomes[BestBiome(BiomeScores(point) + _BiomeBias)];
 
         void BalanceBiomes()
         {

@@ -172,6 +172,7 @@ namespace JunkRace
             }
             var label = Ui.Label(tile, name, option == 0 ? 24 : 17, Ui.Cream, option == 0,
                 TextAnchor.MiddleCenter, wrap: true);
+            Ui.FitButtonText(label, option == 0 ? 24f : 17f);
             Ui.Stretch(label.rectTransform, 3f, option == 0 ? 3f : 93f, 3f, 2f);
             if (locked)
             {

@@ -14,9 +14,14 @@ namespace JunkRace
         const int Capacity = 8;
         /// <summary>Через сколько секунд само закрывается всплывающий статус прицепа/гаража.</summary>
         const float StatusSeconds = 3f;
-        /// <summary>Минимум свободных деталей каждого базового типа на свалке — до столько пополняем.</summary>
-        const int BaseReserve = 2;
         Vector3 _YardOrigin;
+        OpenWorldIsland _Island;
+        UiText _DiscoveryText;
+        GameObject _DiscoveryCard;
+        Coroutine _DiscoveryToast;
+        int _DiscoveredYards;
+        readonly Vector3[] _DiscoveryTargets = new Vector3[4];
+        readonly RaycastHit[] _DiscoveryHits = new RaycastHit[12];
         Vector3 Depot => _YardOrigin + new Vector3(15f, 0f, -39f);
         readonly Dictionary<string, Part> _Parts = new();
         readonly Dictionary<string, Part> _BaseTemplates = new();
@@ -42,6 +47,10 @@ namespace JunkRace
         {
             _World = world;
             _YardOrigin = island.Layout.MainYardOrigin;
+            _Island = island;
+            _DiscoveredYards = PlayerPrefs.GetInt(DiscoveryKey, 0);
+            for (int i = 0; i < _DiscoveryTargets.Length; i++)
+                _DiscoveryTargets[i] = island.GroundPoint(island.Layout.RegionalYard(i)) + Vector3.up * 2.6f;
             var parts = yard.GetComponentsInChildren<Part>(true);
             for (int i = 0; i < parts.Length; i++)
             {
@@ -93,6 +102,20 @@ namespace JunkRace
             prompt.sizeDelta = new Vector2(810f, 72f);
             Ui.Column(prompt, 2f);
             _Hint = Ui.Label(prompt, "", 21, Ui.Cream, false, shadow: true);
+            var card = Ui.Node("Новая свалка", hud);
+            card.anchorMin = card.anchorMax = new Vector2(0f, 1f);
+            card.pivot = new Vector2(0f, 1f);
+            card.anchoredPosition = new Vector2(24f, -24f);
+            card.sizeDelta = new Vector2(340f, 82f);
+            Ui.Plate(card, Ui.Load("hud/stats_panel"), new RectOffset(95, 100, 220, 145),
+                new Color(0.94f, 0.85f, 0.68f));
+            foreach (var graphic in card.GetComponentsInChildren<UnityEngine.UI.Graphic>(true))
+                graphic.raycastTarget = false;
+            _DiscoveryText = Ui.Label(card, "", 21, new Color(0.25f, 0.17f, 0.11f), true,
+                TextAnchor.MiddleCenter, wrap: true);
+            Ui.Stretch(_DiscoveryText.rectTransform, 16f, 10f, 16f, 10f);
+            _DiscoveryCard = card.gameObject;
+            _DiscoveryCard.SetActive(false);
             StartCoroutine(RefreshHint());
         }
 
@@ -114,7 +137,7 @@ namespace JunkRace
                 if (Mathf.Abs(point.x) < 9f || !island.Layout.Natural && Mathf.Abs(point.y) < 9f ||
                     new Rect(4f, -52f, 22f, 23f).Contains(point) ||
                     new Rect(-4f, -36f, 20f, 14f).Contains(point) ||
-                    (island.KeepPartSpawnOutsideHangar(_YardOrigin + new Vector3(point.x, 0f, point.y)).z != _YardOrigin.z + point.y)) continue;
+                    island.BlocksStockSpawn(island.Layout.MainYard + point)) continue;
                 bool obstructed = false;
                 foreach (var prop in props)
                 {
@@ -151,79 +174,158 @@ namespace JunkRace
                 slots.RemoveAll(point => (point - at).sqrMagnitude < 9f * 9f);
             }
 
-            var loose = new List<Part>();
-            foreach (var part in parts)
-                if (part.gameObject.activeInHierarchy && YardShuffle.IsLoose(part) && RegionalStockIndex(part) < 0)
-                    loose.Add(part);
-            for (int i = loose.Count - 1; i > 0; i--)
-            {
-                int other = random.Next(i + 1);
-                (loose[i], loose[other]) = (loose[other], loose[i]);
-            }
-
-            var visible = new HashSet<Part>();
-            void KeepVisible(System.Predicate<Part> matches, int count)
-            {
-                foreach (var part in loose)
-                    if (matches(part) && visible.Add(part) && --count == 0) break;
-            }
-            // На виду остаётся запас для сборки. Остальные детали можно найти в кучах.
-            KeepVisible(part => part is ChassisFrame, 6);
-            KeepVisible(part => part is not ChassisFrame && part.TryGetComponent<Vehicle>(out _), 6);
-            KeepVisible(part => part is WheelPart, 12);
-            KeepVisible(part => part is EnginePart, 4);
-            KeepVisible(part => part is SteeringPart, 4);
-            KeepVisible(part => part is SeatPart, 4);
-            foreach (var part in loose)
-            {
-                if (visible.Count >= 44) break;
-                visible.Add(part);
-            }
-
-            var regionalCount = new int[4];
+            var models = new List<List<Part>>();
+            var byName = new Dictionary<string, List<Part>>();
             foreach (var part in parts)
             {
-                int region = RegionalStockIndex(part);
-                if (region < 0 && !_BaseTemplates.ContainsKey(part.DisplayName))
-                    _BaseTemplates.Add(part.DisplayName, part);
                 if (!part.gameObject.activeInHierarchy || !YardShuffle.IsLoose(part)) continue;
-                var rotation = Quaternion.Euler(0f, random.Next(360), 0f);
-                if (region >= 0)
+                if (!byName.TryGetValue(part.DisplayName, out var copies))
                 {
-                    int slot = regionalCount[region]++;
-                    Vector2 at = island.Layout.RegionalYard(region) + new Vector2((slot % 5 - 2) * 4f, 6f + (slot / 5) * 4f);
-                    PutStock(part, island.GroundPoint(at), rotation);
-                    continue;
+                    copies = new List<Part>();
+                    byName.Add(part.DisplayName, copies);
+                    models.Add(copies);
                 }
+                copies.Add(part);
+                if (RegionalBiome(part) == RaceBiome.Random && !_BaseTemplates.ContainsKey(part.DisplayName))
+                    _BaseTemplates.Add(part.DisplayName, part);
+            }
 
-                if (piles.Count > 0 && (!visible.Contains(part) || slots.Count == 0))
+            var regionalPiles = island.BuildRegionalYards(piles);
+            var stock = new[] { new List<Part>(), new List<Part>(), new List<Part>(), new List<Part>(), new List<Part>() };
+            var reserve = new List<Part>();
+            var network = Unity.Netcode.NetworkManager.Singleton;
+            int capacity = network != null && network.IsListening ? GameSession.CoopMaxPlayers : 1;
+            foreach (var copies in models)
+            {
+                int region = island.Layout.YardIndexForBiome(RegionalBiome(copies[0]));
+                int count = Mathf.Min(copies.Count, random.Next(1, 3));
+                for (int i = 0; i < copies.Count; i++)
                 {
-                    piles[random.Next(piles.Count)].Stash(part);
-                    continue;
+                    if (i < count) stock[region + 1].Add(copies[i]);
+                    else if (region < 0) reserve.Add(copies[i]);
                 }
-                if (slots.Count == 0) continue;
-                int last = slots.Count - 1;
-                if (part is not ChassisFrame && !part.TryGetComponent<Vehicle>(out _))
+            }
+
+            void EnsureCapacity(Predicate<Part> matches, int minimum)
+            {
+                int count = stock[0].FindAll(matches).Count;
+                while (count < minimum)
                 {
-                    float tilt = (random.Next(2) == 0 ? -1f : 1f) * random.Next(82, 101);
-                    float roll = random.Next(-9, 10);
-                    rotation *= part is WheelPart or ArmorPart
-                        ? Quaternion.Euler(roll, 0f, tilt)
-                        : Quaternion.Euler(tilt, 0f, roll);
+                    int best = -1, copies = int.MaxValue;
+                    for (int i = 0; i < reserve.Count; i++)
+                    {
+                        if (!matches(reserve[i])) continue;
+                        int existing = 0;
+                        foreach (var part in stock[0])
+                            if (part.DisplayName == reserve[i].DisplayName) existing++;
+                        if (existing >= copies) continue;
+                        copies = existing;
+                        best = i;
+                    }
+                    if (best < 0) break;
+                    stock[0].Add(reserve[best]);
+                    reserve.RemoveAt(best);
+                    count++;
                 }
-                PutStock(part, island.GroundPoint(island.Layout.MainYard + slots[last]), rotation);
-                slots.RemoveAt(last);
+            }
+
+            EnsureCapacity(p => p is ChassisFrame, capacity);
+            EnsureCapacity(p => p is not ChassisFrame && p.TryGetComponent<Vehicle>(out _), capacity);
+            EnsureCapacity(p => p is WheelPart, capacity * 4);
+            EnsureCapacity(p => p is EnginePart, capacity);
+            EnsureCapacity(p => p is SteeringPart, capacity);
+            EnsureCapacity(p => p is SeatPart, capacity);
+
+            for (int zone = 1; zone < stock.Length; zone++)
+            {
+                while (stock[zone].Count < 5 && reserve.Count > 0)
+                {
+                    int index = random.Next(reserve.Count);
+                    int attempts = 0;
+                    while (stock[zone].FindAll(p => p.DisplayName == reserve[index].DisplayName).Count >= 2 &&
+                           ++attempts < reserve.Count)
+                        index = (index + 1) % reserve.Count;
+                    if (attempts >= reserve.Count) break;
+                    stock[zone].Add(reserve[index]);
+                    reserve.RemoveAt(index);
+                }
+            }
+
+            var startingKit = new HashSet<Part>();
+            void KeepLoose(Predicate<Part> matches, int count)
+            {
+                foreach (var part in stock[0])
+                    if (matches(part) && startingKit.Add(part) && --count == 0) break;
+            }
+            KeepLoose(p => p is ChassisFrame, 1);
+            KeepLoose(p => p is not ChassisFrame && p.TryGetComponent<Vehicle>(out _), 1);
+            KeepLoose(p => p is WheelPart, 4);
+            KeepLoose(p => p is EnginePart, 1);
+            KeepLoose(p => p is SteeringPart, 1);
+            KeepLoose(p => p is SeatPart, 1);
+
+            var deployed = new HashSet<Part>();
+            int total = 0;
+            for (int region = 0; region < stock.Length; region++) total += stock[region].Count;
+            int stashTarget = Mathf.RoundToInt(total * 0.4f);
+            for (int zone = stock.Length - 1; zone >= 0; zone--)
+            {
+                var batch = stock[zone];
+                for (int i = batch.Count - 1; i > 0; i--)
+                {
+                    int j = random.Next(i + 1);
+                    (batch[i], batch[j]) = (batch[j], batch[i]);
+                }
+                if (zone == 0)
+                {
+                    var kit = batch.FindAll(p => startingKit.Contains(p));
+                    batch.RemoveAll(p => startingKit.Contains(p));
+                    batch.AddRange(kit);
+                }
+                var containers = zone == 0 ? piles : regionalPiles[zone - 1];
+                int hidden = containers.Count == 0 ? 0 : zone == 0
+                    ? Mathf.Clamp(stashTarget, 0, batch.Count - startingKit.Count)
+                    : Mathf.Min(batch.Count - 1, Mathf.RoundToInt(batch.Count * 0.4f));
+                hidden = Mathf.Max(0, hidden);
+                stashTarget -= hidden;
+                for (int i = 0; i < batch.Count; i++)
+                {
+                    var part = batch[i];
+                    deployed.Add(part);
+                    if (i < hidden) { containers[i % containers.Count].Stash(part); continue; }
+                    int slot = i - hidden;
+                    Vector2 at = zone == 0 && slots.Count > 0
+                        ? island.Layout.MainYard + slots[slots.Count - 1]
+                        : zone == 0
+                            ? island.Layout.MainYard + new Vector2(-18f + slot % 5 * 4f, -14f + slot / 5 * 4f)
+                            : island.RegionalStockPoint(zone - 1, slot);
+                    if (zone == 0 && slots.Count > 0) slots.RemoveAt(slots.Count - 1);
+                    var rotation = Quaternion.Euler(0f, random.Next(360), 0f);
+                    if (part is not ChassisFrame && !part.TryGetComponent<Vehicle>(out _))
+                    {
+                        int tilt = (random.Next(2) == 0 ? -1 : 1) * random.Next(82, 101);
+                        rotation *= part is WheelPart or ArmorPart ? Quaternion.Euler(0f, 0f, tilt) : Quaternion.Euler(tilt, 0f, 0f);
+                    }
+                    PutStock(part, island.GroundPoint(at), rotation);
+                }
+            }
+
+            foreach (var copies in models)
+            foreach (var part in copies)
+            {
+                if (deployed.Contains(part)) continue;
+                part.Hide(Depot + Vector3.down * 50f);
+                part.gameObject.SetActive(false);
             }
             Physics.SyncTransforms();
         }
 
-        static int RegionalStockIndex(Part part) => part.DisplayName switch
+        static RaceBiome RegionalBiome(Part part) => part.DisplayName switch
         {
-            "Шкаф" or "Оконная рама" => 0,
-            "Надувной фламинго" or "Зонт (пробел)" => 1,
-            "Строительный ковш" or "Кусок шифера" => 2,
-            "Рыбацкая лодка" => 3,
-            _ => -1,
+            "Доска для сёрфинга" or "Велосипедное колесо" => RaceBiome.Desert,
+            "Строительный ковш" or "Люк" or "Электромотор" => RaceBiome.Mountains,
+            "Рыбацкая лодка" or "Мотор от стиралки" => RaceBiome.Snow,
+            _ => RaceBiome.Random,
         };
 
         static void PutStock(Part part, Vector3 ground, Quaternion rotation)
@@ -253,6 +355,9 @@ namespace JunkRace
 
                 var config = frame.ConfigFor(hull);
                 if (config == null) continue;
+                root.gameObject.SetActive(true);
+                hull.gameObject.SetActive(true);
+                if (root.IsHidden) root.Reveal(saved.Position, saved.Rotation, Vector3.zero);
                 Vector3 position = saved.Position;
                 var hullPosition = position + saved.Rotation * config.bodyOffset;
                 if (hull.IsHidden) hull.Reveal(hullPosition, saved.Rotation, Vector3.zero);
@@ -270,6 +375,7 @@ namespace JunkRace
                     foreach (var point in owner.Points)
                     {
                         if (point == null || !point.gameObject.activeSelf || point.name != mount.SlotName) continue;
+                        part.gameObject.SetActive(true);
                         if (part.IsHidden) part.Reveal(point.transform.position, point.transform.rotation, Vector3.zero);
                         frame.Vehicle.Attach(part, point);
                         break;
@@ -529,46 +635,7 @@ namespace JunkRace
             ReleaseStoredPart(part);
             SetStatus($"Выдано: {part.DisplayName}");
             Changed?.Invoke();
-            if (Authority.IsAuthority) Restock();
-        }
 
-        /// <summary>
-        /// Пополнение базового запаса свалки: если свободных деталей типа меньше BaseReserve,
-        /// клонируем шаблон и ставим рядом с приёмкой. ID — стабильный ключ в пределах мира.
-        /// </summary>
-        void Restock()
-        {
-            foreach (var pair in _BaseTemplates)
-            {
-                var template = pair.Value;
-                if (template == null) continue;
-                int loose = 0;
-                foreach (var stockPart in _Parts.Values)
-                {
-                    if (stockPart == null || stockPart.DisplayName != pair.Key) continue;
-                    if (IsStored(stockPart) || stockPart.MountedOn != null || stockPart.IsHidden || !stockPart.gameObject.activeInHierarchy) continue;
-                    // Собранный автомобиль (корпус с деталями) — не запас свалки; одиночный корпус — запас.
-                    if (stockPart.Vehicle != null && stockPart.Vehicle.Parts.Count > 1) continue;
-                    loose++;
-                }
-                if (loose >= BaseReserve) continue;
-
-                int serial = _RestockSerial.TryGetValue("", out int total) ? total : 0;
-                _RestockSerial[""] = ++serial;
-                string id = OpenWorldIdentity.PlacementId(_World, $"central-yard/restock/{pair.Key}/{serial}");
-                if (_Parts.ContainsKey(id)) continue;
-
-                var clone = Instantiate(template.gameObject, transform);
-                clone.name = template.name;
-                OpenWorldIdentity.Reassign(clone, id);
-                var part = clone.GetComponent<Part>();
-                if (part == null) { Destroy(clone); continue; }
-                _Parts[id] = part;
-                part.gameObject.SetActive(true);
-                Vector3 position = RestockPoint(serial);
-                part.Hide(position);
-                part.Reveal(position, Quaternion.Euler(0f, serial * 47f % 360f, 0f), Vector3.zero);
-            }
         }
 
         Vector3 RestockPoint(int serial) =>
@@ -678,10 +745,65 @@ namespace JunkRace
             var wait = new WaitForSecondsRealtime(0.25f);
             while (true)
             {
+                ObserveDiscovery();
                 string text = GetHint();
                 if (_Hint.text != text) _Hint.text = text;
                 yield return wait;
             }
+        }
+
+        string DiscoveryKey => "jr_yards_" + _World.WorldId;
+
+        void ObserveDiscovery()
+        {
+            if (_DiscoveryCard == null || _DiscoveryToast != null || (_DiscoveredYards & 15) == 15 ||
+                GameLoading.Active || OpenWorldEntry.MenuOpen || World.Local is not PlayerController player ||
+                player.CameraTransform == null || !player.CameraTransform.TryGetComponent<Camera>(out var view)) return;
+
+            Vector3 eye = player.transform.position + Vector3.up * 0.6f;
+            for (int i = 0; i < _DiscoveryTargets.Length; i++)
+            {
+                if ((_DiscoveredYards & (1 << i)) != 0 || !YardInView(i, player, view, eye)) continue;
+                _DiscoveredYards |= 1 << i;
+                PlayerPrefs.SetInt(DiscoveryKey, _DiscoveredYards);
+                PlayerPrefs.Save();
+                _DiscoveryToast = StartCoroutine(ShowDiscovery(i));
+                break;
+            }
+        }
+
+        bool YardInView(int region, PlayerController player, Camera view, Vector3 eye)
+        {
+            Vector3 target = _DiscoveryTargets[region];
+            Vector3 ray = target - eye;
+            float distanceSquared = ray.sqrMagnitude;
+            if (distanceSquared < 50f * 50f || distanceSquared > 100f * 100f) return false;
+            Vector3 screen = view.WorldToViewportPoint(target);
+            if (screen.z <= 0f || screen.x < 0f || screen.x > 1f || screen.y < 0f || screen.y > 1f) return false;
+
+            // Стоим ли за холмом, стеной или другим препятствием? Собственный кузов и руки игнорируем.
+            float distance = Mathf.Sqrt(distanceSquared);
+            int count = Physics.RaycastNonAlloc(eye, ray / distance, _DiscoveryHits, distance - 0.2f,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (count == _DiscoveryHits.Length) return false;
+            var vehicle = player.CurrentVehicle;
+            for (int i = 0; i < count; i++)
+            {
+                Transform obstacle = _DiscoveryHits[i].transform;
+                if (obstacle.IsChildOf(player.transform) || (vehicle != null && obstacle.IsChildOf(vehicle.transform))) continue;
+                return false;
+            }
+            return true;
+        }
+
+        IEnumerator ShowDiscovery(int region)
+        {
+            string biome = GameSession.BiomeName(_Island.Layout.Biome(_Island.Layout.RegionalYard(region)));
+            _DiscoveryText.text = $"Найдена новая свалка\n{biome}";
+            _DiscoveryCard.SetActive(true);
+            yield return new WaitForSecondsRealtime(5f);
+            _DiscoveryCard.SetActive(false);
+            _DiscoveryToast = null;
         }
 
         void SetStatus(string text)

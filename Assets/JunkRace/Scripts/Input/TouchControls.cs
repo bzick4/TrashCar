@@ -30,6 +30,25 @@ namespace JunkRace
         /// <summary>Режим захвата мыши для игры: на сенсоре курсор не захватываем (на телефоне pointer lock нет).</summary>
         public static CursorLockMode GameLock => TouchMode ? CursorLockMode.None : CursorLockMode.Locked;
 
+        const string LookSensitivityKey = "jr_touch_look_sensitivity";
+        internal const float MinLookSensitivity = 0.25f, MaxLookSensitivity = 2f;
+        internal static float LookSensitivity { get; private set; } = 1f;
+        static bool lookSettingsDirty;
+
+        internal static void SetLookSensitivity(float value)
+        {
+            LookSensitivity = Mathf.Clamp(value, MinLookSensitivity, MaxLookSensitivity);
+            PlayerPrefs.SetFloat(LookSensitivityKey, LookSensitivity);
+            lookSettingsDirty = true;
+        }
+
+        internal static void SaveSettings()
+        {
+            if (!lookSettingsDirty) return;
+            PlayerPrefs.Save();
+            lookSettingsDirty = false;
+        }
+
 #if UNITY_WEBGL && !UNITY_EDITOR
         [DllImport("__Internal")] static extern int JunkIsTouchDevice();
         [DllImport("__Internal")] static extern int JunkTelegramInit();
@@ -38,6 +57,8 @@ namespace JunkRace
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Boot()
         {
+            LookSensitivity = Mathf.Clamp(PlayerPrefs.GetFloat(LookSensitivityKey, 1f), MinLookSensitivity, MaxLookSensitivity);
+            lookSettingsDirty = false;
 #if UNITY_WEBGL && !UNITY_EDITOR
             try { InTelegram = JunkTelegramInit() == 1; } catch { InTelegram = false; }
             try { TouchMode = InTelegram || JunkIsTouchDevice() == 1; } catch { TouchMode = false; }

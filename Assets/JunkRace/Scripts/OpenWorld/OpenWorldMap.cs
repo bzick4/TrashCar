@@ -54,18 +54,6 @@ namespace JunkRace
             {
                 filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
             };
-            _BasePixels = new Color32[Resolution * Resolution];
-            for (int y = 0; y < Resolution; y++)
-            for (int x = 0; x < Resolution; x++)
-            {
-                Vector2 p = Point(x, y);
-                float height = layout.Height(p);
-                Color color = Biomes[(int)layout.Biome(p) - 1];
-                _BasePixels[y * Resolution + x] = IsWater(p, height)
-                    ? new Color32(68, 117, 149, 255)
-                    : (Color32)(color * Mathf.Lerp(0.82f, 1.21f, Mathf.InverseLerp(0, 170, height)));
-                _BasePixels[y * Resolution + x].a = 255;
-            }
             CollectPois(layout);
             var image = Ui.Raw("Рельеф", _Panel, _Texture);
             image.raycastTarget = true;
@@ -177,18 +165,44 @@ namespace JunkRace
             else MarkerRequested?.Invoke(marker);
         }
 
-        void Draw()
+        Color32[] _DrawPixels;
+        byte[] _TransportPixels;
+
+        void BakeMap()
         {
-            if (!_Dirty) return;
-            var pixels = (Color32[])_BasePixels.Clone();
+            _BasePixels = new Color32[Resolution * Resolution];
+            _DrawPixels = new Color32[_BasePixels.Length];
+            _TransportPixels = new byte[_BasePixels.Length];
             for (int y = 0; y < Resolution; y++)
             for (int x = 0; x < Resolution; x++)
             {
                 Vector2 p = Point(x, y);
-                if (!_Discovered.Contains(Cell(p))) continue;
-                if (_Layout.RailClearance(p) < 10f) pixels[y * Resolution + x] = new Color32(61, 58, 60, 255);
-                if (_Layout.RoadDistance(p, out _) < 10f)
-                    pixels[y * Resolution + x] = new Color32(238, 210, 156, 255);
+                float height = _Layout.Height(p);
+                Color color = Biomes[(int)_Layout.Biome(p) - 1];
+                _BasePixels[y * Resolution + x] = IsWater(p, height)
+                    ? new Color32(68, 117, 149, 255)
+                    : (Color32)(color * Mathf.Lerp(0.82f, 1.21f, Mathf.InverseLerp(0, 170, height)));
+                int i = y * Resolution + x;
+                _BasePixels[i].a = 255;
+                if (_Layout.RoadDistance(p, out _) < 10f) _TransportPixels[i] = 2;
+                else if (_Layout.RailClearance(p) < 10f) _TransportPixels[i] = 1;
+            }
+        }
+
+        void Draw()
+        {
+            if (!_Dirty) return;
+            if (_BasePixels == null) BakeMap();
+            var pixels = _DrawPixels;
+            Array.Copy(_BasePixels, pixels, pixels.Length);
+            for (int y = 0; y < Resolution; y++)
+            for (int x = 0; x < Resolution; x++)
+            {
+                Vector2 p = Point(x, y);
+                int i = y * Resolution + x;
+                if (_TransportPixels[i] == 0 || !_Discovered.Contains(Cell(p))) continue;
+                pixels[i] = _TransportPixels[i] == 2
+                    ? new Color32(238, 210, 156, 255) : new Color32(61, 58, 60, 255);
             }
 
             Dot(pixels, _Layout.MainYard, new Color32(245, 163, 76, 255), 3);

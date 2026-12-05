@@ -284,7 +284,24 @@ namespace JunkRace
                 Size(result.Icon, s * iconTex.width / Mathf.Max(1, iconTex.height), s);
             }
             result.Text = Label(content, text, skin.FontSize, skin.TextColor, true, TextAnchor.MiddleCenter);
+            var textLayout = result.Text.gameObject.AddComponent<LayoutElement>();
+            textLayout.minWidth = 0f;
+            textLayout.preferredWidth = 0f;
+            textLayout.flexibleWidth = 1f;
+            FitButtonText(result.Text, skin.FontSize);
             return result;
+        }
+
+        internal static void FitButtonText(UiText text, float maxSize)
+        {
+            if (!text.enableAutoSizing) text.enableAutoSizing = true;
+            if (!Mathf.Approximately(text.fontSizeMax, maxSize))
+            {
+                text.fontSizeMin = maxSize * 0.48f;
+                text.fontSizeMax = maxSize;
+            }
+            if (text.overflowMode != TMPro.TextOverflowModes.Ellipsis)
+                text.overflowMode = TMPro.TextOverflowModes.Ellipsis;
         }
 
         // ======================= Поле ввода =======================
@@ -378,6 +395,21 @@ namespace JunkRace
                 Slider(parent, GameAudio.Get(c), v => { GameAudio.Set(c, v); Show(v); }, width);
                 Space(parent, 14f);
             }
+        }
+
+        public static void TouchSensitivitySlider(Transform parent, float width)
+        {
+            const float min = TouchControls.MinLookSensitivity, max = TouchControls.MaxLookSensitivity;
+            var label = Body(parent, "");
+            void Show(float value) => label.text = $"Сенсор · чувствительность обзора: {Mathf.RoundToInt(value * 100f)}%";
+            Show(TouchControls.LookSensitivity);
+            Slider(parent, Mathf.InverseLerp(min, max, TouchControls.LookSensitivity), v =>
+            {
+                float value = Mathf.Lerp(min, max, v);
+                TouchControls.SetLookSensitivity(value);
+                Show(value);
+            }, width);
+            Space(parent, 14f);
         }
 
         // ======================= Список с прокруткой =======================

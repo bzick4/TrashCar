@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -20,6 +21,7 @@ namespace JunkRace
 
         static MusicPlayer instance;
         AudioSource active, fading;
+        Coroutine playback;
         float activeWeight, fadingWeight;
         AudioClip pending;
         float loadDeadline, nextLoadCheck, retryAt, playbackGraceUntil;
@@ -43,11 +45,16 @@ namespace JunkRace
             instance = this;
             if (active == null) active = MakeSource();
             if (fading == null) fading = MakeSource();
-
+            SceneManager.activeSceneChanged += OnSceneChanged;
+            OnSceneChanged(default, SceneManager.GetActiveScene());
+            playback = StartCoroutine(RunPlayback());
         }
 
         void OnDisable()
         {
+            SceneManager.activeSceneChanged -= OnSceneChanged;
+            if (playback != null) StopCoroutine(playback);
+            playback = null;
             if (instance == this) instance = null;
             pending = null;
 #if UNITY_EDITOR
@@ -114,14 +121,30 @@ namespace JunkRace
             instance.Begin(list[instance.manualIndex]);
         }
 
-        void Update()
+        void OnSceneChanged(Scene previous, Scene next)
         {
-            string scene = SceneManager.GetActiveScene().name;
-            if (manual && scene != GameSession.MenuScene) manual = false;
-            bool enteringOpenWorld = !inOpenWorld && scene == GameSession.OpenWorldScene;
-            inOpenWorld = scene == GameSession.OpenWorldScene;
-            if (enteringOpenWorld) PlayNext();
-            else if (pending != null) CheckPending();
+            if (manual && next.name != GameSession.MenuScene) manual = false;
+            bool wasInOpenWorld = inOpenWorld;
+            inOpenWorld = next.name == GameSession.OpenWorldScene;
+            if (inOpenWorld && !wasInOpenWorld) PlayNext();
+        }
+
+        IEnumerator RunPlayback()
+        {
+            var wait = new WaitForSecondsRealtime(0.1f);
+            while (true)
+            {
+                TickPlayback();
+                if (fadingWeight > 0f || (active.clip != null && activeWeight < 1f))
+                    yield return null;
+                else
+                    yield return wait;
+            }
+        }
+
+        void TickPlayback()
+        {
+            if (pending != null) CheckPending();
             else if (Time.unscaledTime >= retryAt && (active.clip == null
                      || (active.isPlaying ? active.time >= active.clip.length - FadeTime
                                           : Time.unscaledTime >= playbackGraceUntil)))

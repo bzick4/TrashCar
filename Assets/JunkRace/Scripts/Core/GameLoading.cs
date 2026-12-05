@@ -9,7 +9,7 @@ namespace JunkRace
     sealed class GameLoading : MonoBehaviour
     {
         static GameLoading screen;
-        static Texture2D[] artwork;
+        static readonly string[] Artwork = { "UI/loading/Loading1", "UI/loading/Loading2", "UI/loading/Loading3", "UI/loading/Loading4" };
         string destination;
         string localLoad;
         UiText label;
@@ -35,8 +35,7 @@ namespace JunkRace
 
         internal static Texture2D PickArtwork()
         {
-            artwork ??= Resources.LoadAll<Texture2D>("UI/loading");
-            return artwork.Length > 0 ? artwork[Random.Range(0, artwork.Length)] : null;
+            return Resources.Load<Texture2D>(Artwork[Random.Range(0, Artwork.Length)]);
         }
 
         internal static void Show(string scene)

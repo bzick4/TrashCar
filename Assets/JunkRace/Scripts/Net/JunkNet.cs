@@ -957,7 +957,11 @@ namespace JunkRace
                 r.ReadValueSafe(out Vector3 pos);
                 r.ReadValueSafe(out Quaternion rot);
                 var p = PartAt(partIndex);
-                if (p != null) p.Reveal(pos, rot, Vector3.zero);
+                if (p != null)
+                {
+                    if (GameSession.Mode == GameMode.OpenWorld && p.IsHidden) p.gameObject.SetActive(true);
+                    p.Reveal(pos, rot, Vector3.zero);
+                }
             }
 
             r.ReadValueSafe(out int flippedCount);

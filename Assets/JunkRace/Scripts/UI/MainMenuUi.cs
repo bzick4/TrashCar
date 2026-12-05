@@ -199,7 +199,8 @@ namespace JunkRace
             if (text != null)
             {
                 var t = Ui.Label(rt, text, 60, Ui.Cream, true, TextAnchor.MiddleCenter);
-                Ui.Stretch(t.rectTransform);
+                Ui.FitButtonText(t, 60f);
+                Ui.Stretch(t.rectTransform, 8f, 8f, 8f, 8f);
             }
             if (icon != null)
             {
@@ -459,7 +460,7 @@ namespace JunkRace
             // В браузере выйти из игры нельзя (Application.Quit не работает) — кнопки нет.
             if (Application.platform != RuntimePlatform.WebGLPlayer)
                 Ui.Button(bottom, "Выход", "back", Ui.Big, () => { if (!Busy()) Application.Quit(); }, 300f);
-            Ui.Button(bottom, "Звук", null, Ui.Big, () => { if (!Busy()) Show(Screen.Sound); }, 240f);
+            Ui.Button(bottom, "Настройки", null, Ui.Big, () => { if (!Busy()) Show(Screen.Sound); }, 240f);
             ErrorLine(area, true);
         }
 
@@ -706,11 +707,12 @@ namespace JunkRace
 
         void BuildSound()
         {
-            Ui.Header(content, "Звук");
+            Ui.Header(content, "Настройки");
             Ui.Space(content, 24f);
             Ui.VolumeSliders(content, 560f);
+            Ui.TouchSensitivitySlider(content, 560f);
             Ui.Space(content, 0f, true);
-            Ui.Button(content, "Назад", "back", Ui.Big, () => { GameAudio.Save(); Show(Screen.Main); });
+            Ui.Button(content, "Назад", "back", Ui.Big, () => { GameAudio.Save(); TouchControls.SaveSettings(); Show(Screen.Main); });
         }
 
         void BuildBrowser()
@@ -920,7 +922,8 @@ namespace JunkRace
             band.rectTransform.offsetMax = new Vector2(-5f, 47f);
             var label = Ui.Label(band.transform, (art == null && b == RaceBiome.Random ? "? " : "") + GameSession.BiomeName(b), 28,
                                  on ? Ui.Accent : Ui.Cream, true, TextAnchor.MiddleCenter);
-            Ui.Stretch(label.rectTransform);
+            Ui.FitButtonText(label, 28f);
+            Ui.Stretch(label.rectTransform, 5f, 2f, 5f, 2f);
             var btn = card.gameObject.AddComponent<Button>();
             btn.targetGraphic = frame;
             var nav = btn.navigation; nav.mode = Navigation.Mode.None; btn.navigation = nav;

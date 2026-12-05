@@ -35,8 +35,12 @@ namespace JunkRace
         void SetOpen(bool open)
         {
             IsOpen = open;
-            if (!open) soundPage = false;
-            bool free = open || Tutorial.ModalOpen;   // под меню могло быть окно обучения — ему нужна мышь
+            if (!open)
+            {
+                if (soundPage) { GameAudio.Save(); TouchControls.SaveSettings(); }
+                soundPage = false;
+            }
+            bool free = open || Tutorial.ModalOpen || RaceTimer.Instance?.IsFinished == true;   // под меню могло быть окно обучения — ему нужна мышь
             Cursor.lockState = free ? CursorLockMode.None : TouchControls.GameLock;
             Cursor.visible = free || TouchControls.TouchMode;
             // В коопе мир не останавливаем: другие игроки продолжают.
@@ -96,16 +100,17 @@ namespace JunkRace
 
             Ui.Clear(panelContent);
             scaleButton = fpsButton = null;
-            var content = Ui.Stretch(Ui.Node(soundPage ? "Звук" : "Меню", panelContent));
+            var content = Ui.Stretch(Ui.Node(soundPage ? "Настройки" : "Меню", panelContent));
             Ui.Column(content, 0f).childForceExpandWidth = true;
 
             if (soundPage)
             {
-                Ui.Header(content, "Звук");
+                Ui.Header(content, "Настройки");
                 Ui.Space(content, 16f);
                 Ui.VolumeSliders(content, 472f);
+                Ui.TouchSensitivitySlider(content, 472f);
                 Ui.Space(content, 0f, true);
-                Ui.Button(content, "Назад", "back", Ui.Big, () => { GameAudio.Save(); soundPage = false; });
+                Ui.Button(content, "Назад", "back", Ui.Big, () => { GameAudio.Save(); TouchControls.SaveSettings(); soundPage = false; });
                 return;
             }
 
@@ -131,7 +136,7 @@ namespace JunkRace
             fpsButton = Ui.Button(content, "Лимит кадров", null, Ui.Big,
                 () => QualitySetup.FpsIndex = (QualitySetup.FpsIndex + 1) % QualitySetup.FpsNames.Length);
             Ui.Space(content, 12f);
-            Ui.Button(content, "Звук", null, Ui.Big, () => soundPage = true);
+            Ui.Button(content, "Настройки", null, Ui.Big, () => soundPage = true);
             Ui.Space(content, 12f);
             Ui.Button(content, "В меню", "back", Ui.Big, () =>
             {

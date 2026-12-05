@@ -12,7 +12,7 @@ namespace JunkRace
     public partial class CoopSession
     {
         const string WorldHeaderKey = "ow";
-        static string OpenWorldVersion => NetVersion + "/ow6";
+        static string OpenWorldVersion => NetVersion + "/ow8";
 
         [Serializable]
         sealed class WorldHeader
