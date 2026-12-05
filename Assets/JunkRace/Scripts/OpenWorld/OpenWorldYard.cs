@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using DG.Tweening;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -12,13 +13,11 @@ namespace JunkRace
     {
         const float InteractionRange = 4f;
         const int Capacity = 8;
-        /// <summary>Через сколько секунд само закрывается всплывающий статус прицепа/гаража.</summary>
-        const float StatusSeconds = 3f;
         Vector3 _YardOrigin;
         OpenWorldIsland _Island;
         UiText _DiscoveryText;
-        GameObject _DiscoveryCard;
-        Coroutine _DiscoveryToast;
+        CanvasGroup _DiscoveryCard;
+        Sequence _DiscoveryToast;
         int _DiscoveredYards;
         readonly Vector3[] _DiscoveryTargets = new Vector3[4];
         readonly RaycastHit[] _DiscoveryHits = new RaycastHit[12];
@@ -33,8 +32,7 @@ namespace JunkRace
         ConfigurableJoint _Hitch;
         static readonly Vector3 TrailerHitchAnchor = new Vector3(0f, -0.13f, 1.53f);
         UiPainter _Hud;
-        string _Status;
-        float _StatusUntil;
+        readonly YardHudViewModel _ViewModel = new();
         UiText _Hint;
         InputAction _HitchInput, _LoadInput, _UnloadInput, _WithdrawInput;
         public event Action Changed;
@@ -103,19 +101,22 @@ namespace JunkRace
             Ui.Column(prompt, 2f);
             _Hint = Ui.Label(prompt, "", 21, Ui.Cream, false, shadow: true);
             var card = Ui.Node("Новая свалка", hud);
-            card.anchorMin = card.anchorMax = new Vector2(0f, 1f);
-            card.pivot = new Vector2(0f, 1f);
-            card.anchoredPosition = new Vector2(24f, -24f);
-            card.sizeDelta = new Vector2(340f, 82f);
-            Ui.Plate(card, Ui.Load("hud/stats_panel"), new RectOffset(95, 100, 220, 145),
-                new Color(0.94f, 0.85f, 0.68f));
-            foreach (var graphic in card.GetComponentsInChildren<UnityEngine.UI.Graphic>(true))
-                graphic.raycastTarget = false;
-            _DiscoveryText = Ui.Label(card, "", 21, new Color(0.25f, 0.17f, 0.11f), true,
-                TextAnchor.MiddleCenter, wrap: true);
-            Ui.Stretch(_DiscoveryText.rectTransform, 16f, 10f, 16f, 10f);
-            _DiscoveryCard = card.gameObject;
-            _DiscoveryCard.SetActive(false);
+            card.anchorMin = new Vector2(0.35f, 1f);
+            card.anchorMax = new Vector2(0.65f, 1f);
+            card.pivot = new Vector2(0.5f, 1f);
+            card.anchoredPosition = new Vector2(0f, -24f);
+            card.sizeDelta = new Vector2(40f, 72f);
+            var plate = Ui.Plate(card, Ui.Load("hud/warn_plate"), new RectOffset(145, 145, 35, 35),
+                new Color(0.29f, 0.13f, 0.08f));
+            plate.pixelsPerUnitMultiplier = 4f;
+            _DiscoveryText = Ui.Label(card, "", 29, Ui.Cream, true, TextAnchor.MiddleCenter, shadow: true);
+            _DiscoveryText.enableAutoSizing = true;
+            _DiscoveryText.fontSizeMin = 8f;
+            _DiscoveryText.fontSizeMax = 29f;
+            Ui.Stretch(_DiscoveryText.rectTransform, 44f, 10f, 44f, 10f);
+            _DiscoveryCard = card.gameObject.AddComponent<CanvasGroup>();
+            _DiscoveryCard.blocksRaycasts = false;
+            _DiscoveryCard.gameObject.SetActive(false);
             StartCoroutine(RefreshHint());
         }
 
@@ -528,6 +529,7 @@ namespace JunkRace
 
         void OnDestroy()
         {
+            _DiscoveryToast?.Kill();
             _HitchInput?.Dispose();
             _LoadInput?.Dispose();
             _UnloadInput?.Dispose();
@@ -767,7 +769,7 @@ namespace JunkRace
                 _DiscoveredYards |= 1 << i;
                 PlayerPrefs.SetInt(DiscoveryKey, _DiscoveredYards);
                 PlayerPrefs.Save();
-                _DiscoveryToast = StartCoroutine(ShowDiscovery(i));
+                ShowDiscovery(i);
                 break;
             }
         }
@@ -796,22 +798,32 @@ namespace JunkRace
             return true;
         }
 
-        IEnumerator ShowDiscovery(int region)
+        void ShowDiscovery(int region)
         {
-            string biome = GameSession.BiomeName(_Island.Layout.Biome(_Island.Layout.RegionalYard(region)));
-            _DiscoveryText.text = $"Найдена новая свалка\n{biome}";
-            _DiscoveryCard.SetActive(true);
-            yield return new WaitForSecondsRealtime(5f);
-            _DiscoveryCard.SetActive(false);
-            _DiscoveryToast = null;
+            var biome = _Island.Layout.Biome(_Island.Layout.RegionalYard(region));
+            _DiscoveryText.text = YardHudViewModel.DiscoveryTitle(biome);
+
+            var card = (RectTransform)_DiscoveryCard.transform;
+            var shown = new Vector2(0f, -24f);
+            var hidden = shown + Vector2.up * 32f;
+            card.anchoredPosition = hidden;
+            _DiscoveryCard.alpha = 0f;
+            _DiscoveryCard.gameObject.SetActive(true);
+
+            _DiscoveryToast = DOTween.Sequence().SetUpdate(true)
+                .Append(card.DOAnchorPos(shown, 0.28f).SetEase(Ease.OutCubic))
+                .Join(_DiscoveryCard.DOFade(1f, 0.28f))
+                .AppendInterval(5f)
+                .Append(card.DOAnchorPos(hidden, 0.22f).SetEase(Ease.InCubic))
+                .Join(_DiscoveryCard.DOFade(0f, 0.22f))
+                .OnComplete(() =>
+                {
+                    _DiscoveryCard.gameObject.SetActive(false);
+                    _DiscoveryToast = null;
+                });
         }
 
-        void SetStatus(string text)
-        {
-            _Status = text;
-            // Всплывающий статус гаснет через 3 с (unscaled — не зависит от паузы).
-            _StatusUntil = string.IsNullOrEmpty(text) ? 0f : Time.unscaledTime + StatusSeconds;
-        }
+        void SetStatus(string text) => _ViewModel.ShowStatus(text, Time.unscaledTime);
 
         string GetHint()
         {
@@ -819,16 +831,10 @@ namespace JunkRace
             if (player.Driving != null && (_Hitch != null || Near(player.transform.position, _Trailer.position)))
                 return "T — сцепить или отцепить прицеп";
             if (Near(player.transform.position, Depot))
-                return $"U — разгрузить прицеп   I — взять из гаража ({_Storage.Count})";
+                return _ViewModel.DepotHint(_Storage.Count);
             if (Near(player.transform.position, _Trailer.position))
-                return $"Y — положить деталь в прицеп ({UsedCapacity()}/{Capacity})";
-            if (Time.unscaledTime >= _StatusUntil)
-            {
-                // Лимит вышел — не держим текст в памяти, чтобы не мигал после паузы.
-                if (_Status != null) { _Status = null; _StatusUntil = 0f; }
-                return "";
-            }
-            return _Status ?? "";
+                return _ViewModel.CargoHint(UsedCapacity(), Capacity);
+            return _ViewModel.ReadStatus(Time.unscaledTime);
         }
     }
 }

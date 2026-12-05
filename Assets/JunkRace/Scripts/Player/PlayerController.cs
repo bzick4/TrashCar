@@ -70,9 +70,17 @@ namespace JunkRace
             if (driving != null) driving.SetDriver(driveInput);
         }
 
+        internal event System.Action VehicleStatsRequested;
+
+        void OnVehicleStatsPressed(UnityEngine.InputSystem.InputAction.CallbackContext context)
+        {
+            if (!InGameMenu.IsOpen) VehicleStatsRequested?.Invoke();
+        }
+
         void InitializeControls()
         {
             Controls = new GameControls();
+            Controls.Stats.performed += OnVehicleStatsPressed;
             Controls.SetDriving(InVehicle);
             driveInput = new PlayerPartInput(Controls);
         }
@@ -81,6 +89,7 @@ namespace JunkRace
         {
             hintPaint?.Destroy();
             if (ReferenceEquals(World.Local, this)) World.Local = null;
+            if (Controls != null) Controls.Stats.performed -= OnVehicleStatsPressed;
             Controls?.Dispose();
         }
 
@@ -380,6 +389,8 @@ namespace JunkRace
             }
         }
 
+        internal event System.Action<Vehicle> DrivingChanged;
+
         public void SetDriving(Vehicle vehicle)
         {
             if (vehicle != null)
@@ -409,6 +420,7 @@ namespace JunkRace
                 cc.enabled = true;
                 Controls.SetDriving(false);
             }
+            DrivingChanged?.Invoke(driving);
         }
 
         UiPainter hintPaint;   // подсказка внизу — через UGUI (IMGUI в Linear выбеливал)

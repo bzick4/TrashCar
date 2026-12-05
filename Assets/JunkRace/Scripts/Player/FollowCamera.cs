@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace JunkRace
 {
@@ -65,10 +66,50 @@ namespace JunkRace
             ApplyMode();
         }
 
+        UniversalAdditionalCameraData nitroCamera;
+        Volume nitroVolume;
+        MotionBlur nitroBlur;
+        bool restorePostProcessing;
+
+        void SetNitroBlur(float bonus)
+        {
+            if (bonus <= 0f)
+            {
+                if (nitroVolume != null && nitroVolume.enabled)
+                {
+                    nitroVolume.enabled = false;
+                    if (restorePostProcessing && nitroCamera != null) nitroCamera.renderPostProcessing = false;
+                }
+                return;
+            }
+
+            if (nitroVolume == null)
+            {
+                nitroCamera = GetComponent<Camera>().GetUniversalAdditionalCameraData();
+                nitroVolume = gameObject.AddComponent<Volume>();
+                nitroVolume.isGlobal = true;
+                nitroVolume.priority = 120f;
+                nitroVolume.enabled = false;
+                nitroVolume.sharedProfile = ScriptableObject.CreateInstance<VolumeProfile>();
+                nitroBlur = nitroVolume.sharedProfile.Add<MotionBlur>();
+            }
+
+            if (!nitroVolume.enabled)
+            {
+                restorePostProcessing = !nitroCamera.renderPostProcessing;
+                nitroCamera.renderPostProcessing = true;
+                nitroVolume.enabled = true;
+            }
+            nitroBlur.intensity.Override(bonus * 2f);
+        }
+
         void LateUpdate()
         {
             DrawCrosshair();
-            if (player == null || RaceTimer.Instance?.IsFinished == true) return;
+            bool finished = RaceTimer.Instance?.IsFinished == true;
+            SetNitroBlur(player != null && player.IsDriving && !InGameMenu.Blocked && !finished
+                ? player.CurrentVehicle?.NitroBonus ?? 0f : 0f);
+            if (player == null || finished) return;
             if (Debug.isDebugBuild && UnityEngine.InputSystem.Keyboard.current != null
                 && UnityEngine.InputSystem.Keyboard.current.f7Key.wasPressedThisFrame) DebugProbe();
             // Модель человечка ставится позже камеры — раз в полсекунды пересобираем список своих рендеров.
@@ -335,6 +376,12 @@ namespace JunkRace
             crossPaint.End();
         }
 
-        void OnDestroy() => crossPaint?.Destroy();
+        void OnDisable() => SetNitroBlur(0f);
+
+        void OnDestroy()
+        {
+            if (nitroVolume != null) Destroy(nitroVolume.sharedProfile);
+            crossPaint?.Destroy();
+        }
     }
 }

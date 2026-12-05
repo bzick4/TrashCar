@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.UmbrellaDefinition
   _TypeId: 56d24f9d91e994c708f9d8c2964a6af8
   category: 3
-  displayName: "\u0417\u043E\u043D\u0442 (\u043F\u0440\u043E\u0431\u0435\u043B)"
+  displayName: "\u0417\u043E\u043D\u0442"
   mass: 3
   breakImpulse: 300
   buoyancy: 0

@@ -120,6 +120,11 @@ namespace JunkRace
             };
         }
 
+        const float MainYardHalfWidth = 53f;
+        const float MainYardFront = 52.6f;
+        const float MainYardBack = 62.6f;
+        const float RegionalYardHalfSize = 14f;
+
         void BuildRoads()
         {
             var roads = new Material[4];
@@ -133,6 +138,15 @@ namespace JunkRace
                 shoulders[i] = LandscapeMaterial(layers[i].diffuseTexture, Color.white);
                 shoulders[i].color = (Color)layers[i].diffuseRemapMax;
             }
+            void BuildApproach(string label, List<Vector3> points, float width,
+                Vector2 startDirection = default, Vector2 endDirection = default)
+            {
+                if (points.Count < 2) return;
+                MakeStrip(label, points, width, roads[0], biomeMaterials: roads,
+                    startDirection: startDirection, endDirection: endDirection);
+                MakeRoadShoulders(points, width, shoulders, layers, startDirection, endDirection);
+            }
+
             if (Layout.Natural)
             {
                 for (int i = 0; i < Layout.Roads.Count; i++)
@@ -142,8 +156,16 @@ namespace JunkRace
                     foreach (var p in road)
                         points.Add(new Vector3(p.x, Layout.RoadSurfaceHeight(p, 0.16f), p.y));
                     float width = i == 1 ? 4.5f : 3.4f;
-                    MakeStrip($"Дорога острова {i + 1}", points, width, roads[0], biomeMaterials: roads);
-                    MakeRoadShoulders(points, width, shoulders, layers);
+                    Vector2 startDirection = Vector2.zero, endDirection = Vector2.zero;
+                    if (i == 0 && TrimYardApproach(points, Layout.MainYard, Vector2.up, MainYardFront, fromStart: true))
+                        startDirection = Vector2.up;
+                    if (i >= 2 && i < 6)
+                    {
+                        Vector2 outward = RegionalEntrance(i - 2);
+                        if (TrimYardApproach(points, Layout.RegionalYard(i - 2), outward, RegionalYardHalfSize, fromStart: false))
+                            endDirection = -outward;
+                    }
+                    BuildApproach($"Дорога острова {i + 1}", points, width, startDirection, endDirection);
                 }
             }
             else
@@ -161,13 +183,81 @@ namespace JunkRace
                         Vector2 p = axis * distance;
                         points.Add(new Vector3(p.x, Layout.RoadSurfaceHeight(p, 0.10f), p.y));
                     }
-                    MakeStrip($"Подъезд {i + 1}", points, 2.5f, roads[0], biomeMaterials: roads);
-                    MakeRoadShoulders(points, 2.5f, shoulders, layers);
+                    float mainBoundary = axis.y > 0.5f ? MainYardFront :
+                        axis.y < -0.5f ? MainYardBack : MainYardHalfWidth + 0.1f;
+                    TrimYardApproach(points, Layout.MainYard, axis, mainBoundary, fromStart: true);
+                    TrimYardApproach(points, Layout.RegionalYard(i), -axis, RegionalYardHalfSize, fromStart: false);
+                    BuildApproach($"Подъезд {i + 1}", points, 2.5f, axis, axis);
                 }
             }
         }
 
-        void MakeRoadShoulders(List<Vector3> road, float halfWidth, Material[] materials, TerrainLayer[] layers)
+        bool TrimYardApproach(List<Vector3> points, Vector2 center, Vector2 outward, float boundary, bool fromStart)
+        {
+            float Distance(Vector3 point) => Vector2.Dot(new Vector2(point.x, point.z) - center, outward) - boundary;
+            int direction = fromStart ? 1 : -1;
+            int inside = fromStart ? 0 : points.Count - 1;
+            if (Distance(points[inside]) > 0f) return false;
+
+            int outside = inside + direction;
+            while (outside >= 0 && outside < points.Count && Distance(points[outside]) <= 0f)
+            {
+                inside = outside;
+                outside += direction;
+            }
+            if (outside < 0 || outside >= points.Count)
+            {
+                points.Clear();
+                return false;
+            }
+
+            float innerDistance = Distance(points[inside]);
+            Vector3 seam = Vector3.Lerp(points[inside], points[outside],
+                -innerDistance / (Distance(points[outside]) - innerDistance));
+            if (fromStart) points.RemoveRange(0, inside);
+            else points.RemoveRange(inside + 1, points.Count - inside - 1);
+
+            int end = fromStart ? 0 : points.Count - 1;
+            Vector2 seamPoint = new Vector2(seam.x, seam.z);
+            const float roadLift = 0.025f;
+            points[end] = GroundPoint(seamPoint) + Vector3.up * roadLift;
+            for (int i = end + direction; i >= 0 && i < points.Count; i += direction)
+            {
+                Vector2 position = new Vector2(points[i].x, points[i].z);
+                float distance = Vector2.Distance(position, seamPoint);
+                if (distance >= 38f) break;
+                float profile = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(12f, 38f, distance));
+                points[i] = Vector3.Lerp(GroundPoint(position) + Vector3.up * roadLift, points[i], profile);
+            }
+            return true;
+        }
+
+        Vector3 StripEdge(List<Vector3> points, int sample, float offset, Vector2 startDirection, Vector2 endDirection)
+        {
+            Vector2 seamDirection = sample == 0 ? startDirection : sample == points.Count - 1 ? endDirection : Vector2.zero;
+            bool atGate = seamDirection.sqrMagnitude > 0f;
+            Vector3 forward = atGate ? new Vector3(seamDirection.x, 0f, seamDirection.y) :
+                points[Mathf.Min(sample + 1, points.Count - 1)] - points[Mathf.Max(sample - 1, 0)];
+            Vector3 edge = points[sample] + Vector3.Cross(Vector3.up, forward).normalized * offset;
+            ConformAtGate(points[0], startDirection);
+            ConformAtGate(points[points.Count - 1], -endDirection);
+            return edge;
+
+            void ConformAtGate(Vector3 gate, Vector2 outward)
+            {
+                if (outward == Vector2.zero) return;
+                var delta = new Vector2(edge.x - gate.x, edge.z - gate.z);
+                if (delta.sqrMagnitude > 38f * 38f) return;
+                float depth = Mathf.Min(0f, Vector2.Dot(delta, outward));
+                edge.x -= outward.x * depth;
+                edge.z -= outward.y * depth;
+                float blend = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(12f, 38f, delta.magnitude));
+                edge.y = Mathf.Lerp(GroundPoint(new Vector2(edge.x, edge.z)).y + 0.025f, edge.y, blend);
+            }
+        }
+
+        void MakeRoadShoulders(List<Vector3> road, float halfWidth, Material[] materials, TerrainLayer[] layers,
+            Vector2 startDirection = default, Vector2 endDirection = default)
         {
             const float shoulderWidth = 5f;
             var vertices = new List<Vector3>(road.Count * 4);
@@ -177,15 +267,10 @@ namespace JunkRace
             {
                 for (int i = 1; i < road.Count; i++)
                 {
-                    Vector3 a = road[i - 1], b = road[i];
-                    Vector3 Outward(int sample)
-                    {
-                        Vector3 tangent = road[Mathf.Min(sample + 1, road.Count - 1)] - road[Mathf.Max(sample - 1, 0)];
-                        return Vector3.Cross(Vector3.up, tangent).normalized * side;
-                    }
-                    Vector3 outwardA = Outward(i - 1), outwardB = Outward(i);
-                    Vector3 innerA = a + outwardA * halfWidth, innerB = b + outwardB * halfWidth;
-                    Vector3 edgeA = innerA + outwardA * shoulderWidth, edgeB = innerB + outwardB * shoulderWidth;
+                    Vector3 innerA = StripEdge(road, i - 1, side * halfWidth, startDirection, endDirection);
+                    Vector3 innerB = StripEdge(road, i, side * halfWidth, startDirection, endDirection);
+                    Vector3 edgeA = StripEdge(road, i - 1, side * Width(i - 1), startDirection, endDirection);
+                    Vector3 edgeB = StripEdge(road, i, side * Width(i), startDirection, endDirection);
                     Vector3 outerA = GroundPoint(new Vector2(edgeA.x, edgeA.z));
                     Vector3 outerB = GroundPoint(new Vector2(edgeB.x, edgeB.z));
                     var midpoint = (innerA + innerB) * 0.5f;
@@ -219,6 +304,15 @@ namespace JunkRace
             node.AddComponent<MeshFilter>().sharedMesh = mesh;
             node.AddComponent<MeshRenderer>().sharedMaterials = materials;
             node.AddComponent<MeshCollider>().sharedMesh = mesh;
+
+            float Width(int sample)
+            {
+                float distance = float.PositiveInfinity;
+                if (startDirection != Vector2.zero) distance = Vector3.Distance(road[sample], road[0]);
+                if (endDirection != Vector2.zero)
+                    distance = Mathf.Min(distance, Vector3.Distance(road[sample], road[road.Count - 1]));
+                return halfWidth + shoulderWidth * Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(distance / 12f));
+            }
         }
 
         /// <summary>
@@ -228,7 +322,7 @@ namespace JunkRace
         {
             var fence = MaterialFor(new Color(0.62f, 0.60f, 0.57f));
             var post = MaterialFor(new Color(0.38f, 0.36f, 0.33f));
-            const float half = 53f, depth = 57.5f, height = 2.4f, thick = 0.22f;
+            const float half = MainYardHalfWidth, depth = 57.5f, height = 2.4f, thick = 0.22f;
             const float roadClearance = 8.5f;
             void Boundary(string label, Vector3 center, Vector3 normal, float length, bool front = false)
             {
@@ -259,11 +353,8 @@ namespace JunkRace
                     if (!previous) Segment(runStart, edge);
                     else if (front && runStart < 0f && edge > 0f)
                     {
-                        foreach (float end in new[] { runStart - 0.5f, edge + 0.5f })
-                            MakeBox("Ворота свалки · столб", Layout.MainYardOrigin + center + along * end + Vector3.up * 2.55f,
-                                new Vector3(0.8f, 5.1f, 0.8f), post);
-                        MakeBox("Ворота свалки · балка", Layout.MainYardOrigin + center + along * ((runStart + edge) * 0.5f) + Vector3.up * 5.05f,
-                            new Vector3(edge - runStart + 1.8f, 0.7f, 0.9f), post);
+                        Vector3 position = Layout.MainYardOrigin + center + along * ((runStart + edge) * 0.5f);
+                        BuildYardArch(GroundPoint(new Vector2(position.x, position.z)), edge - runStart, post);
                     }
                     runStart = edge;
                     previous = road;
@@ -272,8 +363,38 @@ namespace JunkRace
             }
             Boundary("Забор свалки · Л", new Vector3(-half - 0.1f, 0f, -5f), Vector3.right, depth * 2f);
             Boundary("Забор свалки · П", new Vector3(half + 0.1f, 0f, -5f), Vector3.left, depth * 2f);
-            Boundary("Забор свалки · Зад", new Vector3(0f, 0f, -5f - depth - 0.1f), Vector3.forward, half * 2f);
-            Boundary("Забор свалки · Перед", new Vector3(0f, 0f, -5f + depth + 0.1f), Vector3.back, half * 2f, front: true);
+            Boundary("Забор свалки · Зад", new Vector3(0f, 0f, -MainYardBack), Vector3.forward, half * 2f);
+            Boundary("Забор свалки · Перед", new Vector3(0f, 0f, MainYardFront), Vector3.back, half * 2f, front: true);
+        }
+
+        void BuildYardArch(Vector3 position, float opening, Material fallback)
+        {
+            var model = _Art != null ? _Art.YardArch : null;
+            if (model != null)
+            {
+                var arch = new GameObject("Арка свалки");
+                arch.transform.SetParent(transform, false);
+                var instance = PlaceModel(model, arch.transform, Vector3.zero, Quaternion.identity, Vector3.one);
+                var renderers = instance.GetComponentsInChildren<Renderer>();
+                if (renderers.Length > 0)
+                {
+                    Bounds bounds = renderers[0].bounds;
+                    foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
+                    var scale = new Vector3((opening + 1.8f) / Mathf.Max(0.01f, bounds.size.x),
+                        5.5f / Mathf.Max(0.01f, bounds.size.y), 1f);
+                    arch.transform.localScale = scale;
+                    arch.transform.position = position - Vector3.Scale(
+                        new Vector3(bounds.center.x, bounds.min.y, bounds.center.z), scale);
+                    return;
+                }
+                Destroy(arch);
+            }
+
+            foreach (int side in new[] { -1, 1 })
+                MakeBox("Арка свалки · столб", position + new Vector3(side * (opening * 0.5f + 0.5f), 2.55f, 0f),
+                    new Vector3(0.8f, 5.1f, 0.8f), fallback);
+            MakeBox("Арка свалки · балка", position + Vector3.up * 5.05f,
+                new Vector3(opening + 1.8f, 0.7f, 0.9f), fallback);
         }
 
         void BuildFenceSide(string label, Vector3 groundCenter, Vector3 normal, float length, float height,
@@ -492,8 +613,8 @@ namespace JunkRace
                 Fence(center - forward * 14f, facing, 28f);
                 Fence(center - right * 14f, sideways, 28f);
                 Fence(center + right * 14f, -sideways, 28f);
-                Fence(center + forward * 14f - right * 9.5f, -facing, 9f);
-                Fence(center + forward * 14f + right * 9.5f, -facing, 9f);
+                Fence(center + forward * RegionalYardHalfSize - right * 9.5f, -facing, 9f);
+                Fence(center + forward * RegionalYardHalfSize + right * 9.5f, -facing, 9f);
                 for (int j = 0; j < 2 && templates.Count > 0; j++)
                 {
                     Vector2 point = center - forward * 8.5f + right * (j == 0 ? -8.5f : 8.5f);
@@ -527,7 +648,7 @@ namespace JunkRace
 
         /// <summary>Размер чанка декораций, м. Крупные объекты редкие — чанк крупный.</summary>
         const float SceneryChunkSize = 256f;
-        const int SceneryPerChunk = 15;
+        const int SceneryPerChunk = 28;
         const float SceneryLoadRadius = 640f, SceneryUnloadRadius = 780f;
         const float SceneryStreamStep = 0.5f;
 
@@ -617,7 +738,8 @@ namespace JunkRace
             // Свой генератор на чанк: одинаковый seed и координаты — одинаковый лес у всех.
             var random = new System.Random(_ScenerySeed ^ (cx * 73856093) ^ (cz * 19349663));
             float x0 = cx * SceneryChunkSize, z0 = cz * SceneryChunkSize;
-            for (int i = 0; i < SceneryPerChunk + 10; i++)
+            var ridges = new List<Vector2>(3);
+            for (int i = 0; i < SceneryPerChunk + 14; i++)
             {
                 var p = new Vector2(x0 + (float)random.NextDouble() * SceneryChunkSize,
                                     z0 + (float)random.NextDouble() * SceneryChunkSize);
@@ -646,7 +768,7 @@ namespace JunkRace
                 var position = new Vector3(p.x, height, p.y);
                 var biome = Layout.Biome(p);
                 if (_Art == null || roadside && biome != RaceBiome.Forest && biome != RaceBiome.Snow) continue;
-                bool ridge = !roadside && i < 2 && radius > 300f &&
+                bool ridge = !roadside && i < 5 && radius > 300f &&
                     (biome == RaceBiome.Mountains || biome == RaceBiome.Snow || biome == RaceBiome.Desert);
                 if (Layout.Natural)
                 {
@@ -656,6 +778,7 @@ namespace JunkRace
                     if (nearYard || NearRoadTunnel(p, ridge ? 56f : 30f) || ridge && (Layout.RoadDistance(p, out _) < 88f || Layout.RailClearance(p) < 75f)) continue;
                 }
                 else if (ridge && Mathf.Min(Mathf.Abs(p.x), Mathf.Abs(p.y)) < 85f) continue;
+                if (ridge && (ridges.Count >= 3 || ridges.Exists(at => (p - at).sqrMagnitude < 78f * 78f))) continue;
                 float rampClearance = ridge ? 90f : 48f;
                 if (_FreeJumpRamps.Exists(at => (p - at).sqrMagnitude < rampClearance * rampClearance)) continue;
                 var models = biome switch
@@ -666,7 +789,6 @@ namespace JunkRace
                     _ => _Art.Desert,
                 };
                 if (models.Length == 0) continue;
-                if (biome == RaceBiome.Desert && i >= 6 || biome == RaceBiome.Mountains && !ridge && i >= 8) continue;
 
                 float targetHeight = ridge ? Mathf.Lerp(biome == RaceBiome.Desert ? 14f : 28f,
                     biome == RaceBiome.Desert ? 29f : 54f, (float)random.NextDouble())
@@ -678,6 +800,7 @@ namespace JunkRace
                 int renderLayer = ridge ? -1 : targetHeight < 4.5f ? _SmallDecorLayer :
                     biome == RaceBiome.Forest || biome == RaceBiome.Snow ? _TreeDecorLayer : -1;
                 PlaceEnvironmentProp(model, root.transform, position, angle, targetHeight, renderLayer, embedOnSlope: ridge);
+                if (ridge) ridges.Add(p);
             }
         }
 
@@ -703,7 +826,8 @@ namespace JunkRace
             return box;
         }
 
-        public void MakeStrip(string label, List<Vector3> points, float halfWidth, Material material, bool collision = true, Material[] biomeMaterials = null, bool visible = true)
+        public void MakeStrip(string label, List<Vector3> points, float halfWidth, Material material, bool collision = true, Material[] biomeMaterials = null, bool visible = true,
+            Vector2 startDirection = default, Vector2 endDirection = default)
         {
             var vertices = new Vector3[points.Count * 2];
             var uv = new Vector2[vertices.Length];
@@ -711,10 +835,8 @@ namespace JunkRace
             float along = 0f;
             for (int i = 0; i < points.Count; i++)
             {
-                Vector3 forward = points[Mathf.Min(i + 1, points.Count - 1)] - points[Mathf.Max(0, i - 1)];
-                Vector3 side = Vector3.Cross(Vector3.up, forward).normalized * halfWidth;
-                vertices[i * 2] = points[i] - side;
-                vertices[i * 2 + 1] = points[i] + side;
+                vertices[i * 2] = StripEdge(points, i, -halfWidth, startDirection, endDirection);
+                vertices[i * 2 + 1] = StripEdge(points, i, halfWidth, startDirection, endDirection);
                 if (i > 0) along += Vector3.Distance(points[i - 1], points[i]);
                 uv[i * 2] = new Vector2(0f, along / 9f);
                 uv[i * 2 + 1] = new Vector2(1f, along / 9f);

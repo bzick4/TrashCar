@@ -38,6 +38,8 @@ namespace JunkRace
             public bool Finished => Time >= 0f;
         }
 
+        internal int ResultsRevision { get; private set; }
+
         public MatchPhase Phase { get; private set; } = MatchPhase.Loading;
 
         /// <summary>Ждём, пока все загрузятся: экран загрузки, игроки стоят.</summary>
@@ -248,6 +250,7 @@ namespace JunkRace
         void EnterRaceLoading()
         {
             racers.Clear();
+            ResultsRevision++;
             foreach (var a in new List<IAvatar>(World.All()))
             {
                 if (SoloRacerBot.EnabledForRace && a.ClientId != World.LocalId && CarProblem(a.ClientId) != null)
@@ -286,6 +289,7 @@ namespace JunkRace
         void EndRace()
         {
             Phase = MatchPhase.Results;
+            ResultsRevision++;
             resultsAt = Time.time;
             PhaseChanged?.Invoke();
         }
@@ -322,6 +326,7 @@ namespace JunkRace
             var a = World.Get(id);
             r = new Racer { Id = id, Name = a != null ? a.DisplayName : "Игрок" };
             racers.Add(r);
+            ResultsRevision++;
             return r;
         }
 
@@ -349,6 +354,7 @@ namespace JunkRace
                     raceStart = Time.time - time;
                     break;
                 case MatchPhase.Results:
+                    if (was != MatchPhase.Results) ResultsRevision++;
                     raceStart = Time.time - time;
                     resultsAt = Time.time;
                     break;
@@ -361,6 +367,7 @@ namespace JunkRace
             var r = FindOrAdd(id);
             r.Time = time;
             r.Parts = parts;
+            ResultsRevision++;
         }
 
         // ============================ Кольцо: круги и чекпоинты ============================
@@ -978,17 +985,13 @@ namespace JunkRace
             }
         }
 
+        readonly RaceResultsViewModel resultsViewModel = new();
+
         void DrawResults()
         {
-            if (Time.unscaledTime >= placesTimer)
-            {
-                placesTimer = Time.unscaledTime + 0.5f;
-                shownPlaces.Clear();
-                shownPlaces.AddRange(Standings());
-            }
             // Мышь — чтобы нажать кнопку.
             if (!cursorFreed) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; cursorFreed = true; }
-            var list = shownPlaces;
+            var list = resultsViewModel.Read(this);
             if (!resultsLoaded)
             {
                 resultsLoaded = true;
@@ -1005,11 +1008,11 @@ namespace JunkRace
             for (int i = 0; i < list.Count; i++, y += 34f)
             {
                 var r = list[i];
-                var st = r.Id == World.LocalId ? StyleRowBold : StyleRow;
-                paint.Label(new Rect(box.x + 30, y, 60, 30), $"{i + 1}.", st);
+                var st = r.IsLocal ? StyleRowBold : StyleRow;
+                paint.Label(new Rect(box.x + 30, y, 60, 30), r.Place, st);
                 paint.Label(new Rect(box.x + 80, y, 260, 30), r.Name, st);
-                paint.Label(new Rect(box.x + 340, y, 130, 30), r.Finished ? FormatTime(r.Time) : "не доехал", st);
-                paint.Label(new Rect(box.x + 480, y, 150, 30), r.Finished ? $"деталей: {r.Parts}" : "", st);
+                paint.Label(new Rect(box.x + 340, y, 130, 30), r.Time, st);
+                paint.Label(new Rect(box.x + 480, y, 150, 30), r.Parts, st);
             }
             if (GameSession.CanRestart)
             {
@@ -1022,7 +1025,7 @@ namespace JunkRace
         }
 
         /// <summary>Итоги на ржавой табличке с флагами: медали за 1–3 места, время, деталей; под табличкой — кнопка.</summary>
-        void DrawResultsArt(List<Racer> list)
+        void DrawResultsArt(IReadOnlyList<RaceResultsViewModel.Row> list)
         {
             float w = Screen.width, h = Screen.height, k = h / 1080f;
             float pw = Mathf.Min(900f * k, w - 40f), ph = pw * resultsPanel.height / resultsPanel.width;
@@ -1041,15 +1044,15 @@ namespace JunkRace
             for (int i = 0; i < list.Count; i++, y += rowH)
             {
                 var r = list[i];
-                var st = r.Id == World.LocalId ? row.WithBold(true).With(new Color(0.75f, 0.32f, 0.05f)) : row;
+                var st = r.IsLocal ? row.WithBold(true).With(new Color(0.75f, 0.32f, 0.05f)) : row;
                 float mh = rowH * 0.92f;
                 var medal = i < 3 ? medals[i] : null;
                 if (medal != null) paint.Tex(new Rect(inner.x, y + (rowH - mh) / 2f, mh * medal.width / medal.height, mh), medal);
-                else paint.Label(new Rect(inner.x, y, mh, rowH), $"{i + 1}.", st.With(TextAnchor.MiddleCenter));
+                else paint.Label(new Rect(inner.x, y, mh, rowH), r.Place, st.With(TextAnchor.MiddleCenter));
                 float x = inner.x + mh + 14f * k;
                 paint.Label(new Rect(x, y, inner.width * 0.42f, rowH), r.Name, st);
-                paint.Label(new Rect(inner.x + inner.width * 0.58f, y, inner.width * 0.2f, rowH), r.Finished ? FormatTime(r.Time) : "не доехал", st);
-                paint.Label(new Rect(inner.x + inner.width * 0.78f, y, inner.width * 0.22f, rowH), r.Finished ? $"деталей: {r.Parts}" : "", st);
+                paint.Label(new Rect(inner.x + inner.width * 0.58f, y, inner.width * 0.2f, rowH), r.Time, st);
+                paint.Label(new Rect(inner.x + inner.width * 0.78f, y, inner.width * 0.22f, rowH), r.Parts, st);
             }
             float by = panel.yMax + 12f * k;
             if (GameSession.CanRestart)
@@ -1079,6 +1082,6 @@ namespace JunkRace
             paint.Tex(new Rect((w - gw) / 2f, h * 0.36f - gh / 2f, gw, gh), goTex, new Color(1f, 1f, 1f, a));
         }
 
-        static string FormatTime(float t) => t < 0f ? "--:--" : $"{(int)(t / 60):00}:{t % 60:00.0}";
+        internal static string FormatTime(float t) => t < 0f ? "--:--" : $"{(int)(t / 60):00}:{t % 60:00.0}";
     }
 }

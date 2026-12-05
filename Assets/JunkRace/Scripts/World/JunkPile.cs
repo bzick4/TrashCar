@@ -43,24 +43,38 @@ namespace JunkRace
         }
 
         float topY;
+        bool topYValid;
 
         /// <summary>Где рисовать подпись над кучей.</summary>
-        public Vector3 LabelPosition => new Vector3(transform.position.x, topY + 0.6f, transform.position.z);
+        public Vector3 LabelPosition => new Vector3(transform.position.x, TopY + 0.6f, transform.position.z);
         readonly List<Part> candidates = new List<Part>();
 
         /// <summary>Куда убираем спрятанные детали: глубоко под кучу, чтобы никто их не задел.</summary>
         Vector3 ParkPosition => transform.position + Vector3.down * 30f;
 
-        void Awake()
+        /// <summary>Верх кучи в мировых координатах. Считаем не только в Awake: после переноса кучи и когда коллайдеры модели подгрузились позже.</summary>
+        float TopY
+        {
+            get
+            {
+                if (!topYValid) RefreshTopY();
+                return topY;
+            }
+        }
+
+        void Awake() => RefreshTopY();
+
+        void RefreshTopY()
         {
             bool any = false;
             Bounds b = default;
-            foreach (var c in GetComponentsInChildren<Collider>())
+            foreach (var c in GetComponentsInChildren<Collider>(true))
             {
                 if (!any) { b = c.bounds; any = true; }
                 else b.Encapsulate(c.bounds);
             }
             topY = any ? b.max.y : transform.position.y + 1f;
+            topYValid = true;
         }
 
         /// <summary>Деталь спрятана в этой куче с начала заезда.</summary>
@@ -84,7 +98,11 @@ namespace JunkRace
         public readonly Queue<Part> ForcedRolls = new Queue<Part>();
 
         /// <summary>Перед новой раскладкой: то, что положил сборщик сцены, не в счёт.</summary>
-        public void ClearStash() => stash.Clear();
+        public void ClearStash()
+        {
+            stash.Clear();
+            topYValid = false;   // кучу могли перенести — верх пересчитаем при следующем поиске
+        }
 
         void OnEnable() => All.Add(this);
         void OnDisable() => All.Remove(this);
@@ -119,8 +137,15 @@ namespace JunkRace
         }
 
         /// <summary>Откуда вылетает находка: с верха кучи, со стороны того, кто искал.</summary>
-        public Vector3 PopPosition(Vector3 searcher) =>
-            new Vector3(transform.position.x, topY + 1f, transform.position.z) + DirTo(searcher) * 0.8f;
+        public Vector3 PopPosition(Vector3 searcher)
+        {
+            // Луч вниз от верха: если topY устарел (кучу сдвинули/модель подгрузилась), всплываем над реальной землёй.
+            float y = TopY + 1f;
+            var origin = new Vector3(transform.position.x, y + 2f, transform.position.z);
+            if (Physics.Raycast(origin, Vector3.down, out var hit, 8f, ~0, QueryTriggerInteraction.Ignore))
+                y = Mathf.Max(y, hit.point.y + 1.1f);
+            return new Vector3(transform.position.x, y, transform.position.z) + DirTo(searcher) * 0.8f;
+        }
 
         /// <summary>Находка подлетает и падает к ногам искавшего.</summary>
         public Vector3 PopVelocity(Vector3 searcher) => DirTo(searcher) * 2.5f + Vector3.up * 3f;

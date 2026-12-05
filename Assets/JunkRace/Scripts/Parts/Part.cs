@@ -104,8 +104,11 @@ namespace JunkRace
                 rb.isKinematic = true;
                 rb.detectCollisions = false;
                 rb.position = parkPosition;
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
             }
             transform.position = parkPosition;
+            Physics.SyncTransforms();
         }
 
         /// <summary>Достать из кучи. На клиенте тело остаётся кинематическим — позицию пришлёт хост.</summary>
@@ -118,9 +121,16 @@ namespace JunkRace
             SetCollidersEnabled(true);
             if (TryGetComponent(out Rigidbody rb))
             {
+                // Сначала гасим скорость/интерполяцию от «парковки» под землёй, потом телепорт —
+                // иначе физика ещё кадр тянет тело со старой позиции и деталь уходит под землю.
+                rb.interpolation = RigidbodyInterpolation.None;
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+                rb.isKinematic = true;
+                rb.detectCollisions = true;
                 rb.position = position;
                 rb.rotation = rotation;
-                rb.detectCollisions = true;
+                Physics.SyncTransforms();
                 rb.isKinematic = !Authority.IsAuthority;
                 if (!rb.isKinematic)
                 {
@@ -129,6 +139,7 @@ namespace JunkRace
                     rb.angularVelocity = Random.insideUnitSphere * 3f;
                 }
             }
+            Physics.SyncTransforms();
         }
 
         /// <summary>Точки плавучести (нижние углы детали, в её локальных координатах). null — не плавает.</summary>
@@ -409,6 +420,19 @@ namespace JunkRace
 
         public void SetCollidersEnabled(bool enabled)
         {
+            // Кеш из Awake пустой, если коллайдеры добавили после AddComponent (Prim, шина и т.п.) —
+            // перечитываем, иначе Hide/Reveal не трогает реальные коллайдеры.
+            bool stale = ownColliders == null || ownColliders.Length == 0;
+            if (!stale)
+                for (int i = 0; i < ownColliders.Length; i++)
+                    if (ownColliders[i] == null) { stale = true; break; }
+            if (stale)
+            {
+                var cols = new List<Collider>();
+                foreach (var c in GetComponentsInChildren<Collider>(true))
+                    if (c.GetComponentInParent<Part>() == this) cols.Add(c);
+                ownColliders = cols.ToArray();
+            }
             foreach (var c in ownColliders) if (c) c.enabled = enabled;
         }
 

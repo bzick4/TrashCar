@@ -35,7 +35,12 @@ namespace JunkRace
 
         public override void TickAsSteering(float dt)
         {
-            steer = Input.Steer;
+            float input = Input.Steer;
+            if (steer != input)
+            {
+                steer = input;
+                if (wheelVisual) wheelVisual.localRotation = Quaternion.Euler(0f, steer * visualTurn, 0f);
+            }
             Vehicle.Body.AddTorque(Vehicle.transform.up * steer * yawAccel * Vehicle.SteerQuality, ForceMode.Acceleration);
         }
 
@@ -43,12 +48,7 @@ namespace JunkRace
         {
             base.OnDetached();
             steer = 0f;
-            if (wheelVisual) wheelVisual.localRotation = Quaternion.identity;   // Update больше не крутится
-        }
-
-        void Update()
-        {
-            if (wheelVisual) wheelVisual.localRotation = Quaternion.Euler(0f, steer * visualTurn, 0f);
+            if (wheelVisual) wheelVisual.localRotation = Quaternion.identity;
         }
     }
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Unity.Netcode;
@@ -85,6 +86,7 @@ namespace JunkRace
             {
                 session.CurrentPlayer.SetProperty(ReadyKey, new PlayerProperty(ready ? "1" : "0", VisibilityPropertyOptions.Member));
                 await session.SaveCurrentPlayerDataAsync();
+                RefreshLobby();
             }
             catch (Exception e) { Debug.LogWarning($"[JunkRace] Готовность не сохранилась: {e.Message}"); }
         }
@@ -116,6 +118,25 @@ namespace JunkRace
             DontDestroyOnLoad(gameObject);
             SceneManager.activeSceneChanged += OnSceneChanged;
             nm.OnClientStarted += ObserveNetworkLoading;
+        }
+
+        // NGO 2.13.3 assumes this store exists when it disposes the scene manager.
+        // Keep this hook attached for the lifetime of the NetworkManager on the same object.
+        static readonly System.Reflection.FieldInfo SceneEvents = typeof(NetworkSceneManager).GetField(
+            "SceneEventDataStore", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+        void OnEnable()
+        {
+            if (nm == null) nm = GetComponent<NetworkManager>();
+            nm.OnPreShutdown -= EnsureSceneEventsForShutdown;
+            nm.OnPreShutdown += EnsureSceneEventsForShutdown;
+        }
+
+        void EnsureSceneEventsForShutdown()
+        {
+            var sceneManager = nm.SceneManager;
+            if (sceneManager == null || SceneEvents == null || SceneEvents.GetValue(sceneManager) != null) return;
+            SceneEvents.SetValue(sceneManager, Activator.CreateInstance(SceneEvents.FieldType));
         }
 
         void Start()
@@ -285,7 +306,9 @@ namespace JunkRace
         /// </summary>
         public void ForceStart()
         {
-            if (IsHost && Current == State.InLobby) forceStart = true;
+            if (!IsHost || Current != State.InLobby) return;
+            forceStart = true;
+            RefreshCountdown();
         }
 
         /// <summary>Все игроки лобби уже на связи (хост — тоже в списке подключений).</summary>
@@ -318,7 +341,9 @@ namespace JunkRace
 
         // ============================ Лобби ============================
 
-        void Update()
+        Coroutine lobbyCountdown;
+
+        void RefreshLobby()
         {
             if (session == null || Current != State.InLobby) return;
 
@@ -335,16 +360,53 @@ namespace JunkRace
             }
             AllReady = allReady;
 
-            if (Current != State.InLobby) return;
+            RefreshCountdown();
+        }
 
-            // Все нажали «Готов» и все на связи — короткий отсчёт и общий старт. Кто-то передумал — отсчёт сброшен.
-            bool go = (allReady || forceStart) && AllConnected;
-            if (!go) CountdownLeft = -1f;
-            else if (CountdownLeft < 0f) CountdownLeft = StartCountdown;
-            else CountdownLeft = Mathf.Max(0f, CountdownLeft - Time.unscaledDeltaTime);
+        bool CanCountDown => Current == State.InLobby && (AllReady || forceStart) && AllConnected;
 
-            if (IsHost && go && CountdownLeft <= 0f)
-                StartGame();
+        void OnLobbyConnectionChanged(ulong clientId) => RefreshCountdown();
+
+        void RefreshCountdown()
+        {
+            if (!CanCountDown)
+            {
+                StopCountdown();
+                return;
+            }
+            if (lobbyCountdown == null)
+            {
+                CountdownLeft = StartCountdown;
+                lobbyCountdown = StartCoroutine(CountDown());
+            }
+        }
+
+        IEnumerator CountDown()
+        {
+            double end = Time.unscaledTimeAsDouble + StartCountdown;
+            var wait = new WaitForSecondsRealtime(0.1f);
+            while (CanCountDown)
+            {
+                yield return wait;
+                double now = Time.unscaledTimeAsDouble;
+                if (!CanCountDown) break;
+                CountdownLeft = (float)Math.Max(0d, end - now);
+                if (CountdownLeft <= 0f)
+                {
+                    lobbyCountdown = null;
+                    StartGame();
+                    yield break;
+                }
+            }
+            lobbyCountdown = null;
+            CountdownLeft = -1f;
+        }
+
+        void StopCountdown()
+        {
+            if (lobbyCountdown != null) StopCoroutine(lobbyCountdown);
+            lobbyCountdown = null;
+            CountdownLeft = -1f;
         }
 
         void StartGame()
@@ -361,6 +423,7 @@ namespace JunkRace
                 startRequested = false;
                 Current = State.InLobby;
                 Failed?.Invoke($"Не удалось загрузить гонку ({status}).");
+                RefreshCountdown();
             }
         }
 
@@ -383,6 +446,10 @@ namespace JunkRace
             GameSession.Mode = GameMode.Coop;
             ResetLobby();
             Current = State.InLobby;
+            session.Changed += RefreshLobby;
+            nm.OnClientConnectedCallback += OnLobbyConnectionChanged;
+            nm.OnClientDisconnectCallback += OnLobbyConnectionChanged;
+            RefreshLobby();
         }
 
         void ObserveNetworkLoading()
@@ -466,7 +533,7 @@ namespace JunkRace
         void ResetLobby()
         {
             players.Clear();
-            CountdownLeft = -1f;
+            StopCountdown();
             startRequested = false;
             forceStart = false;
             LocalReady = false;
@@ -476,13 +543,17 @@ namespace JunkRace
 
         void Unsubscribe()
         {
+            StopCountdown();
             if (session != null)
             {
+                session.Changed -= RefreshLobby;
                 session.RemovedFromSession -= OnRemovedFromSession;
                 session.Deleted -= OnRemovedFromSession;
             }
             if (nm != null)
             {
+                nm.OnClientConnectedCallback -= OnLobbyConnectionChanged;
+                nm.OnClientDisconnectCallback -= OnLobbyConnectionChanged;
                 nm.OnClientDisconnectCallback -= OnNetworkDisconnect;
                 nm.OnTransportFailure -= OnOpenWorldTransportFailure;
             }

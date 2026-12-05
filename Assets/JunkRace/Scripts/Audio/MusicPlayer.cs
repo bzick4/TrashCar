@@ -108,6 +108,8 @@ namespace JunkRace
         public static bool PlaylistActive => instance != null && instance.manual;
 
         /// <summary>Номер играющего трека в плейлисте (-1 — не плейлист).</summary>
+        internal static event System.Action PlaylistChanged;
+
         public static int PlaylistIndex => instance != null && instance.manual ? instance.manualIndex : -1;
 
         /// <summary>Включить трек из плейлиста. Дальше идёт список по порядку, пока не уйдём играть.</summary>
@@ -119,11 +121,16 @@ namespace JunkRace
             instance.manual = true;
             instance.manualIndex = Mathf.Clamp(index, 0, list.Count - 1);
             instance.Begin(list[instance.manualIndex]);
+            PlaylistChanged?.Invoke();
         }
 
         void OnSceneChanged(Scene previous, Scene next)
         {
-            if (manual && next.name != GameSession.MenuScene) manual = false;
+            if (manual && next.name != GameSession.MenuScene)
+            {
+                manual = false;
+                PlaylistChanged?.Invoke();
+            }
             bool wasInOpenWorld = inOpenWorld;
             inOpenWorld = next.name == GameSession.OpenWorldScene;
             if (inOpenWorld && !wasInOpenWorld) PlayNext();
@@ -174,10 +181,13 @@ namespace JunkRace
                 index = (index + 1) % list.Count;
                 if (unavailable.Contains(list[index])) continue;
                 Begin(list[index]);
+                if (manual && !inOpenWorld) PlaylistChanged?.Invoke();
                 return;
             }
             if (inOpenWorld) Begin(null);
+            bool wasManual = manual;
             manual = false;
+            if (wasManual) PlaylistChanged?.Invoke();
             retryAt = Time.unscaledTime + RetryDelay;
         }
 

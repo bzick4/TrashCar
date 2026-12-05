@@ -57,8 +57,6 @@ namespace JunkRace
         /// <summary>Экран «Гонка» открыт из кооп-создания (в конце — создать сервер), иначе — соло.</summary>
         bool raceForCoop;
 
-        const float AutoRefreshInterval = 4f;
-
         Screen screen = Screen.Main;
         string playerName = "";
         string serverName = "";
@@ -66,18 +64,15 @@ namespace JunkRace
         string joinPassword = "";
         string joinCode = "";
         string message;
-        string _worldName = "";
         string _worldCode = "";
         bool _openingWorld;
-        OpenWorldSave _offlineWorld;
-        OpenWorldSave _worldToDelete;
-        readonly IOpenWorldSaveStore _worldSaves = new LocalOpenWorldSaveStore();
+        readonly WorldSavesViewModel worldSaves = new(new LocalOpenWorldSaveStore());
         ServerInfo joinTarget;
-        float copiedAt = -100f;
-
-        List<ServerInfo> servers = new List<ServerInfo>();
-        bool refreshing;
-        float lastRefresh = -100f;
+        readonly CoopMenuViewModel coopMenu = new();
+        readonly RaceSetupViewModel raceSetup = new();
+        Action refreshServerList;
+        readonly PlaylistViewModel playlist = new();
+        Action refreshPlaylist;
 
         CoopSession Session => CoopSession.Instance;
 
@@ -217,15 +212,20 @@ namespace JunkRace
             Ui.Hint(content, "Все треки играют по порядку в меню и в игре.");
             Ui.Space(content, 12f);
             var list = Ui.Scroll(content, 560f, new Color(0f, 0f, 0f, 0.25f));
-            int now = MusicPlayer.PlaylistIndex;
-            int n = MusicPlayer.PlaylistCount;
-            if (n == 0) Ui.Hint(list, "Треков пока нет.");
-            for (int i = 0; i < n; i++)
+            int count = playlist.Count;
+            if (count == 0) Ui.Hint(list, "Треков пока нет.");
+            var trackLabels = new List<UiText>(count);
+            for (int i = 0; i < count; i++)
             {
-                int idx = i;
-                string label = "Трек " + (i + 1) + (i == now ? "   · играет" : "");
-                Ui.Button(list, label, "play", Ui.Small, () => { MusicPlayer.PlayFromPlaylist(idx); built = null; }, -1f);
+                int index = i;
+                trackLabels.Add(Ui.Button(list, playlist.Title(index), "play", Ui.Small, () => playlist.Play(index), -1f).Text);
             }
+            refreshPlaylist = () =>
+            {
+                for (int i = 0; i < trackLabels.Count; i++) trackLabels[i].text = playlist.Title(i);
+            };
+            playlist.Changed += refreshPlaylist;
+            playlist.Bind();
             Ui.Space(content, 0f, true);
             Ui.Button(content, "Назад", "back", Ui.Big, () => Show(Screen.Main));
         }
@@ -233,6 +233,9 @@ namespace JunkRace
         void OnDestroy()
         {
             DestroyAvatarPanel();
+            coopMenu.ServersChanged -= refreshServerList;
+            playlist.Changed -= refreshPlaylist;
+            playlist.Unbind();
             fx?.Dispose();   // убить твины DOTween, которые крутят иконки
             if (Session != null) Session.Failed -= OnSessionFailed;
         }
@@ -256,7 +259,7 @@ namespace JunkRace
                         if (screen == Screen.Busy || screen == Screen.Lobby) screen = Screen.Browser;
                         break;
                 }
-                if (screen == Screen.Browser && !refreshing && Time.unscaledTime - lastRefresh > AutoRefreshInterval)
+                if (screen == Screen.Browser && coopMenu.ShouldRefresh)
                     RefreshServers();
             }
 
@@ -288,14 +291,11 @@ namespace JunkRace
 
         async void RefreshServers()
         {
-            if (refreshing || Session == null) return;
-            refreshing = true;
-            lastRefresh = Time.unscaledTime;
-            var list = await Session.QueryAsync();
-            if (this == null) return;   // сцену успели сменить
-            servers = list;
-            refreshing = false;
-            lastRefresh = Time.unscaledTime;
+            try { await coopMenu.Refresh(Session); }
+            catch (Exception error)
+            {
+                if (this != null) message = error.Message;
+            }
         }
 
         // ================== Сборка экранов ==================
@@ -303,6 +303,11 @@ namespace JunkRace
         void Build()
         {
             built = screen;
+            coopMenu.ServersChanged -= refreshServerList;
+            playlist.Changed -= refreshPlaylist;
+            playlist.Unbind();
+            refreshServerList = null;
+            refreshPlaylist = null;
             refreshers.Clear();
             openWorldButton = coopButton = null;
             Ui.Clear(mainArea);
@@ -436,7 +441,7 @@ namespace JunkRace
                 if (Busy()) return;
                 message = Session == null ? "В сцене нет NetworkManager с CoopSession. Пересобери сцены через меню JunkRace." : null;
                 if (Session == null) return;
-                void Open() { Show(Screen.Browser); lastRefresh = -100f; }
+                void Open() { Show(Screen.Browser); coopMenu.RequestRefresh(); }
                 if (fx != null && fx.Available) fx.LaunchPile(Open); else Open();
             }, MainButtonWidth);
             Ui.Space(area, 8f);
@@ -536,81 +541,61 @@ namespace JunkRace
         {
             Ui.Header(content, "Создать или продолжить");
             Ui.Body(content, "Название нового мира");
-            Ui.Field(content, _worldName, 48, value => _worldName = value);
+            Ui.Field(content, worldSaves.NewWorldName, 48, value => worldSaves.NewWorldName = value);
             Ui.Button(content, "Создать мир", null, Ui.Big, CreateOpenWorld);
 
-            try
+            var worlds = worldSaves.List(out var error);
+            if (error != null) message = error;
+            if (worlds.Count > 0)
             {
-                var worlds = _worldSaves.List();
-                if (worlds.Count > 0)
+                Ui.Body(content, "Сохранённые миры");
+                var list = Ui.Scroll(content, 300f, new Color(0f, 0f, 0f, 0.25f));
+                foreach (var world in worlds)
                 {
-                    Ui.Body(content, "Сохранённые миры");
-                    var list = Ui.Scroll(content, 300f, new Color(0f, 0f, 0f, 0.25f));
-                    foreach (var world in worlds)
+                    var row = Ui.Node("Сохранённый мир", list);
+                    Ui.Row(row, 8f);
+                    Ui.Button(row, WorldSavesViewModel.Title(world), null, Ui.Small, () =>
                     {
-                        var row = Ui.Node("Сохранённый мир", list);
-                        Ui.Row(row, 8f);
-                        Ui.Button(row, $"{world.Name} · {world.Seed}", null, Ui.Small, () =>
-                        {
-                            if (screen == Screen.WorldSaves) OpenSavedWorld(world);
-                        }, 435f);
-                        Ui.Button(row, "Удалить", null, Ui.Small, () =>
-                        {
-                            if (_openingWorld || screen != Screen.WorldSaves) return;
-                            _worldToDelete = world;
-                            message = null;
-                            Show(Screen.WorldDelete);
-                        }, 135f);
-                    }
+                        if (screen == Screen.WorldSaves) OpenSavedWorld(world);
+                    }, 435f);
+                    Ui.Button(row, "Удалить", null, Ui.Small, () =>
+                    {
+                        if (_openingWorld || screen != Screen.WorldSaves) return;
+                        worldSaves.RequestDeletion(world);
+                        message = null;
+                        Show(Screen.WorldDelete);
+                    }, 135f);
                 }
             }
-            catch (System.IO.IOException)
-            {
-                message = "Не удалось открыть список сохранений.";
-            }
-            catch (UnauthorizedAccessException)
-            {
-                message = "Нет доступа к папке сохранений.";
-            }
 
-            if (_offlineWorld != null)
+            if (worldSaves.OfflineWorld != null)
                 Ui.Button(content, "Открыть локально", null, Ui.Small, () =>
                 {
-                    if (screen == Screen.WorldSaves && !_openingWorld) GameSession.StartOpenWorld(_offlineWorld);
+                    if (screen == Screen.WorldSaves && !_openingWorld && worldSaves.OfflineWorld is OpenWorldSave offline)
+                        GameSession.StartOpenWorld(offline);
                 });
             WorldBackButton();
         }
 
         void BuildWorldDelete()
         {
-            var world = _worldToDelete;
+            var world = worldSaves.PendingDeletion;
             Ui.Header(content, "Удалить мир?");
-            Ui.Label(content, $"«{world.Name}» · {world.Seed}", 28, Color.white, wrap: true).supportRichText = false;
+            Ui.Label(content, worldSaves.ConfirmationTitle, 28, Color.white, wrap: true).supportRichText = false;
             Ui.Label(content, "Весь прогресс в этом мире будет удалён без возможности восстановления.", 28, Color.white, wrap: true);
             Ui.Button(content, "Отмена", "back", Ui.Big, ReturnToWorldSaves);
             Ui.Button(content, "Удалить навсегда", null, Ui.Small, () =>
             {
-                if (_openingWorld || screen != Screen.WorldDelete || _worldToDelete != world) return;
+                if (_openingWorld || screen != Screen.WorldDelete || worldSaves.PendingDeletion != world) return;
+                string error = worldSaves.DeletePending();
                 ReturnToWorldSaves();
-                try
-                {
-                    _worldSaves.Delete(world.WorldId);
-                    if (_offlineWorld?.WorldId == world.WorldId) _offlineWorld = null;
-                }
-                catch (System.IO.IOException)
-                {
-                    message = "Не удалось удалить сохранение.";
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    message = "Нет доступа к сохранению.";
-                }
+                message = error;
             });
         }
 
         void ReturnToWorldSaves()
         {
-            _worldToDelete = null;
+            worldSaves.CancelDeletion();
             message = null;
             Show(Screen.WorldSaves);
         }
@@ -618,37 +603,16 @@ namespace JunkRace
         void CreateOpenWorld()
         {
             if (_openingWorld || screen != Screen.WorldSaves) return;
-            if (string.IsNullOrWhiteSpace(_worldName))
-            {
-                message = "Введите название мира.";
-                return;
-            }
-
-            var world = OpenWorldSave.Create(_worldName.Trim());
-            try
-            {
-                _worldSaves.Create(world);
-            }
-            catch (System.IO.IOException)
-            {
-                message = "Не удалось сохранить новый мир.";
-                return;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                message = "Нет доступа к папке сохранений.";
-                return;
-            }
-
-            _worldName = "";
-            OpenSavedWorld(world);
+            var world = worldSaves.Create(out var error);
+            if (error != null) message = error;
+            else OpenSavedWorld(world);
         }
 
         async void OpenSavedWorld(OpenWorldSave world)
         {
             if (_openingWorld) return;
             _openingWorld = true;
-            _offlineWorld = null;
+            worldSaves.OfflineWorld = null;
             message = "Открываем мир для друзей...";
             try
             {
@@ -658,7 +622,7 @@ namespace JunkRace
             catch (Exception error)
             {
                 if (this == null) return;
-                _offlineWorld = world;
+                worldSaves.OfflineWorld = world;
                 message = $"Не удалось открыть сетевой мир. {error.Message}";
                 Show(Screen.WorldSaves);
                 built = null;
@@ -724,20 +688,22 @@ namespace JunkRace
             Ui.Button(head, "Обновить", "refresh", Ui.Small, RefreshServers, 220f);
 
             var list = Ui.Scroll(content, 330f, new Color(0f, 0f, 0f, 0.25f));
-            List<ServerInfo> shown = null;
-            int shownCount = -1;
-            bool shownRefreshing = false;
-            refreshers.Add(() =>
+            IReadOnlyList<ServerInfo> shown = null;
+            string shownEmptyText = null;
+            refreshServerList = () =>
             {
-                title.text = refreshing ? "Серверы (ищем...)" : "Серверы";
-                if (shown == servers && shownCount == servers.Count && (servers.Count > 0 || shownRefreshing == refreshing)) return;
-                shown = servers; shownCount = servers.Count; shownRefreshing = refreshing;
+                title.text = coopMenu.BrowserTitle;
+                var servers = coopMenu.Servers;
+                string empty = servers.Count == 0 ? coopMenu.EmptyServersText : null;
+                if (shown == servers && shownEmptyText == empty) return;
+                shown = servers;
+                shownEmptyText = empty;
                 Ui.Clear(list);
-                if (servers.Count == 0)
-                    Ui.Hint(list, refreshing ? "Ищем серверы..." : "Пока никого. Создай свой сервер!");
-                else
-                    foreach (var s in servers) ServerRow(list, s);
-            });
+                if (empty != null) Ui.Hint(list, empty);
+                else foreach (var server in servers) ServerRow(list, server);
+            };
+            coopMenu.ServersChanged += refreshServerList;
+            refreshServerList();
 
             Ui.Space(content, 16f);
             Ui.Button(content, "Создать сервер", "key", Ui.Big, () =>
@@ -779,8 +745,7 @@ namespace JunkRace
                 Ui.Size(ic, 34f, 34f);
             }
             Ui.Label(nameRow, s.HasPassword && lockTex == null ? s.Name + "   [пароль]" : s.Name, 28, ink, rowArt != null);
-            string status = s.Started ? "идёт игра" : s.IsFull ? "полон" : "ждут игроков";
-            Ui.Label(info, $"{s.Players}/{s.MaxPlayers}  ·  {status}" + (string.IsNullOrEmpty(s.Race) ? "" : $"  ·  {s.Race}"), 21, inkSoft);
+            Ui.Label(info, CoopMenuViewModel.DescribeServer(s), 21, inkSoft);
             Ui.Space(row, 0f, true);
 
             var join = Ui.Button(row, "Войти", null, Ui.Small, () =>
@@ -802,8 +767,8 @@ namespace JunkRace
         void BuildRace()
         {
             Ui.Header(content, "Гонка");
-            var kind = GameSession.Kind;
-            void Redraw() { GameSession.SaveRace(); built = null; }
+            var kind = raceSetup.Kind;
+            void Redraw() => built = null;
             void Mark(Ui.UiButton b, bool on)
             {
                 // Невыбранное — притушено, как закрытый режим в главном меню.
@@ -815,8 +780,8 @@ namespace JunkRace
 
             var kinds = Ui.Node("Вид", content);
             Ui.Row(kinds, 10f);
-            var sprint = Ui.Button(kinds, "Спринт", "sprint", Ui.Big, () => { GameSession.Kind = RaceKind.Sprint; Redraw(); });
-            var ring = Ui.Button(kinds, "Кольцо", "ring", Ui.Big, () => { GameSession.Kind = RaceKind.Circuit; Redraw(); });
+            var sprint = Ui.Button(kinds, "Спринт", "sprint", Ui.Big, () => { raceSetup.Select(RaceKind.Sprint); Redraw(); });
+            var ring = Ui.Button(kinds, "Кольцо", "ring", Ui.Big, () => { raceSetup.Select(RaceKind.Circuit); Redraw(); });
             Ui.Size(sprint.Rect, -1f, -1f, 1f);
             Ui.Size(ring.Rect, -1f, -1f, 1f);
             Mark(sprint, kind == RaceKind.Sprint);
@@ -830,9 +795,9 @@ namespace JunkRace
             for (int i = 0; i < 3; i++)
             {
                 var size = (RaceSize)i;
-                var b = Ui.Button(content, $"{GameSession.SizeName(kind, size)}  ·  {GameSession.SizeTime(kind, size)}", null, Ui.Small,
-                                  () => { GameSession.Size = size; Redraw(); });
-                Mark(b, GameSession.Size == size);
+                var b = Ui.Button(content, raceSetup.DescribeSize(size), null, Ui.Small,
+                                  () => { raceSetup.Select(size); Redraw(); });
+                Mark(b, raceSetup.Size == size);
                 Ui.Space(content, 2f);
             }
 
@@ -841,23 +806,23 @@ namespace JunkRace
                 Ui.Space(content, 10f);
                 var shapes = Ui.Node("Форма", content);
                 Ui.Row(shapes, 10f);
-                var oval = Ui.Button(shapes, "Овал", "ring", Ui.Small, () => { GameSession.Shape = RaceShape.Oval; Redraw(); });
-                var eight = Ui.Button(shapes, "Восьмёрка", "eight", Ui.Small, () => { GameSession.Shape = RaceShape.Eight; Redraw(); });
+                var oval = Ui.Button(shapes, "Овал", "ring", Ui.Small, () => { raceSetup.Select(RaceShape.Oval); Redraw(); });
+                var eight = Ui.Button(shapes, "Восьмёрка", "eight", Ui.Small, () => { raceSetup.Select(RaceShape.Eight); Redraw(); });
                 Ui.Size(oval.Rect, -1f, -1f, 1f);
                 Ui.Size(eight.Rect, -1f, -1f, 1f);
-                Mark(oval, GameSession.Shape == RaceShape.Oval);
-                Mark(eight, GameSession.Shape == RaceShape.Eight);
+                Mark(oval, raceSetup.Shape == RaceShape.Oval);
+                Mark(eight, raceSetup.Shape == RaceShape.Eight);
                 Ui.Space(content, 6f);
                 var lapRow = Ui.Node("Круги", content);
                 Ui.Row(lapRow, 10f);
                 Ui.Body(lapRow, "Кругов:");
-                Ui.Button(lapRow, "−", null, Ui.Small, () => { GameSession.Laps--; Redraw(); }, 90f).Interactable = GameSession.Laps > 1;
-                Ui.Label(lapRow, GameSession.Laps.ToString(), 36, Ui.Accent, true, TextAnchor.MiddleCenter);
-                Ui.Button(lapRow, "+", null, Ui.Small, () => { GameSession.Laps++; Redraw(); }, 90f).Interactable = GameSession.Laps < GameSession.MaxLaps;
+                Ui.Button(lapRow, "−", null, Ui.Small, () => { raceSetup.ChangeLaps(-1); Redraw(); }, 90f).Interactable = raceSetup.CanReduceLaps;
+                Ui.Label(lapRow, raceSetup.Laps.ToString(), 36, Ui.Accent, true, TextAnchor.MiddleCenter);
+                Ui.Button(lapRow, "+", null, Ui.Small, () => { raceSetup.ChangeLaps(1); Redraw(); }, 90f).Interactable = raceSetup.CanAddLap;
             }
 
             Ui.Space(content, 0f, true);
-            Ui.Button(content, "Далее: местность", null, Ui.Big, () => { GameSession.SaveRace(); Show(Screen.Biome); });
+            Ui.Button(content, "Далее: местность", null, Ui.Big, () => { raceSetup.Save(); Show(Screen.Biome); });
             Ui.Button(content, "Назад", "back", Ui.Big, () => { message = null; Show(raceForCoop ? Screen.Create : Screen.Main); });
         }
 
@@ -884,18 +849,18 @@ namespace JunkRace
             if (raceForCoop)
                 Ui.Button(content, "Создать сервер", "key", Ui.Big, () =>
                 {
-                    GameSession.SaveRace();
+                    raceSetup.Save();
                     message = null;
                     Session.Host(playerName, serverName, createPassword);
                 });
             else
-                Ui.Button(content, "Поехали", "solo", Ui.Big, () => { GameSession.SaveRace(); GameSession.StartSolo(); });
+                Ui.Button(content, "Поехали", "solo", Ui.Big, () => { raceSetup.Save(); GameSession.StartSolo(); });
             Ui.Button(content, "Назад", "back", Ui.Big, () => { message = null; Show(Screen.Race); });
         }
 
         void BiomeCard(Transform parent, RaceBiome b)
         {
-            bool on = GameSession.Biome == b;
+            bool on = raceSetup.Biome == b;
             var card = Ui.Node("Биом_" + b, parent);
             var art = Ui.Load("biome_" + b.ToString().ToLowerInvariant());
             // Рамка: выбранная — оранжевая, остальные — тёмные.
@@ -920,7 +885,7 @@ namespace JunkRace
             var btn = card.gameObject.AddComponent<Button>();
             btn.targetGraphic = frame;
             var nav = btn.navigation; nav.mode = Navigation.Mode.None; btn.navigation = nav;
-            btn.onClick.AddListener(() => { GameSession.Biome = b; GameSession.SaveRace(); built = null; });
+            btn.onClick.AddListener(() => { raceSetup.Select(b); built = null; });
         }
 
         /// <summary>Картинку — заполнить рамку без растяжения (лишнее по краям обрезать).</summary>
@@ -1024,7 +989,7 @@ namespace JunkRace
             var copy = Ui.Button(codeRow, "Копировать", "copy", Ui.Small, () =>
             {
                 GUIUtility.systemCopyBuffer = s.JoinCode;
-                copiedAt = Time.unscaledTime;
+                coopMenu.MarkCodeCopied();
             }, 300f);
             var players = Ui.Body(content, "");
             Ui.Space(content, 6f);
@@ -1063,16 +1028,16 @@ namespace JunkRace
             Ui.Space(content, 0f, true);
             var readyButton = Ui.Button(content, "Готов", "ready", Ui.Big, () => s.SetReady(!s.LocalReady));
             Ui.Hint(content, "Старт — когда все в лобби нажмут «Готов». Можно и одному.");
-            Ui.Button(content, "Выйти", "back", Ui.Big, () => { s.Leave(); Show(Screen.Browser); lastRefresh = -100f; });
+            Ui.Button(content, "Выйти", "back", Ui.Big, () => { s.Leave(); Show(Screen.Browser); coopMenu.RequestRefresh(); });
 
             refreshers.Add(() =>
             {
                 if (s == null) return;
                 header.text = s.ServerName;
-                tagText.text = $"Код: {s.JoinCode}";
-                copy.Text.text = copiedAt > Time.unscaledTime - 1.5f ? "Готово!" : "Копировать";
-                string race = s.RaceLabel;
-                players.text = $"Игроки {s.Players.Count}/{GameSession.CoopMaxPlayers}" + (string.IsNullOrEmpty(race) ? "" : $"   ·   {race}");
+                coopMenu.ReadLobby(s);
+                tagText.text = coopMenu.JoinCodeText;
+                copy.Text.text = coopMenu.CopyLabel;
+                players.text = coopMenu.PlayersText;
                 for (int i = 0; i < slots.Count; i++)
                 {
                     var (host, name, ready, readyText) = slots[i];
@@ -1100,9 +1065,7 @@ namespace JunkRace
                         readyText.gameObject.SetActive(false);
                     }
                 }
-                status.text = s.CountdownLeft >= 0f ? $"Все готовы! Старт через {Mathf.CeilToInt(s.CountdownLeft)}..."
-                            : s.AllReady ? "Все готовы, ждём подключения по сети..."
-                            : "Ждём, пока все нажмут «Готов»";
+                status.text = coopMenu.LobbyStatus;
                 readyButton.Text.text = s.LocalReady ? "Не готов" : "Готов";
                 if (readyButton.Icon != null) readyButton.Icon.sprite = s.LocalReady ? notReadyIcon : readyIcon;
             });

@@ -12,7 +12,7 @@ namespace JunkRace
         CharacterVisual previewCharacter;
         Camera previewCamera;
         RenderTexture previewTexture;
-        ushort previewOutfit;
+        readonly WardrobeViewModel wardrobe = new();
         readonly System.Collections.Generic.List<System.Action> outfitHighlights = new();
 
         void BuildAvatarPanel()
@@ -75,7 +75,8 @@ namespace JunkRace
             PreviewLight(new Vector3(-2f, 4f, 3f), new Color(1f, 0.91f, 0.80f), 2.9f, previewLayer);
             PreviewLight(new Vector3(2f, 2.5f, -3f), new Color(0.62f, 0.78f, 1f), 2.2f, previewLayer);
             RenderPipelineManager.endCameraRendering += FinishAvatarFrame;
-            previewOutfit = JunkRace.Wardrobe.Local;
+            wardrobe.Load();
+            wardrobe.Changed += OnOutfitChanged;
             RefreshAvatar();
         }
 
@@ -94,8 +95,14 @@ namespace JunkRace
 
         void RefreshAvatar()
         {
-            previewCharacter.ApplyOutfit(previewOutfit);
+            previewCharacter.ApplyOutfit(wardrobe.Outfit);
             previewCamera.enabled = avatarPanel.gameObject.activeInHierarchy;
+        }
+
+        void OnOutfitChanged()
+        {
+            RefreshAvatar();
+            foreach (var highlight in outfitHighlights) highlight();
         }
 
         void FinishAvatarFrame(ScriptableRenderContext context, Camera camera)
@@ -105,6 +112,7 @@ namespace JunkRace
 
         void DestroyAvatarPanel()
         {
+            wardrobe.Changed -= OnOutfitChanged;
             RenderPipelineManager.endCameraRendering -= FinishAvatarFrame;
             if (previewCamera != null) previewCamera.targetTexture = null;
             if (previewTexture != null)
@@ -143,26 +151,21 @@ namespace JunkRace
             Ui.Button(content, "Назад", "back", Ui.Big, () =>
             {
                 if (sliding || screen != Screen.Wardrobe) return;
-                JunkRace.Wardrobe.Save(previewOutfit);
+                wardrobe.Save();
                 Show(Screen.Main);
             });
         }
 
         void OutfitTile(RectTransform grid, JunkRace.Wardrobe.Slot slot, int option, string name, Texture icon)
         {
-            bool locked = !JunkRace.Wardrobe.CanSelect(slot, option);
+            bool locked = wardrobe.IsLocked(slot, option);
             var tile = Ui.Node(name, grid);
             var background = tile.gameObject.AddComponent<Image>();
             var button = tile.gameObject.AddComponent<Button>();
             button.targetGraphic = background;
             button.interactable = !locked;
             button.transition = Selectable.Transition.None;
-            button.onClick.AddListener(() =>
-            {
-                previewOutfit = JunkRace.Wardrobe.Select(previewOutfit, slot, option);
-                RefreshAvatar();
-                foreach (var highlight in outfitHighlights) highlight();
-            });
+            button.onClick.AddListener(() => wardrobe.Select(slot, option));
             if (icon != null)
             {
                 var image = Ui.Raw("Предмет", tile, icon);
@@ -182,7 +185,7 @@ namespace JunkRace
                 stamp.rectTransform.sizeDelta = Vector2.one * 28f;
                 stamp.raycastTarget = false;
             }
-            outfitHighlights.Add(() => background.color = JunkRace.Wardrobe.Choice(previewOutfit, slot) == option
+            outfitHighlights.Add(() => background.color = wardrobe.IsSelected(slot, option)
                 ? new Color(0.60f, 0.31f, 0.09f) : locked ? new Color(0.17f, 0.15f, 0.14f) : new Color(0.32f, 0.26f, 0.21f));
         }
 

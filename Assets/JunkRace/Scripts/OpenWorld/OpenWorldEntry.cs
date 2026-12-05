@@ -25,6 +25,7 @@ namespace JunkRace
         bool _WorldFrameRendered;
         RectTransform _Menu, _MainPage, _SettingsPage, _MapPage;
         UiText _Status;
+        OpenWorldMenuViewModel _MenuViewModel;
         InputAction _MenuInput, _MapInput;
         bool _Leaving;
         bool _Building;
@@ -190,6 +191,8 @@ namespace JunkRace
 
         void BuildMenu(IslandLayout layout)
         {
+            if (_MenuViewModel != null) _MenuViewModel.StatusChanged -= RefreshMenuStatus;
+            _MenuViewModel = new OpenWorldMenuViewModel(_World, Authority.IsAuthority);
             _Menu = Ui.Canvas("Меню свободного мира", 20, transform);
             Ui.Stretch(Ui.Image("Фон", _Menu, null, new Color(0.12f, 0.11f, 0.10f, 0.91f)).rectTransform);
             var panel = Ui.Stretch(Ui.Node("Мир", _Menu), 40f, 25f, 40f, 25f);
@@ -197,10 +200,10 @@ namespace JunkRace
             _MainPage = Page(panel, "Мир");
             _SettingsPage = Page(panel, "Настройки");
             _MapPage = Page(panel, "Карта");
-            Ui.Header(_MainPage, _World.Name);
-            Ui.Body(_MainPage, $"Seed: {_World.Seed}");
+            Ui.Header(_MainPage, _MenuViewModel.Title);
+            Ui.Body(_MainPage, _MenuViewModel.SeedLabel);
             Ui.Button(_MainPage, "Продолжить", null, Ui.Big, () => SetMenu(false), 420f);
-            if (Authority.IsAuthority)
+            if (_MenuViewModel.MaySave)
                 Ui.Button(_MainPage, "Сохранить мир", null, Ui.Small, () => SaveWorld(), 420f);
             Ui.Button(_MainPage, "Настройки", null, Ui.Small, () => ShowPage(_SettingsPage), 420f);
             Ui.Button(_MainPage, "Карта · M", null, Ui.Small, () => ShowPage(_MapPage), 420f);
@@ -216,15 +219,16 @@ namespace JunkRace
                 }, 230f);
             }
             Ui.Hint(_MainPage, "Заезды запускаются на собранной машине возле старта.");
-            Ui.Button(_MainPage, Authority.IsAuthority ? "Сохранить и выйти" : "Покинуть мир", "back", Ui.Big, ExitWorld, 420f);
-            _Status = Ui.Hint(_MainPage, "");
+            Ui.Button(_MainPage, _MenuViewModel.ExitLabel, "back", Ui.Big, ExitWorld, 420f);
+            _Status = Ui.Hint(_MainPage, _MenuViewModel.Status);
+            _MenuViewModel.StatusChanged += RefreshMenuStatus;
             Ui.Space(_MainPage, 0f, true);
             string code = CoopSession.Instance?.JoinCode;
             if (!string.IsNullOrEmpty(code))
                 Ui.Button(_MainPage, $"Код: {code} · копировать", "copy", Ui.Small, () =>
                 {
                     GUIUtility.systemCopyBuffer = code;
-                    _Status.text = "Код скопирован";
+                    _MenuViewModel.SetStatus("Код скопирован");
                 }, 490f);
 
             Ui.Header(_SettingsPage, "Настройки");
@@ -292,17 +296,17 @@ namespace JunkRace
             try
             {
                 _Saves.Save(_World);
-                if (showStatus && _Status != null) _Status.text = "Мир сохранён";
+                if (showStatus) _MenuViewModel?.SetStatus("Мир сохранён");
                 return true;
             }
             catch (System.IO.IOException)
             {
-                if (_Status != null) _Status.text = "Не удалось записать сохранение.";
+                _MenuViewModel?.SetStatus("Не удалось записать сохранение.");
                 return false;
             }
             catch (System.UnauthorizedAccessException)
             {
-                if (_Status != null) _Status.text = "Нет доступа к папке сохранений.";
+                _MenuViewModel?.SetStatus("Нет доступа к папке сохранений.");
                 return false;
             }
         }
@@ -331,8 +335,14 @@ namespace JunkRace
             Cursor.visible = open || TouchControls.TouchMode;
         }
 
+        void RefreshMenuStatus()
+        {
+            if (_Status != null) _Status.text = _MenuViewModel.Status;
+        }
+
         void OnDestroy()
         {
+            if (_MenuViewModel != null) _MenuViewModel.StatusChanged -= RefreshMenuStatus;
             RenderPipelineManager.endCameraRendering -= OnLoadingCameraRendered;
             if (_Building)
             {

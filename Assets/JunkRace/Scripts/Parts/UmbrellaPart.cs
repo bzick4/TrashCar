@@ -17,7 +17,7 @@ namespace JunkRace
 
         public override void DescribeStats(List<string> lines)
         {
-            lines.Add("Пробел: тормозит падение");
+            lines.Add("Shift: тормозит падение");
             base.DescribeStats(lines);
         }
 

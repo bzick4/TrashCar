@@ -75,15 +75,14 @@ namespace JunkRace
                 .With("Positive", "<Keyboard>/rightArrow").With("Negative", "<Keyboard>/leftArrow");
             Steer.AddBinding("<Gamepad>/leftStick/x");
 
-            Special = Driving.AddAction("Special", InputActionType.Button, "<Keyboard>/space");
+            Special = Driving.AddAction("Special", InputActionType.Button, "<Keyboard>/leftShift");
+            Special.AddBinding("<Keyboard>/rightShift");
             Special.AddBinding("<Gamepad>/buttonSouth");
 
             Exit = Driving.AddAction("Exit", InputActionType.Button, "<Keyboard>/f");
             Exit.AddBinding("<Gamepad>/buttonNorth");
 
-            // Ручник: Shift (пешком это бег, за рулём свободен), на геймпаде — B.
-            Handbrake = Driving.AddAction("Handbrake", InputActionType.Button, "<Keyboard>/leftShift");
-            Handbrake.AddBinding("<Keyboard>/rightShift");
+            Handbrake = Driving.AddAction("Handbrake", InputActionType.Button, "<Keyboard>/space");
             Handbrake.AddBinding("<Gamepad>/buttonEast");
 
             Flip = Driving.AddAction("Flip", InputActionType.Button, "<Keyboard>/r");

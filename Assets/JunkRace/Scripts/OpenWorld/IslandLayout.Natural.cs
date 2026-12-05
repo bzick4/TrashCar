@@ -108,17 +108,16 @@ namespace JunkRace
 
                 Vector2 gate = center + Vector2.up * 54f;
                 Vector2 approach = center + Vector2.up * 90f;
-                bool clear = true;
-                for (int i = 0; i <= 12 && clear; i++)
-                {
-                    Vector2 p = Vector2.Lerp(approach, join, i / 12f);
-                    clear = RailClearance(p) > 22f && Mathf.Abs(p.y - RiverZ(p.x)) > 44f &&
-                        Vector2.Distance(p, LakeCenter) > 122f;
-                }
-                if (!clear) continue;
+                if (!KeepsAccessClear(approach, join, samples: 12)) continue;
+
+                // Сохраняем высоту и положение уже выбранной свалки. Меняем только точку примыкания,
+                // если подъезд заходит на территорию одной из мини-свалок.
+                float yardHeight = RoadHeight(join);
+                if (!SkirtsRegionalYards(gate, approach) ||
+                    !TryFindYardRoadJoin(road, approach, join, out join)) continue;
 
                 MainYard = center;
-                MainYardHeight = RoadHeight(join);
+                MainYardHeight = yardHeight;
                 var access = new List<Vector2> { gate - Vector2.up * 10f };
                 void Extend(Vector2 end)
                 {
@@ -133,6 +132,49 @@ namespace JunkRace
                 IndexNaturalRoads();
                 return;
             }
+        }
+
+        bool TryFindYardRoadJoin(Vector2[] road, Vector2 approach, Vector2 preferred, out Vector2 join)
+        {
+            join = preferred;
+            if (SkirtsRegionalYards(approach, preferred)) return true;
+
+            float bestDistance = float.PositiveInfinity;
+            foreach (Vector2 candidate in road)
+            {
+                float distance = (candidate - preferred).sqrMagnitude;
+                if (distance >= bestDistance || candidate.y < approach.y - 24f ||
+                    !SkirtsRegionalYards(approach, candidate) || !KeepsAccessClear(approach, candidate)) continue;
+                join = candidate;
+                bestDistance = distance;
+            }
+            return !float.IsPositiveInfinity(bestDistance);
+        }
+
+        bool KeepsAccessClear(Vector2 start, Vector2 end, int samples = 0)
+        {
+            if (samples == 0) samples = Mathf.Max(12, Mathf.CeilToInt(Vector2.Distance(start, end) / 12f));
+            for (int i = 0; i <= samples; i++)
+            {
+                Vector2 point = Vector2.Lerp(start, end, i / (float)samples);
+                if (RailClearance(point) <= 22f || Mathf.Abs(point.y - RiverZ(point.x)) <= 44f ||
+                    Vector2.Distance(point, LakeCenter) <= 122f) return false;
+            }
+            return true;
+        }
+
+        bool SkirtsRegionalYards(Vector2 start, Vector2 end)
+        {
+            // Огибающая 28-метрового забора плюс полотно и обочины.
+            const float clearance = 30f;
+            Vector2 segment = end - start;
+            float lengthSquared = segment.sqrMagnitude;
+            foreach (Vector2 center in _RegionalYardPositions)
+            {
+                float t = lengthSquared > 0f ? Mathf.Clamp01(Vector2.Dot(center - start, segment) / lengthSquared) : 0f;
+                if ((center - (start + segment * t)).sqrMagnitude < clearance * clearance) return false;
+            }
+            return true;
         }
 
         void AddRoad(bool loop, params Vector2[] knots)

@@ -12,6 +12,7 @@ namespace JunkRace
     public class InGameMenu : MonoBehaviour
     {
         public static bool IsOpen { get; private set; }
+        internal static event System.Action VisibilityChanged;
 
         /// <summary>Управление игроком выключено: открыто меню или окно обучения.</summary>
         public static bool Blocked => IsOpen || Tutorial.ModalOpen || OpenWorldEntry.MenuOpen;
@@ -21,8 +22,10 @@ namespace JunkRace
         void OnDestroy()
         {
             hud?.Destroy();
+            bool wasOpen = IsOpen;
             IsOpen = false;
             Time.timeScale = 1f;
+            if (wasOpen) VisibilityChanged?.Invoke();
         }
 
         void Update()
@@ -34,6 +37,7 @@ namespace JunkRace
 
         void SetOpen(bool open)
         {
+            bool changed = IsOpen != open;
             IsOpen = open;
             if (!open)
             {
@@ -45,6 +49,7 @@ namespace JunkRace
             Cursor.visible = free || TouchControls.TouchMode;
             // В коопе мир не останавливаем: другие игроки продолжают.
             if (GameSession.Mode == GameMode.Solo) Time.timeScale = open ? 0f : 1f;
+            if (changed) VisibilityChanged?.Invoke();
         }
 
         // ======================= UGUI =======================
@@ -69,10 +74,8 @@ namespace JunkRace
             if (IsOpen != builtOpen || (IsOpen && soundPage != builtSound)) Rebuild();
             if (IsOpen && !soundPage)
             {
-                int q = QualitySetup.ScaleIndex;
-                string scaleText = q == 0 ? $"Авто ({Mathf.RoundToInt(QualitySetup.EffectiveScale * 100f)}%)" : QualitySetup.ScaleNames[q];
-                if (scaleButton != null) scaleButton.Text.text = $"Чёткость: {scaleText}";
-                if (fpsButton != null) fpsButton.Text.text = $"Лимит кадров: {QualitySetup.FpsNames[QualitySetup.FpsIndex]}";
+                if (scaleButton != null) scaleButton.Text.text = SettingsViewModel.RenderScaleLabel;
+                if (fpsButton != null) fpsButton.Text.text = SettingsViewModel.FrameLimitLabel;
             }
         }
 
@@ -131,10 +134,10 @@ namespace JunkRace
             }
             // Масштаб рендера: на 4K «Авто» рендерит в 75% — почти незаметно, а FPS заметно выше.
             scaleButton = Ui.Button(content, "Чёткость", null, Ui.Big,
-                () => QualitySetup.ScaleIndex = (QualitySetup.ScaleIndex + 1) % QualitySetup.ScaleNames.Length);
+                SettingsViewModel.CycleScale);
             Ui.Space(content, 12f);
             fpsButton = Ui.Button(content, "Лимит кадров", null, Ui.Big,
-                () => QualitySetup.FpsIndex = (QualitySetup.FpsIndex + 1) % QualitySetup.FpsNames.Length);
+                SettingsViewModel.CycleFrameLimit);
             Ui.Space(content, 12f);
             Ui.Button(content, "Настройки", null, Ui.Big, () => soundPage = true);
             Ui.Space(content, 12f);

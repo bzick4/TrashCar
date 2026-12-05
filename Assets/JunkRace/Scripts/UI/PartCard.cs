@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Text;
 using UnityEngine;
 
 namespace JunkRace
@@ -15,15 +14,12 @@ namespace JunkRace
     public class PartCard : MonoBehaviour
     {
         const float NearbyRadius = 10f;
-        const string Up = "#7CFC7C", Down = "#FF7A6B", Same = "#C8C2B8", Meh = "#FFD25A";
 
         PlayerController player;
         PlayerCarry carry;
         bool showVehicle;
-        readonly List<Vehicle> vehicles = new List<Vehicle>();
-        float nextVehicleScan;
-        readonly List<string> lines = new List<string>();
-        readonly StringBuilder sb = new StringBuilder();
+        readonly PartDetailsViewModel partDetails = new();
+        readonly PartDetailsViewModel vehicleDetails = new();
 
         // Рисуем через UiPainter (UGUI): IMGUI в Linear выбеливал цвета.
         UiPainter paint;
@@ -41,17 +37,7 @@ namespace JunkRace
         UiPainter.Style plateText, tagText, paperText, paperTitle, paperValue, rowLabel, rowValue;
         bool HasArt => cardPanel != null && statsPanel != null;
 
-        /// <summary>Строка характеристики: иконка, подпись, значение (с цветом), стрелка лучше/хуже, шкала 0..1 (или нет).</summary>
-        struct StatRow { public string Icon, Label, Value; public int Arrow; public float Bar; }
-        readonly List<StatRow> rows = new List<StatRow>();
         readonly List<(string name, bool ready)> buildPlayers = new List<(string, bool)>();
-        readonly StringBuilder footer = new StringBuilder();
-        /// <summary>Пишем на светлой бумаге (Tab): цвета потемнее, иначе на бежевом не читаются.</summary>
-        bool onPaper;
-        string CUp => onPaper ? "#2E7D1E" : Up;
-        string CDown => onPaper ? "#B3261E" : Down;
-        string CSame => onPaper ? "#5B4A3A" : Same;
-        string CMeh => onPaper ? "#9A6A00" : Meh;
 
         void Awake()
         {
@@ -59,29 +45,80 @@ namespace JunkRace
             carry = GetComponent<PlayerCarry>();
         }
 
-        void Update()
-        {
-            if (InGameMenu.IsOpen) return;
-            if (player.Controls.Stats.WasPressedThisFrame()) showVehicle = !showVehicle;
+        VehicleHudViewModel vehicleHud;
+        RectTransform nitroCanvas;
+        UnityEngine.UI.Image nitroFill;
+        const float NitroGaugeInset = 58f;
 
-            if (Time.unscaledTime >= nextVehicleScan)
-            {
-                nextVehicleScan = Time.unscaledTime + 1f;
-                vehicles.Clear();
-                vehicles.AddRange(Vehicle.All);
-            }
+        void OnEnable()
+        {
+            player.VehicleStatsRequested += ToggleVehicleStats;
+            vehicleHud = new VehicleHudViewModel(player);
+            vehicleHud.NitroChanged += RefreshNitroGauge;
+            RefreshNitroGauge();
         }
+
+        void OnDisable()
+        {
+            player.VehicleStatsRequested -= ToggleVehicleStats;
+            vehicleHud.NitroChanged -= RefreshNitroGauge;
+            vehicleHud.Dispose();
+            vehicleHud = null;
+            RefreshNitroGauge();
+        }
+
+        void RefreshNitroGauge()
+        {
+            bool visible = vehicleHud?.NitroVisible == true;
+            if (visible)
+            {
+                if (nitroCanvas == null) BuildNitroGauge();
+                nitroFill.fillAmount = vehicleHud.NitroCharge;
+            }
+            if (nitroCanvas != null && nitroCanvas.gameObject.activeSelf != visible)
+                nitroCanvas.gameObject.SetActive(visible);
+        }
+
+        void BuildNitroGauge()
+        {
+            nitroCanvas = Ui.Canvas("Шкала нитро", 10, transform);
+            var gauge = Ui.Node("Шкала", nitroCanvas);
+            gauge.anchorMin = gauge.anchorMax = new Vector2(1f, 0f);
+            gauge.pivot = new Vector2(0.5f, 0.5f);
+            gauge.anchoredPosition = new Vector2(-43f, 186f);
+            gauge.sizeDelta = new Vector2(48f, 212f);
+
+            var frame = Ui.Image("Рамка", gauge, Ui.Sprite(Ui.Load("hud/stat_bar")));
+            frame.rectTransform.sizeDelta = new Vector2(212f, 48f);
+            frame.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+            frame.raycastTarget = false;
+
+            nitroFill = Ui.Image("Заряд", frame.transform, Ui.Sprite(Ui.Load("hud/stat_fill")));
+            nitroFill.rectTransform.sizeDelta = new Vector2(185f, 20f);
+            nitroFill.type = UnityEngine.UI.Image.Type.Filled;
+            nitroFill.fillMethod = UnityEngine.UI.Image.FillMethod.Horizontal;
+            nitroFill.fillOrigin = (int)UnityEngine.UI.Image.OriginHorizontal.Left;
+            nitroFill.raycastTarget = false;
+
+            var title = Ui.Label(gauge, "НИТРО", 20, Ui.Cream, true, TextAnchor.MiddleCenter, shadow: true);
+            title.rectTransform.anchorMin = title.rectTransform.anchorMax = new Vector2(0.5f, 1f);
+            title.rectTransform.sizeDelta = new Vector2(94f, 28f);
+            title.rectTransform.anchoredPosition = new Vector2(0f, 16f);
+        }
+
+        void ToggleVehicleStats() => showVehicle = !showVehicle;
 
         // ============================ Что показывать ============================
 
         Vehicle NearestVehicle(Part exclude)
         {
             Vehicle best = null;
-            float bestDist = NearbyRadius;
-            foreach (var v in vehicles)
+            float bestDist = NearbyRadius * NearbyRadius;
+            Vector3 position = transform.position;
+            foreach (var v in Vehicle.All)
             {
                 if (v == null || (exclude != null && v.RootPart == exclude)) continue;
-                float d = Vector3.Distance(transform.position, v.transform.position);
+                float d = (v.transform.position - position).sqrMagnitude;
                 if (d < bestDist) { bestDist = d; best = v; }
             }
             return best;
@@ -120,54 +157,17 @@ namespace JunkRace
 
         void DrawPartCard(float screenW, Part part)
         {
-            sb.Clear(); rows.Clear(); footer.Clear();
-            onPaper = false;
-            sb.Append("<color=#8FE39A>Ставится как: ").Append(part.FitsAs()).Append("</color>\n");
-            if (!string.IsNullOrEmpty(part.Description))
-                sb.Append("<i>").Append(part.Description).Append("</i>\n");
-
-            lines.Clear();
-            part.DescribeStats(lines);
-            if (lines.Count > 0) sb.Append('\n');
-            foreach (var l in lines) sb.Append("• ").Append(l).Append('\n');
-
-            var hull = part.GetComponent<Vehicle>();
-            if (hull != null)
-            {
-                sb.Append("\n<b>Как корпус машины:</b>");
-                AppendEstimate(VehicleStats.Estimate(hull));
-            }
-            else if (part.MountedOn != null && part.Vehicle != null)
-            {
-                // Уже прикручена: что она даёт сейчас и что будет, если снять.
-                var v = part.Vehicle;
-                sb.Append("\n<b>Стоит на «").Append(v.RootPart.DisplayName).Append("» → ").Append(part.MountedOn.Label).Append(":</b>\n");
-                AppendSlotEffect(part, part.MountedOn.Slot, part.MountedOn.Steers);
-                sb.Append("<b>Если снять:</b>");
-                AppendComparison(VehicleStats.Estimate(v), VehicleStats.EstimateWithout(v, part));
-            }
-            else
-            {
-                // Куда прикрутим: в точку под прицелом, иначе к ближайшей машине в родной слот детали.
-                AttachPoint point = carry.SnapTarget != null && carry.SnapTarget.Owner != null && carry.SnapTarget.Owner.Vehicle != null
-                    ? carry.SnapTarget : null;
-                Vehicle target = point != null ? point.Owner.Vehicle : NearestVehicle(part);
-                if (target != null)
-                {
-                    sb.Append("\n<b>Если прикрутить к корпусу:</b>\n");
-                    AppendSlotEffect(part, point != null ? point.Slot : part.NativeSlot, point != null && point.Steers);
-                    AppendComparison(VehicleStats.Estimate(target), VehicleStats.EstimateWith(target, part, point));
-                }
-                else
-                {
-                    footer.Append("<color=#C8C2B8>Подойди к корпусу, чтобы сравнить</color>");
-                }
-            }
-            string body = sb.ToString().TrimEnd('\n');
+            AttachPoint point = carry.SnapTarget != null && carry.SnapTarget.Owner != null &&
+                carry.SnapTarget.Owner.Vehicle != null ? carry.SnapTarget : null;
+            Vehicle target = part.Vehicle == null && point == null ? NearestVehicle(part) : point?.Owner.Vehicle;
+            partDetails.Inspect(part, point, target);
+            string body = partDetails.Body;
+            string footer = partDetails.Footer;
+            var rows = partDetails.Rows;
 
             if (!HasArt)
             {
-                string all = "<size=20><color=#C8C2B8>" + part.CategoryName + "</color></size>\n" + body + "\n" + RowsAsText() + footer;
+                string all = "<size=20><color=#C8C2B8>" + part.CategoryName + "</color></size>\n" + body + "\n" + partDetails.RowsAsText() + footer;
                 float width0 = 430f;
                 float height0 = 70f + paint.MeasureHeight(all, text, width0 - 36f);
                 var r0 = new Rect(screenW - width0 - 20f, 110f, width0, height0);
@@ -181,7 +181,7 @@ namespace JunkRace
             const float W = 470f, Pad = 44f;
             float cw = W - Pad * 2f;
             float tagH = 46f, bodyH = paint.MeasureHeight(body, text, cw);
-            float rowsH = RowsHeight(), footH = footer.Length > 0 ? paint.MeasureHeight(footer.ToString(), text, cw) + 6f : 0f;
+            float rowsH = RowsHeight(rows), footH = footer.Length > 0 ? paint.MeasureHeight(footer, text, cw) + 6f : 0f;
             float divH = rows.Count > 0 ? 26f : 0f;
             float h = 74f + tagH + 8f + bodyH + divH + rowsH + footH + 44f;
             var rect = new Rect(screenW - W - 24f, 40f, W, Mathf.Min(h, 1020f));
@@ -209,129 +209,14 @@ namespace JunkRace
             {
                 paint.Tex(new Rect(rect.x + Pad - 10f, y + 8f, cw + 20f, 12f), cardDivider);
                 y += divH;
-                y = DrawRows(rect.x + Pad, y, cw, rowLabel, rowValue);
+                y = DrawRows(rows, rect.x + Pad, y, cw, rowLabel, rowValue);
             }
-            if (footH > 0f) paint.Label(new Rect(rect.x + Pad, y + 4f, cw, footH), footer.ToString(), text);
-        }
-
-        /// <summary>Строка «В слоте «Руль»: колесо будет рулить туго (60%)» — как деталь сработает в этом месте.</summary>
-        void AppendSlotEffect(Part part, SlotType slot, bool steers)
-        {
-            string name = part.DisplayName;
-            string color, what;
-            switch (slot)
-            {
-                case SlotType.Wheel:
-                    if (part.NativeSlot == SlotType.Wheel)
-                    { color = Up; what = steers ? "работает как колесо, поворачивает рулём" : "работает как колесо"; }
-                    else
-                    { color = Meh; what = $"«{name}» будет колесом, но плохим: скребёт по земле"; }
-                    break;
-                case SlotType.Steering:
-                {
-                    float q = part.AsSteering;
-                    if (q >= 0.999f) { color = Up; what = "рулит"; }
-                    else if (q > 0f) { color = Meh; what = $"«{name}» будет рулить туго ({q * 100f:0}%)"; }
-                    else { color = Down; what = "здесь не работает"; }
-                    break;
-                }
-                case SlotType.Engine:
-                {
-                    float hp = part.AsEnginePower / 735.5f;
-                    if (part.NativeSlot == SlotType.Engine) { color = Up; what = $"работает как мотор ({hp:0.0} л.с.)"; }
-                    else if (hp > 0f) { color = Meh; what = $"«{name}» будет крутить колёса слабо ({hp:0.0} л.с.)"; }
-                    else { color = Down; what = "здесь не работает"; }
-                    break;
-                }
-                case SlotType.Side:
-                    if (part is ArmorPart armor) { color = Up; what = $"прикрывает машину (+{armor.Protection * 100f:0}%)"; }
-                    else if (part.NativeSlot == SlotType.Engine && part.GivesPowerIn(slot))
-                    { color = Up; what = $"работает как мотор ({part.AsEnginePower / 735.5f:0.0} л.с.)"; }
-                    else if (part.WorksInBody) { color = Up; what = "работает"; }
-                    else { color = Down; what = "здесь не работает, просто груз"; }
-                    break;
-                default:
-                    if (part is ArmorPart) { color = Meh; what = "просто груз: защищает только на борту"; }
-                    else if (part.NativeSlot == SlotType.Engine && part.GivesPowerIn(slot))
-                    { color = Up; what = $"работает как мотор ({part.AsEnginePower / 735.5f:0.0} л.с.)"; }
-                    else if (part.WorksInBody) { color = Up; what = "работает"; }
-                    else { color = Down; what = "здесь не работает, просто груз"; }
-                    break;
-            }
-            sb.Append("В слоте «").Append(AttachPoint.SlotName(slot)).Append("»: <color=").Append(color).Append('>')
-              .Append(what).Append("</color>\n");
-        }
-
-        void AppendComparison(VehicleEstimate before, VehicleEstimate after)
-        {
-            Row("speed", "Макс. скорость", before.TopSpeedKmh, after.TopSpeedKmh, "км/ч", true, "0");
-            Row("accel", "Разгон", before.Accel, after.Accel, "м/с²", true, "0.0");
-            Row("weight", "Вес", before.Mass, after.Mass, "кг", false, "0");
-            if (Mathf.Abs(before.SteerQuality - after.SteerQuality) > 0.001f)
-                Row("steering", "Руль", before.SteerQuality * 100f, after.SteerQuality * 100f, "%", true, "0");
-            if (Mathf.Abs(before.Protection - after.Protection) > 0.001f)
-                Row("protection", "Защита", before.Protection * 100f, after.Protection * 100f, "%", true, "0");
-            if (before.Wheels != after.Wheels)
-                Row("wheel", "Колёс", before.Wheels, after.Wheels, "", true, "0");
-            if (before.Floats != after.Floats) Flag(after.Floats ? "floats" : "sinks", "Плавает", before.Floats, after.Floats);
-            if (!after.CanDrive) footer.Append("<color=").Append(CDown).Append(">Ехать всё ещё нечем: нужен мотор и колёса или вентилятор</color>");
-        }
-
-        void Row(string icon, string label, float before, float after, string unit, bool higherIsBetter, string fmt)
-        {
-            float diff = after - before;
-            bool same = Mathf.Abs(diff) < 0.05f;
-            string color = same ? CSame : (diff > 0f) == higherIsBetter ? CUp : CDown;
-            rows.Add(new StatRow
-            {
-                Icon = icon, Label = label, Bar = -1f,
-                Value = before.ToString(fmt) + " → <color=" + color + "><b>" + after.ToString(fmt) + "</b>" + (unit.Length > 0 ? " " + unit : "") + "</color>",
-                Arrow = same ? 0 : (diff > 0f) == higherIsBetter ? 1 : -1,
-            });
-        }
-
-        void Flag(string icon, string label, bool before, bool after)
-        {
-            rows.Add(new StatRow
-            {
-                Icon = icon, Label = label, Bar = -1f, Arrow = after ? 1 : -1,
-                Value = (before ? "да" : "нет") + " → <color=" + (after ? CUp : CDown) + "><b>" + (after ? "да" : "нет") + "</b></color>",
-            });
-        }
-
-        void Stat(string icon, string label, string value, float bar = -1f) =>
-            rows.Add(new StatRow { Icon = icon, Label = label, Value = value, Bar = bar });
-
-        /// <summary>Характеристики машины строками со шкалами. Шкалы — от «типичного хлама» до «очень бодро».</summary>
-        void AppendEstimate(VehicleEstimate e)
-        {
-            if (e.CanDrive)
-            {
-                Stat("speed", "Макс. скорость", "~" + e.TopSpeedKmh.ToString("0") + " км/ч", e.TopSpeedKmh / 90f);
-                Stat("accel", "Разгон", e.Accel.ToString("0.0") + " м/с²", e.Accel / 8f);
-            }
-            else footer.Append("<color=").Append(CDown).Append(">Не едет: нужен мотор и колёса или вентилятор</color>");
-            Stat("weight", "Вес", e.Mass.ToString("0") + " кг", e.Mass / 300f);
-            Stat("power", "Мощность", e.PowerHp.ToString("0.0") + " л.с.", e.PowerHp / 12f);
-            Stat("wheel", "Колёс", e.Wheels.ToString());
-            Stat("steering", "Руль", !e.CanSteer ? "<color=" + CDown + ">нет</color>"
-                : e.SteerQuality >= 0.999f ? "есть" : "<color=" + CMeh + ">туго " + (e.SteerQuality * 100f).ToString("0") + "%</color>",
-                e.CanSteer ? e.SteerQuality : 0f);
-            if (e.Protection > 0f)
-                Stat("protection", "Защита бортами", "+" + (e.Protection * 100f).ToString("0") + "%", e.Protection / ArmorPart.MaxProtection);
-            Stat(e.Floats ? "floats" : "sinks", "В воде", e.Floats ? "плавает" : "<color=" + CDown + ">тонет</color>");
-        }
-
-        string RowsAsText()
-        {
-            var t = new StringBuilder();
-            foreach (var r in rows) t.Append(r.Label).Append(": ").Append(r.Value).Append('\n');
-            return t.ToString();
+            if (footH > 0f) paint.Label(new Rect(rect.x + Pad, y + 4f, cw, footH), footer, text);
         }
 
         const float RowH = 38f, BarH = 16f;
 
-        float RowsHeight()
+        float RowsHeight(IReadOnlyList<PartDetailsViewModel.StatRow> rows)
         {
             float h = 0f;
             foreach (var r in rows) h += RowH + (r.Bar >= 0f ? BarH + 4f : 0f);
@@ -339,7 +224,7 @@ namespace JunkRace
         }
 
         /// <summary>Строки: иконка слева, подпись, значение справа, стрелка лучше/хуже; под строкой — шкала.</summary>
-        float DrawRows(float x, float y, float width, UiPainter.Style label, UiPainter.Style value)
+        float DrawRows(IReadOnlyList<PartDetailsViewModel.StatRow> rows, float x, float y, float width, UiPainter.Style label, UiPainter.Style value)
         {
             const float Icon = 32f;
             foreach (var r in rows)
@@ -392,26 +277,16 @@ namespace JunkRace
 
         void DrawVehiclePanel(Vehicle v)
         {
-            sb.Clear(); rows.Clear(); footer.Clear();
-            onPaper = HasArt;
-            string header;
-            if (v == null)
-            {
-                header = "Машина";
-                footer.Append("Рядом нет машины. Подойди к корпусу.");
-            }
-            else
-            {
-                header = v.RootPart.DisplayName + (player.IsDriving ? "  <size=18>(ты за рулём)</size>" : player.IsSeated ? "  <size=18>(ты пассажир)</size>" : "");
-                AppendEstimate(VehicleStats.Estimate(v));
-                sb.Append("<b>Детали (").Append(v.PartCount).Append("):</b> ");
-                bool first = true;
-                foreach (var p in v.Parts) { if (!first) sb.Append(", "); sb.Append(p.DisplayName); first = false; }
-            }
+            vehicleHud.Inspect(v);
+            vehicleDetails.ShowVehicle(v, vehicleHud.Estimate, HasArt);
+            string header = vehicleHud.CardTitle;
+            string parts = vehicleHud.PartsText;
+            string foot = vehicleDetails.Footer;
+            var rows = vehicleDetails.Rows;
 
             if (!HasArt)
             {
-                string body0 = RowsAsText() + footer + "\n" + sb;
+                string body0 = vehicleDetails.RowsAsText() + foot + "\n" + parts;
                 float width0 = 420f;
                 float height0 = 70f + paint.MeasureHeight(body0, text, width0 - 36f);
                 var r0 = new Rect(20f, 110f, width0, Mathf.Min(height0, 900f));
@@ -436,14 +311,13 @@ namespace JunkRace
                 ulong me = World.LocalId;
                 buildText = timer.BuildHint(me);
                 string problem = RaceTimer.ProblemOf(me);
-                if (problem != null) buildText += "\n<color=" + CDown + ">" + problem + "</color>";
+                if (problem != null) buildText += "\n<color=" + vehicleDetails.CDown + ">" + problem + "</color>";
                 if (!GameSession.IsDevRoom) foreach (var a in World.All()) buildPlayers.Add((a.DisplayName, timer.IsBuildReady(a.ClientId)));
             }
             float buildH = buildText != null ? paint.MeasureHeight(buildText, paperText, cw) + buildPlayers.Count * 30f + 16f : 0f;
-            string parts = sb.ToString(), foot = footer.ToString();
             float footH = foot.Length > 0 ? paint.MeasureHeight(foot, paperText, cw) + 6f : 0f;
             float partsH = parts.Length > 0 ? paint.MeasureHeight(parts, paperText, cw) + 10f : 0f;
-            float h = Top + headH + 8f + buildH + RowsHeight() + footH + partsH + Bottom;
+            float h = Top + headH + 8f + buildH + RowsHeight(rows) + footH + partsH + Bottom;
             var rect = new Rect(20f, 16f, W, Mathf.Min(h, 1040f));
             paint.Sliced(rect, statsPanel, StatsBorder, S);
 
@@ -465,7 +339,7 @@ namespace JunkRace
                 }
                 y += 12f;
             }
-            y = DrawRows(x, y, cw, paperText, paperValue);
+            y = DrawRows(rows, x, y, cw, paperText, paperValue);
             if (footH > 0f) { paint.Label(new Rect(x, y + 4f, cw, footH), foot, paperText); y += footH; }
             if (partsH > 0f)
             {
@@ -481,7 +355,9 @@ namespace JunkRace
             if (v == null) return;
             float kmh = Mathf.Abs(v.ForwardSpeed) * 3.6f;
             var style = title.With(64).With(TextAnchor.LowerRight);
-            paint.Label(new Rect(screenW - 420f, 1080f - 150f, 400f, 90f), $"{kmh:0} <size=28>км/ч</size>", style);
+            float rightInset = nitroCanvas != null && nitroCanvas.gameObject.activeSelf ? NitroGaugeInset : 0f;
+            paint.Label(new Rect(screenW - 420f - rightInset, 1080f - 150f, 400f, 90f),
+                $"{kmh:0} <size=28>км/ч</size>", style);
         }
 
         // ============================ Стили ============================

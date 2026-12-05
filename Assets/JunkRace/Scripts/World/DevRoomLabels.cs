@@ -14,7 +14,7 @@ namespace JunkRace
         UiPainter paint;   // через UGUI: IMGUI в Linear выбеливал цвета
         static readonly UiPainter.Style Style = new UiPainter.Style(15, Color.white, TextAnchor.MiddleCenter, true, false);
 
-        void Update()
+        void RefreshParts()
         {
             if (Time.time < nextScan) return;
             nextScan = Time.time + 1f;
@@ -35,6 +35,7 @@ namespace JunkRace
         void DrawLabels()
         {
             if (!GameSession.IsDevRoom || InGameMenu.IsOpen) return;
+            RefreshParts();
             var cam = Camera.main;
             if (cam == null) return;
             foreach (var p in parts)

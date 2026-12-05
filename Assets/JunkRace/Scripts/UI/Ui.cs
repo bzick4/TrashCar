@@ -389,8 +389,7 @@ namespace JunkRace
             {
                 var c = (GameAudio.Channel)i;
                 var label = Body(parent, "");
-                string name = GameAudio.Names[i];
-                void Show(float v) => label.text = $"{name}: {Mathf.RoundToInt(v * 100f)}%";
+                void Show(float v) => label.text = SettingsViewModel.VolumeLabel(c, v);
                 Show(GameAudio.Get(c));
                 Slider(parent, GameAudio.Get(c), v => { GameAudio.Set(c, v); Show(v); }, width);
                 Space(parent, 14f);
@@ -399,15 +398,11 @@ namespace JunkRace
 
         public static void TouchSensitivitySlider(Transform parent, float width)
         {
-            const float min = TouchControls.MinLookSensitivity, max = TouchControls.MaxLookSensitivity;
-            var label = Body(parent, "");
-            void Show(float value) => label.text = $"Сенсор · чувствительность обзора: {Mathf.RoundToInt(value * 100f)}%";
-            Show(TouchControls.LookSensitivity);
-            Slider(parent, Mathf.InverseLerp(min, max, TouchControls.LookSensitivity), v =>
+            var label = Body(parent, SettingsViewModel.TouchLabel);
+            Slider(parent, SettingsViewModel.TouchSlider, value =>
             {
-                float value = Mathf.Lerp(min, max, v);
-                TouchControls.SetLookSensitivity(value);
-                Show(value);
+                SettingsViewModel.SetTouchSlider(value);
+                label.text = SettingsViewModel.TouchLabel;
             }, width);
             Space(parent, 14f);
         }

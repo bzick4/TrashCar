@@ -667,7 +667,10 @@ namespace JunkRace.EditorTools
         static void DressYardGround(GameObject ground)
         {
             const float YardTile = 8f;
-            string path = RouteModelsFolder + "/Textures/grass.png";
+            // На тест новой текстуры свалки: yard_ground.png, иначе как раньше — grass.png.
+            string path = RouteModelsFolder + "/Textures/yard_ground.png";
+            if (AssetDatabase.LoadAssetAtPath<Texture2D>(path) == null)
+                path = RouteModelsFolder + "/Textures/grass.png";
             if (AssetImporter.GetAtPath(path) is TextureImporter ti && (ti.wrapMode != TextureWrapMode.Repeat || ti.anisoLevel < 4 || ti.maxTextureSize > 1024))
             {
                 ti.wrapMode = TextureWrapMode.Repeat;
@@ -1443,7 +1446,11 @@ namespace JunkRace.EditorTools
             Prim(PrimitiveType.Cube, "Борт_Перед", t, new Vector3(0f, -h / 2f + 0.35f, l / 2f - 0.05f), new Vector3(w, 0.7f, 0.1f), rust);
             Prim(PrimitiveType.Cube, "Борт_Зад", t, new Vector3(0f, -h / 2f + 0.35f, -l / 2f + 0.05f), new Vector3(w, 0.7f, 0.1f), rust);
             MakeVehicle(p, AddHullPoints(t, w, l, floorY: -h / 2f + 0.1f, topY: 0.1f, wheelY: -h / 2f, engines: 2));
-            DressHull(p, "construction_skip_body", new Vector3(0f, -h / 2f, 0f), new Vector3(w, h, l));
+            // У глубокой корзины вершины борта могут оказаться под рамкой кресла.
+            foreach (var point in t.GetComponentsInChildren<AttachPoint>())
+                if (point.IsDriver || point.name.StartsWith("AP_Салон_"))
+                    Set(point, "settleOnModel", false);
+            DressHull(p, "construction_skip_body", new Vector3(0f, -0.05f, 0f), new Vector3(w, h, l));
             MakeFlippable(p, pivotY: -h / 2f, floorShift: h * 0.8f, wheelShift: 0f);
         }
 
@@ -1473,8 +1480,18 @@ namespace JunkRace.EditorTools
             var t = p.transform;
             Prim(PrimitiveType.Cube, "Корзина", t, new Vector3(0f, -h / 2f + 0.25f, 0f), new Vector3(w, 0.5f, l), steel);
             Prim(PrimitiveType.Cube, "Ручка", t, new Vector3(0f, -h / 2f + 0.55f, -l / 2f - 0.02f), new Vector3(w + 0.04f, 0.05f, 0.05f), steel * 0.8f, false);
-            MakeVehicle(p, AddHullPoints(t, w, l, floorY: -h / 2f + 0.5f, topY: 0.15f, wheelY: -h / 2f, engines: 1));
-            DressHull(p, "shopping_cart_body", new Vector3(0f, -h / 2f, 0f), new Vector3(w, h, l));
+            Vector3 seat = AddHullPoints(t, w, l, floorY: -h / 2f + 0.5f, topY: 0.15f, wheelY: -h / 2f, engines: 1);
+            seat.y = 0.50f;
+            MakeVehicle(p, seat);
+            foreach (var point in t.GetComponentsInChildren<AttachPoint>())
+            {
+                if (!point.IsDriver && point.Slot != SlotType.Steering) continue;
+                var position = point.transform.localPosition;
+                position.y = -0.40f;
+                point.transform.localPosition = position;
+                Set(point, "useMountPosition", true);
+            }
+            DressHull(p, "shopping_cart_body", Vector3.zero, new Vector3(w, h, l));
             MakeFlippable(p, pivotY: -h / 2f, floorShift: h * 0.85f, wheelShift: 0f);
         }
 
@@ -2071,7 +2088,7 @@ namespace JunkRace.EditorTools
 
         static void MakeFan(Transform parent)
         {
-            var p = MakePart<ThrusterPart>("Вентилятор", PartCategory.Drive, parent, RandomYardPos(), 12f, 500f, 0f, "Работает и на суше, и на воде. Прикрути задом наперёд — будет весело.", 0.15f);
+            var p = MakePart<ThrusterPart>("Вентилятор", PartCategory.Drive, parent, RandomYardPos(), 12f, 500f, 0f, "Нитро на Shift. Работает и на суше, и на воде.", 0.15f);
             p.gameObject.AddComponent<BoxCollider>().size = new Vector3(0.9f, 0.9f, 0.3f);
             Prim(PrimitiveType.Cube, "Рамка", p.transform, Vector3.zero, new Vector3(0.9f, 0.9f, 0.1f), new Color(0.3f, 0.3f, 0.35f), false);
             var spinner = new GameObject("Лопасти").transform;
@@ -2086,13 +2103,12 @@ namespace JunkRace.EditorTools
 
         static void MakeVacuum(Transform parent)
         {
-            var p = MakePart<ThrusterPart>("Пылесос (турбо на пробел)", PartCategory.Drive, parent, RandomYardPos(), 10f, 500f, 0f, "Дует в обратку. Короткий рывок на пробел.");
+            var p = MakePart<ThrusterPart>("Пылесос (нитро)", PartCategory.Drive, parent, RandomYardPos(), 10f, 500f, 0f, "Дует в обратку. Нитро на Shift.");
             var vc = p.gameObject.AddComponent<CapsuleCollider>();
             vc.direction = 2; vc.height = 1f; vc.radius = 0.25f;
             var body = Prim(PrimitiveType.Capsule, "Корпус", p.transform, Vector3.zero, new Vector3(0.5f, 0.5f, 0.5f), new Color(0.6f, 0.2f, 0.8f), false);
             body.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
             Set(p, "thrust", 2500f);
-            Set(p, "useSpecialButton", true);
             DressPart(p, SpecialFolder, "canister_vacuum", Vector3.zero, new Vector3(0.5f, 0.5f, 1f),
                       Quaternion.Euler(0f, 0f, 180f) * Quaternion.Euler(90f, 0f, 0f));
         }
@@ -2216,7 +2232,7 @@ namespace JunkRace.EditorTools
 
         static void MakeUmbrella(Transform parent)
         {
-            var p = MakePart<UmbrellaPart>("Зонт (пробел)", PartCategory.Special, parent, RandomYardPos(), 3f, 300f, 0f, "Мягкая посадка после трамплина.", 0.2f);
+            var p = MakePart<UmbrellaPart>("Зонт", PartCategory.Special, parent, RandomYardPos(), 3f, 300f, 0f, "Мягкая посадка после трамплина.", 0.2f);
             var col = p.gameObject.AddComponent<CapsuleCollider>();
             col.height = 1.4f; col.radius = 0.15f; col.center = new Vector3(0f, 0.6f, 0f);
             Prim(PrimitiveType.Cylinder, "Ручка", p.transform, new Vector3(0f, 0.6f, 0f), new Vector3(0.05f, 0.7f, 0.05f), Color.black, false);

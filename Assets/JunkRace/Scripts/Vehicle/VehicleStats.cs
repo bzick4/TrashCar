@@ -29,7 +29,7 @@ namespace JunkRace
 
         public static VehicleEstimate Estimate(IEnumerable<(Part part, SlotType slot)> mounts)
         {
-            float mass = 0f, power = 0f, thrust = 0f, drag = 0f, traction = 0f, rolling = 0f, buoyancy = 0f, steer = 0f, protection = 0f;
+            float mass = 0f, power = 0f, drag = 0f, traction = 0f, rolling = 0f, buoyancy = 0f, steer = 0f, protection = 0f;
             int wheels = 0;
 
             foreach (var (p, slot) in mounts)
@@ -40,6 +40,7 @@ namespace JunkRace
                 drag += p.AirDrag;
                 buoyancy += p.Buoyancy;
                 protection += ArmorPart.ProtectionOf(p, slot);
+                if (p.GivesPowerIn(slot)) power = Mathf.Max(power, p.AsEnginePower);
                 switch (slot)
                 {
                     case SlotType.Wheel:
@@ -50,18 +51,11 @@ namespace JunkRace
                     case SlotType.Steering:
                         steer += p.AsSteering;
                         break;
-                    case SlotType.Engine:
-                        power += p.AsEnginePower;
-                        break;
-                    default:
-                        if (p.GivesPowerIn(slot)) power += p.AsEnginePower;
-                        else if (p is ThrusterPart t && !t.UsesSpecialButton) thrust += t.Thrust;
-                        break;
                 }
             }
 
             float Drive(float v) =>
-                (wheels > 0 && power > 0f ? Mathf.Min(power / Mathf.Max(v, MinSpeedForPower), traction) : 0f) + thrust;
+                (wheels > 0 && power > 0f ? Mathf.Min(power / Mathf.Max(v, MinSpeedForPower), traction) : 0f);
             float Net(float v) => Drive(v) - drag * v * v - rolling * v;
 
             float steerQuality = Mathf.Clamp01(steer);

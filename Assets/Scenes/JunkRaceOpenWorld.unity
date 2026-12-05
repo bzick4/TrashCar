@@ -394,6 +394,7 @@ MonoBehaviour:
   steers: 0
   driver: 0
   label: 
+  settleOnModel: 0
 --- !u!21 &1730582
 Material:
   serializedVersion: 8
@@ -4487,15 +4488,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ThrusterPart
   definition: {fileID: 11400000, guid: 1caecaff75b72400c91a7c7f6ea13d38, type: 2}
   category: 1
-  displayName: "\u041F\u044B\u043B\u0435\u0441\u043E\u0441 (\u0442\u0443\u0440\u0431\u043E
-    \u043D\u0430 \u043F\u0440\u043E\u0431\u0435\u043B)"
+  displayName: "\u041F\u044B\u043B\u0435\u0441\u043E\u0441 (\u043D\u0438\u0442\u0440\u043E)"
   mass: 10
   breakImpulse: 500
   buoyancy: 0
   airDrag: 0.05
   description: "\u0414\u0443\u0435\u0442 \u0432 \u043E\u0431\u0440\u0430\u0442\u043A\u0443.
-    \u041A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 \u0440\u044B\u0432\u043E\u043A
-    \u043D\u0430 \u043F\u0440\u043E\u0431\u0435\u043B."
+    \u041D\u0438\u0442\u0440\u043E \u043D\u0430 Shift."
   thrust: 2500
   useSpecialButton: 1
   spinner: {fileID: 0}
@@ -10675,15 +10674,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ThrusterPart
   definition: {fileID: 11400000, guid: 1caecaff75b72400c91a7c7f6ea13d38, type: 2}
   category: 1
-  displayName: "\u041F\u044B\u043B\u0435\u0441\u043E\u0441 (\u0442\u0443\u0440\u0431\u043E
-    \u043D\u0430 \u043F\u0440\u043E\u0431\u0435\u043B)"
+  displayName: "\u041F\u044B\u043B\u0435\u0441\u043E\u0441 (\u043D\u0438\u0442\u0440\u043E)"
   mass: 10
   breakImpulse: 500
   buoyancy: 0
   airDrag: 0.05
   description: "\u0414\u0443\u0435\u0442 \u0432 \u043E\u0431\u0440\u0430\u0442\u043A\u0443.
-    \u041A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 \u0440\u044B\u0432\u043E\u043A
-    \u043D\u0430 \u043F\u0440\u043E\u0431\u0435\u043B."
+    \u041D\u0438\u0442\u0440\u043E \u043D\u0430 Shift."
   thrust: 2500
   useSpecialButton: 1
   spinner: {fileID: 0}
@@ -32245,7 +32242,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.UmbrellaPart
   definition: {fileID: 11400000, guid: 56d24f9d91e994c708f9d8c2964a6af8, type: 2}
   category: 3
-  displayName: "\u0417\u043E\u043D\u0442 (\u043F\u0440\u043E\u0431\u0435\u043B)"
+  displayName: "\u0417\u043E\u043D\u0442"
   mass: 3
   breakImpulse: 300
   buoyancy: 0
@@ -38046,15 +38043,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ThrusterPart
   definition: {fileID: 11400000, guid: 1caecaff75b72400c91a7c7f6ea13d38, type: 2}
   category: 1
-  displayName: "\u041F\u044B\u043B\u0435\u0441\u043E\u0441 (\u0442\u0443\u0440\u0431\u043E
-    \u043D\u0430 \u043F\u0440\u043E\u0431\u0435\u043B)"
+  displayName: "\u041F\u044B\u043B\u0435\u0441\u043E\u0441 (\u043D\u0438\u0442\u0440\u043E)"
   mass: 10
   breakImpulse: 500
   buoyancy: 0
   airDrag: 0.05
   description: "\u0414\u0443\u0435\u0442 \u0432 \u043E\u0431\u0440\u0430\u0442\u043A\u0443.
-    \u041A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 \u0440\u044B\u0432\u043E\u043A
-    \u043D\u0430 \u043F\u0440\u043E\u0431\u0435\u043B."
+    \u041D\u0438\u0442\u0440\u043E \u043D\u0430 Shift."
   thrust: 2500
   useSpecialButton: 1
   spinner: {fileID: 0}
@@ -71115,7 +71110,7 @@ Transform:
   m_GameObject: {fileID: 615149263}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: -0.9999998, z: 0}
+  m_LocalPosition: {x: 0, y: -0.5499998, z: 0}
   m_LocalScale: {x: 0.97955704, y: 1.0810807, z: 0.9961687}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -71331,6 +71326,7 @@ MonoBehaviour:
   steers: 0
   driver: 1
   label: 
+  settleOnModel: 0
 --- !u!21 &618170640
 Material:
   serializedVersion: 8
@@ -71550,15 +71546,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ThrusterPart
   definition: {fileID: 11400000, guid: 1caecaff75b72400c91a7c7f6ea13d38, type: 2}
   category: 1
-  displayName: "\u041F\u044B\u043B\u0435\u0441\u043E\u0441 (\u0442\u0443\u0440\u0431\u043E
-    \u043D\u0430 \u043F\u0440\u043E\u0431\u0435\u043B)"
+  displayName: "\u041F\u044B\u043B\u0435\u0441\u043E\u0441 (\u043D\u0438\u0442\u0440\u043E)"
   mass: 10
   breakImpulse: 500
   buoyancy: 0
   airDrag: 0.05
   description: "\u0414\u0443\u0435\u0442 \u0432 \u043E\u0431\u0440\u0430\u0442\u043A\u0443.
-    \u041A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 \u0440\u044B\u0432\u043E\u043A
-    \u043D\u0430 \u043F\u0440\u043E\u0431\u0435\u043B."
+    \u041D\u0438\u0442\u0440\u043E \u043D\u0430 Shift."
   thrust: 2500
   useSpecialButton: 1
   spinner: {fileID: 0}
@@ -93440,7 +93434,7 @@ Transform:
   m_GameObject: {fileID: 814876240}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0.97499996, z: -0.22500001}
+  m_LocalPosition: {x: 0, y: 0.5, z: -0.22500001}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -98184,15 +98178,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ThrusterPart
   definition: {fileID: 11400000, guid: 1caecaff75b72400c91a7c7f6ea13d38, type: 2}
   category: 1
-  displayName: "\u041F\u044B\u043B\u0435\u0441\u043E\u0441 (\u0442\u0443\u0440\u0431\u043E
-    \u043D\u0430 \u043F\u0440\u043E\u0431\u0435\u043B)"
+  displayName: "\u041F\u044B\u043B\u0435\u0441\u043E\u0441 (\u043D\u0438\u0442\u0440\u043E)"
   mass: 10
   breakImpulse: 500
   buoyancy: 0
   airDrag: 0.05
   description: "\u0414\u0443\u0435\u0442 \u0432 \u043E\u0431\u0440\u0430\u0442\u043A\u0443.
-    \u041A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 \u0440\u044B\u0432\u043E\u043A
-    \u043D\u0430 \u043F\u0440\u043E\u0431\u0435\u043B."
+    \u041D\u0438\u0442\u0440\u043E \u043D\u0430 Shift."
   thrust: 2500
   useSpecialButton: 1
   spinner: {fileID: 0}
@@ -120000,7 +119992,7 @@ Transform:
   m_GameObject: {fileID: 1058283927}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: -0.8499999, z: 0.039273024}
+  m_LocalPosition: {x: 0, y: -0.4249999, z: 0.039273024}
   m_LocalScale: {x: 0.82964665, y: 1.0365855, z: 0.83965206}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -121846,7 +121838,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.UmbrellaPart
   definition: {fileID: 11400000, guid: 56d24f9d91e994c708f9d8c2964a6af8, type: 2}
   category: 3
-  displayName: "\u0417\u043E\u043D\u0442 (\u043F\u0440\u043E\u0431\u0435\u043B)"
+  displayName: "\u0417\u043E\u043D\u0442"
   mass: 3
   breakImpulse: 300
   buoyancy: 0
@@ -125757,7 +125749,7 @@ Transform:
   m_GameObject: {fileID: 1110877722}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0.07499999, z: -0.22500001}
+  m_LocalPosition: {x: 0, y: -0.4, z: -0.22500001}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -125779,6 +125771,7 @@ MonoBehaviour:
   steers: 0
   driver: 1
   label: 
+  useMountPosition: 1
 --- !u!1001 &1111390726
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -141950,15 +141943,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.ThrusterPart
   definition: {fileID: 11400000, guid: 1caecaff75b72400c91a7c7f6ea13d38, type: 2}
   category: 1
-  displayName: "\u041F\u044B\u043B\u0435\u0441\u043E\u0441 (\u0442\u0443\u0440\u0431\u043E
-    \u043D\u0430 \u043F\u0440\u043E\u0431\u0435\u043B)"
+  displayName: "\u041F\u044B\u043B\u0435\u0441\u043E\u0441 (\u043D\u0438\u0442\u0440\u043E)"
   mass: 10
   breakImpulse: 500
   buoyancy: 0
   airDrag: 0.05
   description: "\u0414\u0443\u0435\u0442 \u0432 \u043E\u0431\u0440\u0430\u0442\u043A\u0443.
-    \u041A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 \u0440\u044B\u0432\u043E\u043A
-    \u043D\u0430 \u043F\u0440\u043E\u0431\u0435\u043B."
+    \u041D\u0438\u0442\u0440\u043E \u043D\u0430 Shift."
   thrust: 2500
   useSpecialButton: 1
   spinner: {fileID: 0}
@@ -155633,7 +155624,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.UmbrellaPart
   definition: {fileID: 11400000, guid: 56d24f9d91e994c708f9d8c2964a6af8, type: 2}
   category: 3
-  displayName: "\u0417\u043E\u043D\u0442 (\u043F\u0440\u043E\u0431\u0435\u043B)"
+  displayName: "\u0417\u043E\u043D\u0442"
   mass: 3
   breakImpulse: 300
   buoyancy: 0
@@ -156802,7 +156793,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.UmbrellaPart
   definition: {fileID: 11400000, guid: 56d24f9d91e994c708f9d8c2964a6af8, type: 2}
   category: 3
-  displayName: "\u0417\u043E\u043D\u0442 (\u043F\u0440\u043E\u0431\u0435\u043B)"
+  displayName: "\u0417\u043E\u043D\u0442"
   mass: 3
   breakImpulse: 300
   buoyancy: 0
@@ -182020,6 +182011,7 @@ MonoBehaviour:
   steers: 0
   driver: 0
   label: 
+  settleOnModel: 0
 --- !u!1001 &1619889407
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -190222,7 +190214,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.UmbrellaPart
   definition: {fileID: 11400000, guid: 56d24f9d91e994c708f9d8c2964a6af8, type: 2}
   category: 3
-  displayName: "\u0417\u043E\u043D\u0442 (\u043F\u0440\u043E\u0431\u0435\u043B)"
+  displayName: "\u0417\u043E\u043D\u0442"
   mass: 3
   breakImpulse: 300
   buoyancy: 0
@@ -201280,7 +201272,7 @@ Transform:
   m_GameObject: {fileID: 1785912333}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0.07499999, z: 0.375}
+  m_LocalPosition: {x: 0, y: -0.4, z: 0.375}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -201302,6 +201294,7 @@ MonoBehaviour:
   steers: 0
   driver: 0
   label: 
+  useMountPosition: 1
 --- !u!1001 &1786564339
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -218915,6 +218908,7 @@ MonoBehaviour:
   steers: 0
   driver: 0
   label: 
+  settleOnModel: 0
 --- !u!1 &1938773548
 GameObject:
   m_ObjectHideFlags: 0
@@ -226450,7 +226444,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::JunkRace.UmbrellaPart
   definition: {fileID: 11400000, guid: 56d24f9d91e994c708f9d8c2964a6af8, type: 2}
   category: 3
-  displayName: "\u0417\u043E\u043D\u0442 (\u043F\u0440\u043E\u0431\u0435\u043B)"
+  displayName: "\u0417\u043E\u043D\u0442"
   mass: 3
   breakImpulse: 300
   buoyancy: 0

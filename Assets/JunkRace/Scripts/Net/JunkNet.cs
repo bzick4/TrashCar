@@ -444,7 +444,18 @@ namespace JunkRace
                 w.WriteValueSafe(kv.Value.transform.position);
                 w.WriteValueSafe(kv.Value.transform.eulerAngles.y);
             }
+            // Хвост снимка в том же порядке, что и позы. Пакет идёт с прежней частотой.
+            if (World.Local != null) WriteNitroState(w, World.Local.Driving);
+            foreach (var avatar in ghosts.Values) WriteNitroState(w, avatar.Driving);
             SendToClients(MsgPoses, w, NetworkDelivery.UnreliableSequenced);
+        }
+
+        static void WriteNitroState(FastBufferWriter writer, Vehicle vehicle)
+        {
+            int index = vehicle != null ? vehicle.RootPart.NetIndex : -1;
+            writer.WriteValueSafe(index >= 0 ? (ushort)index : NoIndex);
+            writer.WriteValueSafe((byte)(vehicle != null ? Mathf.RoundToInt(vehicle.NitroCharge * 100f) : 0));
+            writer.WriteValueSafe(vehicle != null ? vehicle.NitroNetState : (byte)0);
         }
 
         void SendWorld()
@@ -1033,6 +1044,14 @@ namespace JunkRace
                 r.ReadValueSafe(out Vector3 pos);
                 r.ReadValueSafe(out float yaw);
                 if (id != LocalClientId && ghosts.TryGetValue(id, out var g)) g.SetPose(pos, yaw);
+            }
+            if (!r.TryBeginRead(count * 4)) return;
+            for (int i = 0; i < count; i++)
+            {
+                r.ReadValueSafe(out ushort vehicleIndex);
+                r.ReadValueSafe(out byte charge);
+                r.ReadValueSafe(out byte state);
+                VehicleAt(vehicleIndex)?.ApplyNitroState(charge, state);
             }
         }
 

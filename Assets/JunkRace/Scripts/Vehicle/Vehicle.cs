@@ -78,12 +78,144 @@ namespace JunkRace
         public bool MayUse(ulong id) => !IsOwned || OwnerId == id;
 
         /// <summary>Пересчитать массу и центр масс (корпус перевернули).</summary>
-        public void MarkMassDirty() => massDirty = true;
+        internal int AssemblyRevision { get; private set; }
+
+        public void MarkMassDirty()
+        {
+            massDirty = true;
+            AssemblyRevision++;
+        }
 
         public Rigidbody Body { get; private set; }
         public Part RootPart { get; private set; }
         public IReadOnlyList<Part> Parts => parts;
         public int PartCount => parts.Count;
+
+        [SerializeField, Min(0.1f)] float nitroBurnSeconds = 13f;   // полный бак — 13 с
+        ThrusterPart activeThruster;
+        float nitroRemaining = 1f, nitroThrust, nitroSpeed, nitroBonus;
+        float nitroRefillSeconds, nitroForceScale;
+        double nitroRefillStart;
+        bool nitroNeedsRelease;
+        /// <summary>Буфер короткого тапа Shift: FixedUpdate не должен пропускать нажатие между физшагами.</summary>
+        float nitroPressBuffer;
+        const float NitroPressBufferSeconds = 0.15f;
+        byte remoteNitroCharge, remoteNitroState;
+        int lastShownNitro = -1;
+        internal event Action NitroGaugeChanged;
+
+        void PublishNitroGauge()
+        {
+            if (NitroGaugeChanged == null) return;
+            int charge = HasNitro ? Mathf.RoundToInt(NitroCharge * 100f) : -1;
+            if (charge == lastShownNitro) return;
+            lastShownNitro = charge;
+            NitroGaugeChanged.Invoke();
+        }
+
+        internal bool HasNitro => Authority.IsAuthority ? nitroThrust > 0f : (remoteNitroState & 4) != 0;
+        internal float NitroBonus => Authority.IsAuthority ? nitroBonus : (remoteNitroState & 3) switch
+        {
+            1 => 0.15f,
+            2 => 0.20f,
+            3 => 0.25f,
+            _ => 0f,
+        };
+        internal float NitroCharge => Authority.IsAuthority
+            ? nitroRefillSeconds > 0f
+                ? Mathf.Lerp(nitroRemaining, 1f, (float)((Time.timeAsDouble - nitroRefillStart) / nitroRefillSeconds))
+                : nitroRemaining
+            : remoteNitroCharge / 100f;
+        internal float NitroForceScale(ThrusterPart thruster) =>
+            activeThruster == thruster ? nitroForceScale : 0f;
+        internal byte NitroNetState => (byte)((HasNitro ? 4 : 0) | (nitroBonus >= 0.25f ? 3 :
+            nitroBonus >= 0.20f ? 2 : nitroBonus > 0f ? 1 : 0));
+
+        internal void ApplyNitroState(byte charge, byte state)
+        {
+            remoteNitroCharge = charge;
+            remoteNitroState = state;
+            PublishNitroGauge();
+        }
+
+        /// <summary>
+        /// Сколько «ед» (процентов полного бака) в секунду возвращается после остановки.
+        /// Бак = 100 ед. Ставка зависит от того, сколько потратили; полностью пустой — фиксированные 1.5 мин.
+        /// </summary>
+        static float NitroRefillRate(float spent01)
+        {
+            if (spent01 >= 0.91f) return 1f;
+            if (spent01 > 0.50f) return 1.5f;
+            return 2f;
+        }
+
+        void StopNitro()
+        {
+            if (nitroBonus <= 0f) return;
+            float spent = Mathf.Clamp01(1f - nitroRemaining);
+            // Полностью выжгли — общее восполнение 70 с (вне ставок по процентам).
+            nitroRefillSeconds = spent >= 0.999f ? 70f : spent * 100f / NitroRefillRate(spent);
+            nitroRefillStart = Time.timeAsDouble;
+            nitroBonus = 0f;
+            nitroForceScale = 0f;
+        }
+
+        void TickNitro(float dt, bool hold)
+        {
+            bool pressed = HasDriver && (Input.Special || nitroPressBuffer > 0f);
+            if (!pressed) nitroNeedsRelease = false;
+            if (!pressed || hold || TrainRecoveryPending || nitroThrust <= 0f || nitroRemaining <= 0f)
+            {
+                if (nitroBonus > 0f)
+                {
+                    nitroNeedsRelease = pressed;
+                    StopNitro();
+                }
+            }
+
+            bool canBoost = pressed && !nitroNeedsRelease && !hold && !TrainRecoveryPending && nitroThrust > 0f;
+            if (nitroRefillSeconds > 0f)
+            {
+                float charge = NitroCharge;
+                if (charge >= 1f)
+                {
+                    nitroRemaining = 1f;
+                    nitroRefillSeconds = 0f;
+                    nitroNeedsRelease = false;
+                    canBoost = pressed && !hold && !TrainRecoveryPending && nitroThrust > 0f;
+                }
+                else if (canBoost && nitroRemaining > 0f)
+                {
+                    // При повторном нажатии тратим остаток вместе с тем, что уже восстановилось.
+                    nitroRemaining = charge;
+                    nitroRefillSeconds = 0f;
+                }
+                else return;
+            }
+            if (!canBoost) return;
+
+            if (nitroBonus == 0f || nitroSpeed <= 0f)
+            {
+                // Берём обычную максималку этой сборки. У машины без мотора есть базовый
+                // предел для движения на одном ускорителе.
+                float usualSpeed = VehicleStats.Estimate(MountedParts()).TopSpeedKmh / 3.6f;
+                nitroSpeed = usualSpeed > 0f ? usualSpeed : 8f;
+            }
+            const float tolerance = 0.00001f;
+            nitroRemaining = Mathf.Max(0f, nitroRemaining - dt / Mathf.Max(0.1f, nitroBurnSeconds));
+            if (nitroRemaining < tolerance) nitroRemaining = 0f;
+            float spent = 1f - nitroRemaining + tolerance;
+            // Потрачено до 50% → +15%, 50–91% → +20%, 91%+ → +25%.
+            nitroBonus = spent >= 0.91f ? 0.25f : spent > 0.50f ? 0.20f : 0.15f;
+            float targetSpeed = nitroSpeed * (1f + nitroBonus);
+            float availableAcceleration = Mathf.Clamp((targetSpeed - Mathf.Abs(ForwardSpeed)) / dt, 0f, 5f);
+            nitroForceScale = Mathf.Min(1f, Body.mass * availableAcceleration / nitroThrust);
+        }
+
+        IEnumerable<(Part part, SlotType slot)> MountedParts()
+        {
+            foreach (var part in parts) yield return (part, part.Slot);
+        }
 
         public IPartInput Driver { get; private set; }
         public bool HasDriver => Driver != null;
@@ -114,7 +246,7 @@ namespace JunkRace
                 p.Vehicle = this;
                 if (!parts.Contains(p)) parts.Add(p);
             }
-            massDirty = true;
+            MarkMassDirty();
         }
 
         public event Action<Part> PartAttached;
@@ -211,6 +343,7 @@ namespace JunkRace
 
         public void SetDriver(IPartInput driver)
         {
+            StopNitro();
             Driver = driver;
             ejectCooldown = Time.time + 1f;   // только сел — не выкидываем от толчка при посадке
             pendingEject = false;
@@ -384,14 +517,14 @@ namespace JunkRace
             part.SetCollidersEnabled(true);
             // У корпуса на раме уже есть точная точка Body из модели шасси.
             bool isChassisBody = point.Slot == SlotType.Body && point.Owner is ChassisFrame;
-            if (point.Slot != SlotType.Wheel && !isChassisBody) SettleOnHull(part, point);
+            if (point.Slot != SlotType.Wheel && !isChassisBody && !point.UseMountPosition) SettleOnHull(part, point);
             part.SetMountedPhysics(true);
 
             point.Occupant = part;
             part.MountedOn = point;
             part.Vehicle = this;
             if (!parts.Contains(part)) parts.Add(part);
-            massDirty = true;
+            MarkMassDirty();
 
             part.OnAttached();
             // Корпус встал на Body рамы — рама применяет конфигурацию (и на клиентах).
@@ -411,7 +544,7 @@ namespace JunkRace
         {
             var owner = point.Owner;
             if (owner == null) return;
-            if (SettleOnModel(part, point, owner)) return;
+            if (point.SettleOnModel && SettleOnModel(part, point, owner)) return;
             Physics.SyncTransforms();
 
             bool any = false;
@@ -543,7 +676,7 @@ namespace JunkRace
                 rb.isKinematic = true;
             }
 
-            massDirty = true;
+            MarkMassDirty();
             part.OnDetached();
             PartDetached?.Invoke(part);
         }
@@ -727,6 +860,8 @@ namespace JunkRace
             // Отсчёт перед стартом: стоим на решётке, газ не работает.
             bool hold = RaceTimer.HoldVehicles;
             float throttle = hold ? 0f : Input.Throttle;
+            if (nitroThrust > 0f || nitroBonus > 0f) TickNitro(dt, hold);
+            PublishNitroGauge();
             if (hold)
             {
                 Body.linearVelocity = new Vector3(0f, Mathf.Min(Body.linearVelocity.y, 0f), 0f);
@@ -803,6 +938,12 @@ namespace JunkRace
 
         void Update()
         {
+            // Тап Shift: копим буфер в Update, TickNitro в FixedUpdate его видит — короткое нажатие не теряется.
+            if (Authority.IsAuthority)
+            {
+                if (HasDriver && Input.Special) nitroPressBuffer = NitroPressBufferSeconds;
+                else if (nitroPressBuffer > 0f) nitroPressBuffer = Mathf.Max(0f, nitroPressBuffer - Time.deltaTime);
+            }
             if (Authority.IsAuthority || Time.deltaTime <= 0f) { lastPosition = transform.position; return; }
             clientVelocity = Vector3.Lerp(clientVelocity, (transform.position - lastPosition) / Time.deltaTime, 0.2f);
             lastPosition = transform.position;
@@ -822,6 +963,9 @@ namespace JunkRace
             wheelParts.Clear();
             steeringParts.Clear();
             bodyTickers.Clear();
+            activeThruster = null;
+            nitroThrust = 0f;
+            nitroSpeed = 0f;
             foreach (var p in parts)
             {
                 switch (p.Slot)
@@ -829,13 +973,20 @@ namespace JunkRace
                     case SlotType.Wheel: wheelParts.Add(p); break;
                     case SlotType.Steering: steeringParts.Add(p); break;
                     case SlotType.Engine: break;
-                    default: if (p is IBodyTicker t) bodyTickers.Add(t); break;
+                    default:
+                        if (p is IBodyTicker ticker) bodyTickers.Add(ticker);
+                        if (p is ThrusterPart thruster && thruster.Thrust > nitroThrust)
+                        {
+                            activeThruster = thruster;
+                            nitroThrust = thruster.Thrust;
+                        }
+                        break;
                 }
                 // Масса и воздух — у всех, в любом слоте.
                 total += p.Mass;
                 com += transform.InverseTransformPoint(p.transform.position) * p.Mass;
                 drag += p.AirDrag;
-                if (p.GivesPowerIn(p.Slot)) power += p.AsEnginePower;
+                if (p.GivesPowerIn(p.Slot)) power = Mathf.Max(power, p.AsEnginePower);
                 if (p.Slot == SlotType.Steering) steer += p.AsSteering;
                 float prot = ArmorPart.ProtectionOf(p, p.Slot);
                 if (prot > 0f)

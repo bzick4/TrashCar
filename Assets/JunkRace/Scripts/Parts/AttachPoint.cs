@@ -27,6 +27,12 @@ namespace JunkRace
         [Tooltip("Подпись для игрока. Пусто = имя объекта без «AP_».")]
         [SerializeField] string label = "";
 
+        [SerializeField] bool settleOnModel = true;
+
+        [SerializeField] bool useMountPosition;
+
+        internal bool UseMountPosition => useMountPosition;
+        internal bool SettleOnModel => settleOnModel;
         public SlotType Slot => slot;
         public bool Steers => slot == SlotType.Wheel && steers;
         public bool IsDriver => slot == SlotType.Seat && driver;

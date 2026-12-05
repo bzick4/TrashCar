@@ -218,28 +218,35 @@ namespace JunkRace
         void PlaceForestSlopeTrees(Transform parent, int cx, int cz)
         {
             if (_Art == null || _Art.Forest == null || _Art.Forest.Length == 0) return;
-            var random = new System.Random(_ScenerySeed ^ (cx * 374761393) ^ (cz * 668265263));
-            const int cells = 9;
-            for (int i = 0; i < cells * cells; i++)
+            int seed = _ScenerySeed ^ (cx * 374761393) ^ (cz * 668265263);
+            PlaceTrees(12, seed, forestOnly: false);
+            PlaceTrees(17, seed ^ 0x5a613, forestOnly: true);
+
+            void PlaceTrees(int cells, int passSeed, bool forestOnly)
             {
-                var p = new Vector2((cx + (i % cells + (float)random.NextDouble()) / cells) * SceneryChunkSize,
-                    (cz + (i / cells + (float)random.NextDouble()) / cells) * SceneryChunkSize);
-                var biome = Layout.Biome(p);
-                var trees = biome == RaceBiome.Snow ? _Art.Snow : _Art.Forest;
-                if ((biome != RaceBiome.Forest && biome != RaceBiome.Snow) || trees == null || trees.Length == 0 ||
-                    Layout.MainYardDistance(p) < 145f || NearRoadTunnel(p, 30f) ||
-                    Layout.RoadDistance(p, out _) < 26f || Layout.RailClearance(p) < 26f ||
-                    Mathf.Abs(p.y - Layout.RiverZ(p.x)) < 38f ||
-                    (p - Layout.LakeCenter).sqrMagnitude < 115f * 115f ||
-                    NearRegionalYard(p) ||
-                    _FreeJumpRamps.Exists(at => (p - at).sqrMagnitude < 48f * 48f)) continue;
-                var position = GroundPoint(p);
-                var uv = (p + Vector2.one * IslandLayout.HalfSize) / (IslandLayout.HalfSize * 2f);
-                float slope = _Terrain.terrainData.GetSteepness(uv.x, uv.y);
-                float grove = Mathf.PerlinNoise(p.x * 0.012f + (_ScenerySeed & 1023), p.y * 0.012f);
-                if (position.y < IslandLayout.LakeLevel + 2f || slope > 43f || grove < 0.32f) continue;
-                PlaceEnvironmentProp(trees[random.Next(trees.Length)], parent, position,
-                    random.Next(360), Mathf.Lerp(4.5f, 10f, (float)random.NextDouble()), _TreeDecorLayer);
+                var random = new System.Random(passSeed);
+                for (int i = 0; i < cells * cells; i++)
+                {
+                    var p = new Vector2((cx + (i % cells + (float)random.NextDouble()) / cells) * SceneryChunkSize,
+                        (cz + (i / cells + (float)random.NextDouble()) / cells) * SceneryChunkSize);
+                    var biome = Layout.Biome(p);
+                    if (forestOnly && biome != RaceBiome.Forest) continue;
+                    var trees = biome == RaceBiome.Snow ? _Art.Snow : _Art.Forest;
+                    if ((biome != RaceBiome.Forest && biome != RaceBiome.Snow) || trees == null || trees.Length == 0 ||
+                        Layout.MainYardDistance(p) < 145f || NearRoadTunnel(p, 30f) ||
+                        Layout.RoadDistance(p, out _) < 26f || Layout.RailClearance(p) < 26f ||
+                        Mathf.Abs(p.y - Layout.RiverZ(p.x)) < 38f ||
+                        (p - Layout.LakeCenter).sqrMagnitude < 115f * 115f ||
+                        NearRegionalYard(p) ||
+                        _FreeJumpRamps.Exists(at => (p - at).sqrMagnitude < 48f * 48f)) continue;
+                    var position = GroundPoint(p);
+                    var uv = (p + Vector2.one * IslandLayout.HalfSize) / (IslandLayout.HalfSize * 2f);
+                    float slope = _Terrain.terrainData.GetSteepness(uv.x, uv.y);
+                    float grove = Mathf.PerlinNoise(p.x * 0.012f + (_ScenerySeed & 1023), p.y * 0.012f);
+                    if (position.y < IslandLayout.LakeLevel + 2f || slope > 43f || grove < 0.28f) continue;
+                    PlaceEnvironmentProp(trees[random.Next(trees.Length)], parent, position,
+                        random.Next(360), Mathf.Lerp(4.5f, 10f, (float)random.NextDouble()), _TreeDecorLayer);
+                }
             }
         }
 
@@ -267,13 +274,14 @@ namespace JunkRace
             {
                 variant = biome switch
                 {
-                    RaceBiome.Desert => index == 2 ? _Art.DesertRock : _Art.DesertWash,
+                    RaceBiome.Desert => index == 4 ? _Art.DesertWash : _Art.DesertRock,
                     RaceBiome.Snow => index == 4 ? _Art.WinterRiverStones : _Art.WinterBoulder,
                     RaceBiome.Mountains => _Art.Boulder,
+                    RaceBiome.Forest when index % 8 == 6 => _Art.Boulder,
                     _ => null,
                 };
                 variantHeight = variant == _Art.DesertWash || variant == _Art.WinterRiverStones ? 0.65f : 2.6f;
-                if (biome == RaceBiome.Forest && _Art.ForestFloor is { Length: > 0 })
+                if (biome == RaceBiome.Forest && variant == null && _Art.ForestFloor is { Length: > 0 })
                 {
                     int choice = (int)((uint)unchecked(cx * 37 + cz * 19 + index + _ScenerySeed)
                         % (uint)_Art.ForestFloor.Length);

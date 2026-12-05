@@ -248,13 +248,17 @@ namespace JunkRace
             Add(Ctl.Left, m + 80f * k, by, 74f, "<");
             Add(Ctl.Right, m + 80f * k + 180f * k, by, 74f, ">");
 
-            // Газ справа, тормоз левее; над газом — ускоритель и ручник.
+            if (me.Driving?.HasNitro == true)
+                Add(Ctl.Boost, m + 170f * k, by - 150f * k, 60f, "Нитро");
+
+            // Газ и тормоза справа.
             // Газ поднят над спидометром (он в правом нижнем углу).
             float gx = W - m - 86f * k, gy = by - 120f * k;
             Add(Ctl.Gas, gx, gy, 84f, "Газ");
             Add(Ctl.Brake, gx - 190f * k, by + 14f * k, 64f, "Тормоз");
             Add(Ctl.Handbrake, gx - 170f * k, gy - 130f * k, 52f, "Ручник");
-            if (HasBoost(me.Driving)) Add(Ctl.Boost, gx, gy - 170f * k, 60f, "Ускор.");
+            if (me.Driving?.HasNitro != true && HasUmbrella(me.Driving))
+                Add(Ctl.Boost, gx, gy - 170f * k, 60f, "Зонт");
         }
 
         static string ActionLabel(PlayerCarry carry)
@@ -274,14 +278,13 @@ namespace JunkRace
             return target != null && target.TryGetComponent<HullFlip>(out _);
         }
 
-        static bool HasBoost(Vehicle v)
+        static bool HasUmbrella(Vehicle v)
         {
             if (v == null) return false;
             var parts = v.Parts;
             for (int i = 0; i < parts.Count; i++)
             {
                 var p = parts[i];
-                if (p is ThrusterPart t && t.UsesSpecialButton) return true;
                 if (p is UmbrellaPart) return true;
             }
             return false;

@@ -301,6 +301,10 @@ namespace JunkRace
             GroundPiece("Земля_П", new Vector3(g.x + yardHalf + far / 2f, GroundY - 1f, zc), new Vector3(far, 2f, far), BaseBiome);
             float backLen = far - yardDepth;
             GroundPiece("Земля_Зад", new Vector3(g.x, GroundY - 1f, g.z - yardDepth - backLen / 2f), new Vector3(yardHalf * 2f, 2f, backLen), BaseBiome);
+            // Пол самой свалки: без него найденные в кучах детали проваливаются в пустоту
+            // (GroundIn начинается от ворот в +z, земля «по бокам и сзади» — не под кучами).
+            GroundPiece("Земля_свалки", new Vector3(g.x, GroundY - 1f, g.z - yardDepth * 0.5f),
+                new Vector3(yardHalf * 2f, 2f, yardDepth), BaseBiome);
 
             Gate(g, 0f, 14f, new Color(0.74f, 0.53f, 0.26f), yardExit: true);
 

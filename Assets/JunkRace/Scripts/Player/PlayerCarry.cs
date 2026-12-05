@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using Unity.Profiling;
 
 namespace JunkRace
 {
@@ -34,7 +35,70 @@ namespace JunkRace
         static readonly Color GhostColor = new Color(0.35f, 1f, 0.45f, 0.4f);
 
         /// <summary>Что держим. Выставляет World через PlayerController.SetHeld.</summary>
-        public Part Held { get; internal set; }
+        Part held;
+        public Part Held
+        {
+            get => held;
+            internal set
+            {
+                if (ReferenceEquals(held, value)) return;
+                RestoreHeldMaterials();
+                held = value;
+                if (isActiveAndEnabled) ApplyHeldMaterials();
+            }
+        }
+
+        readonly List<(Renderer renderer, Material[] originals, ShadowCastingMode shadows)> heldRenderers = new();
+        readonly Dictionary<Material, Material> heldMaterials = new();
+        Shader heldShader;
+
+        void ApplyHeldMaterials()
+        {
+            if (held == null) return;
+            if (heldShader == null) heldShader = Resources.Load<Shader>("Environment/HeldPart");
+            if (heldShader == null) return;
+            foreach (var renderer in held.GetComponentsInChildren<Renderer>(true))
+            {
+                var originals = renderer.sharedMaterials;
+                var replacements = new Material[originals.Length];
+                for (int i = 0; i < originals.Length; i++)
+                {
+                    var source = originals[i];
+                    if (source == null) continue;
+                    if (!heldMaterials.TryGetValue(source, out var transparent))
+                    {
+                        transparent = new Material(heldShader);
+                        string texture = source.HasProperty("_BaseMap") ? "_BaseMap" : "_MainTex";
+                        if (source.HasProperty(texture))
+                        {
+                            transparent.mainTexture = source.GetTexture(texture);
+                            transparent.mainTextureScale = source.GetTextureScale(texture);
+                            transparent.mainTextureOffset = source.GetTextureOffset(texture);
+                        }
+                        Color tint = source.HasProperty("_BaseColor") ? source.GetColor("_BaseColor")
+                            : source.HasProperty("_Color") ? source.GetColor("_Color") : Color.white;
+                        tint.a *= 0.42f;
+                        transparent.color = tint;
+                        heldMaterials.Add(source, transparent);
+                    }
+                    replacements[i] = transparent;
+                }
+                heldRenderers.Add((renderer, originals, renderer.shadowCastingMode));
+                renderer.sharedMaterials = replacements;
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+            }
+        }
+
+        void RestoreHeldMaterials()
+        {
+            foreach (var (renderer, originals, shadows) in heldRenderers)
+            {
+                if (renderer == null) continue;
+                renderer.sharedMaterials = originals;
+                renderer.shadowCastingMode = shadows;
+            }
+            heldRenderers.Clear();
+        }
         public Transform HoldPoint => holdPoint;
         /// <summary>Деталь, которую можно взять прямо сейчас (на неё смотрит карточка).</summary>
         public Part LookTarget { get; private set; }
@@ -82,6 +146,17 @@ namespace JunkRace
         Part heldRadiusFor;
         float heldRadius;
         static readonly RaycastHit[] lookHits = new RaycastHit[32];
+        const float IdleAimInterval = 1f / 12f;
+        const float MovingAimInterval = 1f / 30f;
+        const float NearbySlotsInterval = 1f / 8f;
+        static readonly ProfilerMarker AimSearchMarker = new("JunkRace.PlayerCarry.ResolveAim");
+        static readonly ProfilerMarker NearbySlotsMarker = new("JunkRace.PlayerCarry.CollectSlots");
+        readonly Collider[] grabHits = new Collider[48];
+        float lastAimAt = float.NegativeInfinity, lastSlotsAt = float.NegativeInfinity;
+        Vector3 lastAimOrigin, lastAimForward, lastSlotsOrigin;
+        Part previewHeld;
+        bool previewFirstPerson;
+
         AttachPoint snapTarget;
 
         // Свободные места рядом и маркеры к ним (пул, без лишних аллокаций).
@@ -148,11 +223,22 @@ namespace JunkRace
             return new Material(shader) { color = color };
         }
 
-        void OnEnable() => World.SearchFinished += OnSearchFinished;
-        void OnDisable() => World.SearchFinished -= OnSearchFinished;
+        void OnEnable()
+        {
+            World.SearchFinished += OnSearchFinished;
+            ApplyHeldMaterials();
+        }
+
+        void OnDisable()
+        {
+            World.SearchFinished -= OnSearchFinished;
+            RestoreHeldMaterials();
+        }
 
         void OnDestroy()
         {
+            RestoreHeldMaterials();
+            foreach (var material in heldMaterials.Values) Destroy(material);
             PartHighlight.Clear();
             paint?.Destroy();
             foreach (var m in markers) if (m) Destroy(m);
@@ -164,37 +250,25 @@ namespace JunkRace
 
         void Update()
         {
-            if (InGameMenu.Blocked || RaceTimer.IsLoading || GameLoading.Active) return;
+            if (InGameMenu.Blocked || RaceTimer.IsLoading || GameLoading.Active)
+            {
+                ClearPreview();
+                return;
+            }
             if (player.InVehicle || RaceTimer.InteractionLocked)
             {
                 if (searchPile != null && !waitingResult) CancelSearch(null);
-                LookTarget = null;
-                PartHighlight.Set(null);
-                LookPile = null;
-                snapTarget = null;
-                shownPoints.Clear();
-                UpdateMarkers();
-                UpdateGhost();
+                ClearPreview();
                 return;
             }
 
-            LookTarget = Held == null ? FindGrabbable() : null;
-            LookPile = Held == null && LookTarget == null ? FindPile() : null;
-            CollectFreePoints();
-            snapTarget = Held != null ? FindSnapTarget() : null;
-            // Рама у совместимого корпуса — установка, а не прикрутка к точке кузова.
-            chassisInstallTarget = Held is ChassisFrame frame ? FindChassisInstallTarget(frame) : null;
-            if (chassisInstallTarget != null) snapTarget = null;
-            // Подсветка: цель установки рамы — зелёная; иначе — прицел/ничего.
-            if (Held is ChassisFrame)
-                PartHighlight.Set(chassisInstallTarget, green: true);
-            else
-                PartHighlight.Set(LookTarget);
+            bool grabPressed = player.Controls.Grab.WasPressedThisFrame();
+            RefreshPreview(grabPressed);
             UpdateMarkers();
             UpdateGhost();
             if (searchPile != null) UpdateSearch();
 
-            if (!player.Controls.Grab.WasPressedThisFrame()) return;
+            if (!grabPressed) return;
 
             if (searchPile != null)
             {
@@ -222,6 +296,65 @@ namespace JunkRace
             {
                 if (LookTarget != null && World.MayUse(World.LocalId, LookTarget.Vehicle)) World.RequestGrab(LookTarget);
             }
+        }
+
+        void ClearPreview()
+        {
+            if (float.IsNegativeInfinity(lastAimAt)) return;
+            lastAimAt = lastSlotsAt = float.NegativeInfinity;
+            previewHeld = null;
+            LookTarget = null;
+            LookPile = null;
+            snapTarget = null;
+            chassisInstallTarget = null;
+            chassisRequiredNearby = false;
+            hiddenNotFitting = 0;
+            shownPoints.Clear();
+            PartHighlight.Set(null);
+            UpdateMarkers();
+            UpdateGhost();
+        }
+
+        void RefreshPreview(bool force)
+        {
+            float now = Time.unscaledTime;
+            bool heldChanged = !ReferenceEquals(previewHeld, Held);
+            bool firstPerson = player.FirstPersonView;
+            var keyboard = UnityEngine.InputSystem.Keyboard.current;
+            bool showAll = keyboard != null && keyboard.leftAltKey.isPressed;
+            Vector3 slotsOrigin = transform.position;
+            bool slotsChanged = force || heldChanged || showAll != showingAll ||
+                now - lastSlotsAt >= NearbySlotsInterval || (slotsOrigin - lastSlotsOrigin).sqrMagnitude >= 0.64f;
+            if (slotsChanged)
+            {
+                lastSlotsAt = now;
+                lastSlotsOrigin = slotsOrigin;
+                showingAll = showAll;
+                using (NearbySlotsMarker.Auto()) CollectFreePoints();
+            }
+
+            bool hasAimRay = TryGetAimRay(out var ray);
+            Vector3 origin = hasAimRay ? ray.origin : holdPoint.position;
+            Vector3 forward = hasAimRay ? ray.direction : transform.forward;
+            bool moved = (origin - lastAimOrigin).sqrMagnitude > 0.01f ||
+                Vector3.Dot(forward, lastAimForward) < 0.9994f;
+            if (!force && !heldChanged && previewFirstPerson == firstPerson && !(slotsChanged && Held != null) &&
+                now - lastAimAt < (moved ? MovingAimInterval : IdleAimInterval))
+                return;
+
+            using var marker = AimSearchMarker.Auto();
+            lastAimAt = now;
+            lastAimOrigin = origin;
+            lastAimForward = forward;
+            previewHeld = Held;
+            previewFirstPerson = firstPerson;
+            LookTarget = Held == null ? FindGrabbable() : null;
+            LookPile = Held == null && LookTarget == null ? FindPile() : null;
+            snapTarget = Held != null ? FindSnapTarget() : null;
+            chassisInstallTarget = Held is ChassisFrame frame ? FindChassisInstallTarget(frame) : null;
+            if (chassisInstallTarget != null) snapTarget = null;
+            if (Held is ChassisFrame) PartHighlight.Set(chassisInstallTarget, green: true);
+            else PartHighlight.Set(LookTarget);
         }
 
         Part chassisInstallTarget;
@@ -263,11 +396,20 @@ namespace JunkRace
 
             Part bestPart = null, bestHull = null;
             float partDist = float.MaxValue, hullDist = float.MaxValue;
-            foreach (var col in Physics.OverlapSphere(holdPoint.position, grabRadius, ~0, QueryTriggerInteraction.Ignore))
+            Vector3 center = holdPoint.position;
+            var hits = grabHits;
+            int count = Physics.OverlapSphereNonAlloc(center, grabRadius, hits, ~0, QueryTriggerInteraction.Ignore);
+            if (count == hits.Length)
             {
+                hits = Physics.OverlapSphere(center, grabRadius, ~0, QueryTriggerInteraction.Ignore);
+                count = hits.Length;
+            }
+            for (int i = 0; i < count; i++)
+            {
+                var col = hits[i];
                 var part = col.GetComponentInParent<Part>();
                 if (part == null || !part.CanBeCarried || !Tutorial.AllowGrab(part)) continue;
-                float d = Vector3.Distance(holdPoint.position, col.ClosestPoint(holdPoint.position));
+                float d = Vector3.Distance(center, col.ClosestPoint(center));
                 if (IsHull(part)) { if (d < hullDist) { hullDist = d; bestHull = part; } }
                 else if (d < partDist) { partDist = d; bestPart = part; }
             }
@@ -405,6 +547,7 @@ namespace JunkRace
         {
             shownPoints.Clear();
             chassisRequiredNearby = false;
+            hiddenNotFitting = 0;
             if (Held == null) return;
             // Рама ставится установкой на корпус, а не в точки кузова — мест не показываем.
             if (Held is ChassisFrame) return;
@@ -423,8 +566,6 @@ namespace JunkRace
                 shownPoints.Add(p);
             }
             // Подсвечиваем только места, где деталь работает. Alt — все (прикрутить как груз).
-            showingAll = UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.leftAltKey.isPressed;
-            hiddenNotFitting = 0;
             if (!showingAll)
             {
                 int fit = 0;
@@ -450,6 +591,7 @@ namespace JunkRace
             Vector3 pos = Held.transform.position;
             foreach (var p in shownPoints)
             {
+                if (p == null || !p.isActiveAndEnabled || p.Occupied) continue;
                 float d = Vector3.Distance(pos, p.transform.position);
                 if (d < bestDist) { bestDist = d; best = p; }
             }
@@ -463,6 +605,7 @@ namespace JunkRace
             float bestOff = float.MaxValue;
             foreach (var p in shownPoints)
             {
+                if (p == null || !p.isActiveAndEnabled || p.Occupied) continue;
                 Vector3 to = p.transform.position - ray.origin;
                 float along = Vector3.Dot(to, ray.direction);
                 if (along < 0.2f || along > aimReach) continue;
@@ -478,16 +621,21 @@ namespace JunkRace
         void UpdateMarkers()
         {
             int i = 0;
-            for (; i < shownPoints.Count; i++)
+            foreach (var p in shownPoints)
             {
-                var p = shownPoints[i];
+                if (p == null || !p.isActiveAndEnabled || p.Occupied) continue;
                 if (i >= markers.Count) AddMarker();
                 bool isTarget = p == snapTarget;
                 var t = markers[i].transform;
                 t.SetPositionAndRotation(p.transform.position, p.transform.rotation);
-                t.localScale = Vector3.one * (isTarget ? 0.3f : 0.22f);
-                markerRenderers[i].sharedMaterial = isTarget ? targetMat : freeMat;
+                var material = isTarget ? targetMat : freeMat;
+                if (markerRenderers[i].sharedMaterial != material)
+                {
+                    t.localScale = Vector3.one * (isTarget ? 0.3f : 0.22f);
+                    markerRenderers[i].sharedMaterial = material;
+                }
                 if (!markers[i].activeSelf) markers[i].SetActive(true);
+                i++;
             }
             for (; i < markers.Count; i++)
                 if (markers[i].activeSelf) markers[i].SetActive(false);
@@ -496,6 +644,7 @@ namespace JunkRace
         void AddMarker()
         {
             var go = new GameObject("SlotMarker");
+            go.transform.localScale = Vector3.one * 0.22f;
             go.AddComponent<MeshFilter>().sharedMesh = sphereMesh;
             var r = go.AddComponent<MeshRenderer>();
             r.sharedMaterial = freeMat;
@@ -509,7 +658,7 @@ namespace JunkRace
 
         void UpdateGhost()
         {
-            if (snapTarget == null || Held == null)
+            if (snapTarget == null || !snapTarget.isActiveAndEnabled || snapTarget.Occupied || Held == null)
             {
                 if (ghost != null && ghost.gameObject.activeSelf) ghost.gameObject.SetActive(false);
                 return;
@@ -739,7 +888,7 @@ namespace JunkRace
 
             foreach (var p in shownPoints)
             {
-                if (p == null) continue;
+                if (p == null || !p.isActiveAndEnabled || p.Occupied) continue;
                 Vector3 s = cam.WorldToScreenPoint(p.transform.position + Vector3.up * 0.3f);
                 if (s.z <= 0f) continue;
 
