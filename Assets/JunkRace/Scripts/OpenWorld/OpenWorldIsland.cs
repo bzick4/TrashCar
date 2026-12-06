@@ -475,7 +475,7 @@ namespace JunkRace
                 var visual = new GameObject(label);
                 visual.transform.SetParent(transform, false);
                 visual.AddComponent<MeshFilter>().sharedMesh = mesh;
-                visual.AddComponent<MeshRenderer>().sharedMaterial = material;
+                visual.AddComponent<MeshRenderer>().sharedMaterial = MatteEnvironmentMaterial(material);
             }
         }
 
@@ -826,7 +826,21 @@ namespace JunkRace
                 if (!roadside) SelectEnvironmentProp(biome, i, cx, cz, ridge, ref model, ref targetHeight);
                 int renderLayer = ridge ? -1 : targetHeight < 4.5f ? _SmallDecorLayer :
                     biome == RaceBiome.Forest || biome == RaceBiome.Snow ? _TreeDecorLayer : -1;
-                PlaceEnvironmentProp(model, root.transform, position, angle, targetHeight, renderLayer, embedOnSlope: ridge);
+                // SelectEnvironmentProp мог сменить model на вариант (Boulder, DesertRock…):
+                // без этого часть деревьев/камней оставалась без коллизии.
+                bool tree = !ridge && (biome == RaceBiome.Forest || biome == RaceBiome.Snow) &&
+                    (System.Array.IndexOf(models, model) >= 0 || model == _Art.Boulder ||
+                     model == _Art.WinterBoulder);
+                bool rock = ridge || biome == RaceBiome.Mountains || model == _Art.Boulder ||
+                    model == _Art.WinterBoulder || model == _Art.DesertRock || model == _Art.DesertCliff ||
+                    model == _Art.Cliff || model == _Art.WinterCliff || model == _Art.RiverStones ||
+                    model == _Art.WinterRiverStones || model == _Art.DesertWash;
+                // Крупный декор без явного флага (пустынные «деревья» и т.п.) — тоже твёрдый.
+                bool bulky = !ridge && targetHeight >= 2.2f;
+                PlaceEnvironmentProp(model, root.transform, position, angle, targetHeight, renderLayer,
+                    embedOnSlope: ridge,
+                    treeCollision: tree || bulky && !rock && biome != RaceBiome.Mountains,
+                    rockCollision: rock || bulky && !tree);
                 if (ridge) ridges.Add(p);
             }
         }
@@ -929,7 +943,12 @@ namespace JunkRace
 
         Material LandscapeMaterial(Texture2D texture, Color fallback)
         {
-            if (_Art == null || _Art.SurfaceShader == null) return MaterialFor(fallback);
+            if (_Art == null || _Art.SurfaceShader == null)
+            {
+                var matte = MaterialFor(fallback);
+                SetMatteEnvironment(matte);
+                return matte;
+            }
             var material = Own(new Material(_Art.SurfaceShader) { color = texture != null ? Color.white : fallback });
             material.mainTexture = texture;
             material.SetFloat("_SpecStrength", 0f);

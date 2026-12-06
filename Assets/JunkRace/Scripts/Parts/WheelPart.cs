@@ -99,7 +99,8 @@ namespace JunkRace
             if (Vehicle != null && MountedOn != null && Slot == SlotType.Wheel)
             {
                 Vector3 down = -Vehicle.transform.up;
-                float drop = suspension;
+                float travelRange = SuspensionTravel;
+                float drop = travelRange;
                 bool grounded;
                 RaycastHit hit;
                 if (wheelCastValid)
@@ -107,8 +108,8 @@ namespace JunkRace
                     grounded = wheelGrounded;
                     hit = wheelHit;
                 }
-                else grounded = GroundCast(transform.position, down, radius + suspension, out hit);
-                if (grounded) drop = Mathf.Clamp(hit.distance - radius, 0f, suspension);
+                else grounded = GroundCast(transform.position, down, radius + travelRange, out hit);
+                if (grounded) drop = Mathf.Clamp(hit.distance - radius, 0f, travelRange);
                 Vector3 travel = transform.InverseTransformDirection(down) * drop;
                 if (MountedOn.Owner is ChassisFrame frame)
                     SeatOnFrame(frame, travel);

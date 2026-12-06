@@ -202,6 +202,7 @@ namespace JunkRace
         float junkRadius = 0.3f;
         public virtual float AsWheelRadius => junkRadius;
         public virtual float AsWheelSuspension => 0.25f;
+        protected float SuspensionTravel => AsWheelSuspension * (Vehicle != null ? Vehicle.SuspensionTravelScale : 1f);
         public virtual float AsWheelSpring => 4000f;
         public virtual float AsWheelDamper => 350f;
         public virtual float AsWheelTraction => 150f;
@@ -292,7 +293,7 @@ namespace JunkRace
         /// <summary>Ручник: доля бокового сцепления задних колёс (меньше — сильнее занос) и сила блокировки.</summary>
         const float HandbrakeSideGrip = 0.3f, HandbrakeLock = 0.6f;
 
-        public void TickAsWheel(float dt)
+        internal void TickAsWheel(float dt, MakeevArcadePhysics trial)
         {
             var vehicle = Vehicle;
             var body = vehicle.Body;
@@ -302,15 +303,12 @@ namespace JunkRace
             bool steers = MountedOn != null && MountedOn.Steers;
             wheelSteerAngle = steers ? Input.Steer * AsWheelMaxSteerAngle * vehicle.SteerQuality : 0f;
 
-            float radius = AsWheelRadius, suspension = AsWheelSuspension;
-#if UNITY_EDITOR
-            var trial = MakeevArcadePhysics.Enabled ? vehicle.MakeevTrial : null;
+            float radius = AsWheelRadius, suspension = SuspensionTravel;
             Vector3 trialMount = trial != null ? car.InverseTransformPoint(transform.position) : default;
             if (trial != null && steers)
                 wheelSteerAngle = trial.Steer(wheelSteerAngle, Mathf.Abs(Vector3.Dot(body.linearVelocity, car.forward)), trialMount);
             bool wasGrounded = wheelCastValid && wheelGrounded;
             float previousDistance = wheelHit.distance;
-#endif
             if (!GroundCast(transform.position, -up, radius + suspension, out var hit))
             {
                 wheelCastValid = true;
@@ -334,11 +332,24 @@ namespace JunkRace
             // У тяжёлых машин ограничение не срабатывает.
             float share = body.mass / Mathf.Max(1, vehicle.SupportingWheels);
             float maxDamping = share / dt * 0.5f;
-            float spring = Mathf.Min(AsWheelSpring, share / (dt * dt) * 0.25f);
-            float damper = Mathf.Min(AsWheelDamper, maxDamping);
+            float spring = Mathf.Min(AsWheelSpring * vehicle.SuspensionSpringScale, share / (dt * dt) * 0.25f);
+            float damper = Mathf.Min(AsWheelDamper * vehicle.SuspensionDampingScale, maxDamping);
 
             float compression = radius + suspension - hit.distance;
-            float springForce = Mathf.Max(0f, compression * spring - Vector3.Dot(vel, up) * damper);
+            float travel = Mathf.Clamp(compression, 0f, suspension);
+            Vector3 surfaceVelocity = hit.rigidbody != null ? hit.rigidbody.GetPointVelocity(hit.point) : Vector3.zero;
+            float bodyCompressionSpeed = -Vector3.Dot(vel - surfaceVelocity, up);
+            float travelRate = bodyCompressionSpeed;
+            if (wasGrounded)
+            {
+                float previousTravel = Mathf.Clamp(radius + suspension - previousDistance, 0f, suspension);
+                // A ray can jump onto the top of a loose wheel in one step. Limit the contribution
+                // from that height change while retaining damping from the actual landing velocity.
+                float obstacleSpeed = (travel - previousTravel) / dt - bodyCompressionSpeed;
+                float limit = vehicle.ObstacleCompressionSpeed;
+                travelRate += Mathf.Clamp(obstacleSpeed, -limit, limit);
+            }
+            float springForce = Mathf.Max(0f, travel * spring + travelRate * damper);
 
             float fwdSpeed = Vector3.Dot(vel, fwd);
             var (surfaceGrip, surfaceDrag) = GameSession.Mode == GameMode.OpenWorld
@@ -363,16 +374,9 @@ namespace JunkRace
             // тоже держится (не ползёт). На скорости без газа катится по инерции.
             bool noThrottle = Mathf.Abs(vehicle.Input.Throttle) < 0.05f;
             bool brake = !vehicle.HasDriver || (noThrottle && Mathf.Abs(fwdSpeed) < 1.5f);
-#if UNITY_EDITOR
             if (trial != null)
             {
-                // Use suspension travel between hits for damping and apply tire forces near the contact patch.
-                float travel = Mathf.Clamp(compression, 0f, suspension);
-                float travelRate = wasGrounded
-                    ? (travel - Mathf.Clamp(radius + suspension - previousDistance, 0f, suspension)) / dt
-                    : -Vector3.Dot(vel, up);
-                float normalLoad = Mathf.Max(0f, travel * spring + travelRate * damper)
-                    * Mathf.Clamp01(Vector3.Dot(hit.normal, up));
+                float normalLoad = springForce * Mathf.Clamp01(Vector3.Dot(hit.normal, up));
                 body.AddForceAtPosition(up * normalLoad, mount);
                 float lateralGrip = Mathf.Clamp01(AsWheelGrip / 900f) * (handbrake ? HandbrakeSideGrip : 1f);
                 float sideForce = -Vector3.Dot(vel, right) * share * 0.5f / dt * lateralGrip;
@@ -386,7 +390,6 @@ namespace JunkRace
                 wheelSpin += fwdSpeed / Mathf.Max(radius, 0.05f) * Mathf.Rad2Deg * dt;
                 return;
             }
-#endif
             body.AddForceAtPosition(hit.normal * springForce, mount);
             float kSide = Mathf.Min(AsWheelGrip * surfaceGrip * (handbrake ? HandbrakeSideGrip : 1f), maxDamping);
             float kRoll = Mathf.Min(AsWheelRollingResistance * surfaceDrag + (brake ? AsWheelGrip : handbrake ? AsWheelGrip * HandbrakeLock : 0f), maxDamping);
@@ -436,8 +439,8 @@ namespace JunkRace
                 transform.localRotation = Quaternion.Euler(0f, wheelSteerAngle, 0f);
         }
 
-        public virtual void OnAttached() { wheelSteerAngle = 0f; enabled = true; }
-        public virtual void OnDetached() { wheelSteerAngle = 0f; enabled = false; }
+        public virtual void OnAttached() { wheelCastValid = false; wheelSteerAngle = 0f; enabled = true; }
+        public virtual void OnDetached() { wheelCastValid = false; wheelSteerAngle = 0f; enabled = false; }
 
         /// <summary>
         /// Снять ссылки точка↔деталь без физики отрыва (сборщик сцены, крайние случаи).

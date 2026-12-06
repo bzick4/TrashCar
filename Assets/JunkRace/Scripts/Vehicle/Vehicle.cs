@@ -25,6 +25,20 @@ namespace JunkRace
         [Tooltip("Сколько секунд без земли, прежде чем включится управление в воздухе. Иначе лёгкая машина,\n" +
                  "подскакивая на кочках, ловит толчки «газ — нос вниз» и клюёт на ходу.")]
         [SerializeField] float airControlDelay = 0.3f;
+        [Header("Аркадная подвеска и прыжки")]
+        [SerializeField, Min(0.1f)] float suspensionSpringScale = 1f;
+        [SerializeField, Min(0f)] float suspensionDampingScale = 1f;
+        [SerializeField, Min(0.1f)] float suspensionTravelScale = 1f;
+        [SerializeField, Min(0f)] float obstacleCompressionSpeed = 1.25f;
+        [SerializeField, Min(0f)] float airUprightStrength = 8f;
+        [SerializeField, Min(0f)] float airRotationDamping = 4f;
+        [SerializeField, Min(0f)] float landingLookAhead = 0.4f;
+        [SerializeField, Range(0f, 1f)] float trickStabilization = 0.08f;
+
+        internal float SuspensionSpringScale => suspensionSpringScale;
+        internal float SuspensionDampingScale => suspensionDampingScale;
+        internal float SuspensionTravelScale => suspensionTravelScale;
+        internal float ObstacleCompressionSpeed => obstacleCompressionSpeed;
 
         [Header("Сброс (R)")]
         [Tooltip("Куда смотрит дорога, если на сцене нет TrackBounds. Сброс ставит машину носом сюда.")]
@@ -275,7 +289,8 @@ namespace JunkRace
         public bool HasSideArmor(float side) => side < 0f ? armorLeft : armorRight;
         public bool IsGrounded => groundedWheels > 0;
         /// <summary>Сколько колёс держало машину в прошлом шаге (на земле или в воде), минимум 1.</summary>
-        public int SupportingWheels => Mathf.Max(1, groundedWheels + paddlingWheels);
+        public int SupportingWheels => groundedWheels + paddlingWheels > 0
+            ? groundedWheels + paddlingWheels : Mathf.Max(1, wheelParts.Count);
         /// <summary>Машина в воде (по прошлому шагу физики).</summary>
         public bool InWater { get; private set; }
         /// <summary>Скорость вперёд, м/с (на клиенте — по движению трансформа).</summary>
@@ -299,6 +314,12 @@ namespace JunkRace
             Body.interpolation = RigidbodyInterpolation.Interpolate;
             RootPart = GetComponent<Part>();
             RootPart.Vehicle = this;
+            if (seat != null)
+            {
+                var center = transform.InverseTransformPoint(seat.position);
+                center.x = 0f;
+                seat.position = transform.TransformPoint(center);
+            }
             parts.Add(RootPart);
             if (!TryGetComponent<EngineSound>(out _)) gameObject.AddComponent<EngineSound>();   // звук мотора (молчит, пока мотора нет)
         }
@@ -839,9 +860,7 @@ namespace JunkRace
 
         // ---------------- Физика ----------------
 
-#if UNITY_EDITOR
-        internal MakeevArcadePhysics MakeevTrial { get; set; }
-#endif
+        MakeevArcadePhysics arcadePhysics;
 
         void FixedUpdate()
         {
@@ -903,14 +922,13 @@ namespace JunkRace
             // Место решает: поведение детали задаёт слот, в котором она стоит.
             // Списки по ролям собраны заранее (RecalculateMass — при каждой прикрутке/откручивании):
             // не перебираем весь хлам и не зовём пустые методы у деталей, которым нечего делать.
+            MakeevArcadePhysics physics = wheelParts.Count > 0 ? arcadePhysics ??= new MakeevArcadePhysics() : null;
 #if UNITY_EDITOR
-            var trial = MakeevArcadePhysics.Enabled ? MakeevTrial : null;
-            trial?.BeginStep();
+            if (GameSession.IsDevRoom && !MakeevArcadePhysics.Enabled) physics = null;
 #endif
-            for (int i = 0; i < wheelParts.Count; i++) wheelParts[i].TickAsWheel(dt);
-#if UNITY_EDITOR
-            trial?.EndStep(Body, transform.up);
-#endif
+            physics?.BeginStep();
+            for (int i = 0; i < wheelParts.Count; i++) wheelParts[i].TickAsWheel(dt, physics);
+            physics?.EndStep(Body, transform.up);
             for (int i = 0; i < steeringParts.Count; i++) steeringParts[i].TickAsSteering(dt);
             for (int i = 0; i < bodyTickers.Count; i++) bodyTickers[i].Tick(dt);
 
@@ -920,13 +938,17 @@ namespace JunkRace
 
             // Управление в прыжке: газ — нос вверх/вниз, руль — разворот.
             // В воде это не прыжок: газ не должен задирать нос. Там только поворот рулём.
-            airTime = groundedWheels == 0 && !InWater ? airTime + dt : 0f;
-            if (airTime > airControlDelay && SteerQuality > 0f)
-                Body.AddRelativeTorque(new Vector3(throttle * airControl * 0.7f, Input.Steer * airControl, 0f) * SteerQuality, ForceMode.Acceleration);
-            else if (groundedWheels == 0 && InWater && SteerQuality > 0f)
-                Body.AddTorque(Vector3.up * Input.Steer * waterTurn * SteerQuality, ForceMode.Acceleration);
-
             ApplyWater();
+            bool touchingGround = groundedThisStep > 0;
+            bool airborne = !touchingGround && !InWater && !hold;
+            airTime = airborne ? airTime + dt : 0f;
+            bool trick = HasDriver && Input.Handbrake && (Mathf.Abs(throttle) > 0.1f || Mathf.Abs(Input.Steer) > 0.1f);
+            physics?.StabilizeAir(Body, airborne, airTime, airControlDelay, airUprightStrength,
+                airRotationDamping, landingLookAhead, trick ? trickStabilization : 1f, dt);
+            if (airTime > airControlDelay && SteerQuality > 0f && (physics == null || trick))
+                Body.AddRelativeTorque(new Vector3(throttle * airControl * 0.7f, Input.Steer * airControl, 0f) * SteerQuality, ForceMode.Acceleration);
+            else if (!touchingGround && InWater && SteerQuality > 0f)
+                Body.AddTorque(Vector3.up * Input.Steer * waterTurn * SteerQuality, ForceMode.Acceleration);
         }
 
         void UpdateRouteRecovery(float dt)

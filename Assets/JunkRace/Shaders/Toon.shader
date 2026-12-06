@@ -306,11 +306,12 @@ Shader "JunkRace/Toon"
                 // Маленький мультяшный блик.
                 half3 h = normalize(mainLight.direction + v);
                 half spec = smoothstep(1.0 - _SpecSize - 0.01, 1.0 - _SpecSize + 0.01, dot(n, h)) * lit;
-                color += key * spec * _SpecStrength * lerp(1.0, 0.32, landscape);
+                half objectHighlights = 1.0 - step(0.5, surfaceType);
+                color += key * spec * _SpecStrength * lerp(1.0, 0.32, landscape) * objectHighlights;
 
                 // Ободок по силуэту — сильнее на освещённой стороне.
                 half rim = pow(1.0 - saturate(dot(n, v)), _RimPower) * _RimStrength * (0.35 + 0.65 * lit);
-                color += _RimColor.rgb * rim * key * lerp(1.0, 0.55, landscape);
+                color += _RimColor.rgb * rim * key * lerp(1.0, 0.55, landscape) * objectHighlights;
 
                 #if defined(_ADDITIONAL_LIGHTS)
                     InputData inputData = (InputData)0;

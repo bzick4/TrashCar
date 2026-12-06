@@ -681,6 +681,8 @@ namespace JunkRace.EditorTools
             var src = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "yard_ground" };
             src.SetTexture("_BaseMap", tex);
             var m = LookBuilder.ConvertMaterial(src);
+            m.SetFloat("_SpecStrength", 0f);
+            m.SetFloat("_RimStrength", 0f);
             var size = ground.transform.localScale;
             var tiling = new Vector2(size.x / YardTile, size.z / YardTile);
             if (m.HasProperty("_BaseMap")) m.SetTextureScale("_BaseMap", tiling);
@@ -1325,7 +1327,7 @@ namespace JunkRace.EditorTools
                     Prim(PrimitiveType.Cube, "Ножка", t, new Vector3(sx * (w / 2f - 0.08f), legH / 2f, sz * (l / 2f - 0.08f)),
                          new Vector3(0.08f, legH, 0.08f), wood * 0.85f);
             MakeVehicle(p, AddHullPoints(t, w, l, floorY: 0f, topY: 0.4f,
-                                         steeringPosition: new Vector3(-0.38f, 0f, 0.72f)));
+                                         steeringPosition: new Vector3(0f, 0f, 0.72f)));
             // Модель стола обычно стоит на ножках — переворачиваем: у нас он вверх ногами.
             DressHull(p, "wooden_table", new Vector3(0f, (legH - 0.06f) / 2f, 0f), new Vector3(w, legH + 0.06f, l), Quaternion.Euler(180f, 0f, 0f));
             // Ножками вниз: столешница на месте, колёса опускаются ниже ножек.
@@ -1501,7 +1503,7 @@ namespace JunkRace.EditorTools
             // справа пассажир, сзади ещё двое. Узкий (шкаф, тележка) — водитель по центру, рядом никто не влезет.
             bool wide = width >= 1.4f;
             float innerX = Mathf.Min(width / 2f - 0.3f, 0.6f);
-            float driverX = wide ? -innerX : 0f;
+            const float driverX = 0f;
             float driverZ = wide ? 0.3f : -Mathf.Min(0.3f, length * 0.15f);
             float rearZ = driverZ - 0.6f;
             float steeringZ = Mathf.Min(driverZ + 0.6f, length / 2f - 0.15f);

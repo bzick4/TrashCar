@@ -1643,7 +1643,7 @@ namespace JunkRace
                 p.y = GroundY;
                 if (map.IsClear(p, r * 1.15f) && !InRiver(p, r * 1.15f))
                     Model(rockModels, new Vector3(p.x, GroundY + r * 0.7f, p.z), Quaternion.Euler(0f, RandRange(0f, 360f), 0f),
-                          new Vector3(r * 2.2f, r * 1.6f, r * 2f), Decor.Tree);
+                          new Vector3(r * 2.2f, r * 1.6f, r * 2f), Decor.Tree, solid: true);
             }
             if (Any(rockModels) && rng.NextDouble() < 0.06)
             {
@@ -3147,7 +3147,7 @@ namespace JunkRace
                 p.y = GroundY;
                 if (map.IsClear(p, r * 1.15f) && !InRiver(p, r * 1.15f))
                     Model(rockModels, new Vector3(p.x, GroundY + r * 0.85f, p.z), Quaternion.Euler(0f, RandRange(0f, 360f), 0f),
-                          new Vector3(r * 2.1f, r * 1.7f, r * 1.9f), Decor.Tree);
+                          new Vector3(r * 2.1f, r * 1.7f, r * 1.9f), Decor.Tree, solid: true);
             }
             if (Any(mountainModels) && rng.NextDouble() < 0.06)
             {
@@ -3402,7 +3402,7 @@ namespace JunkRace
                 float ground = at.y - r * (onRoad ? 0.7f : 0.4f);
                 float height = r * 1.7f;
                 Model(rockModels, new Vector3(at.x, ground + height * 0.5f, at.z), Quaternion.Euler(0f, rot.eulerAngles.y, 0f),
-                      new Vector3(r * 2.1f, height, r * 1.9f), onRoad ? Decor.Solid : Decor.Small);
+                      new Vector3(r * 2.1f, height, r * 1.9f), onRoad ? Decor.Solid : Decor.Small, solid: true);
             }
         }
 

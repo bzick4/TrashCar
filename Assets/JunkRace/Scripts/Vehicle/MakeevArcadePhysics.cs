@@ -1,4 +1,3 @@
-#if UNITY_EDITOR
 using UnityEngine;
 
 namespace JunkRace
@@ -6,8 +5,14 @@ namespace JunkRace
     // Wheel-force equations adapted from Sergey Makeev's ArcadeCar.cs (MIT).
     internal sealed class MakeevArcadePhysics
     {
+#if UNITY_EDITOR
         internal static bool Enabled = true;
+#endif
         readonly Axle[] axles = new Axle[3];
+        static readonly RaycastHit[] landingHits = new RaycastHit[16];
+        Vector3 takeoffUp;
+        Vector3 desiredUp;
+        bool wasAirborne;
 
         struct Axle
         {
@@ -71,7 +76,46 @@ namespace JunkRace
             return point;
         }
 
+        internal void StabilizeAir(Rigidbody body, bool airborne, float airTime, float delay,
+            float strength, float damping, float lookAhead, float assistance, float dt)
+        {
+            Vector3 up = body.transform.up;
+            if (!wasAirborne || airTime <= dt)
+                takeoffUp = desiredUp = up;
+            wasAirborne = airborne;
+            if (!airborne || airTime <= delay) return;
+
+            Vector3 target = takeoffUp;
+            Vector3 velocity = body.linearVelocity;
+            if (velocity.y < 0f)
+            {
+                Vector3 landingUp = LandingNormal(body, velocity, lookAhead);
+                target = Vector3.Slerp(takeoffUp, landingUp, Mathf.InverseLerp(0f, -3f, velocity.y));
+            }
+            desiredUp = Vector3.Slerp(desiredUp, target, 1f - Mathf.Exp(-7f * dt));
+            Quaternion.FromToRotation(up, desiredUp).ToAngleAxis(out float angle, out Vector3 axis);
+            Vector3 pitchAndRoll = Vector3.ProjectOnPlane(body.angularVelocity, up);
+            Vector3 correction = axis * (angle * Mathf.Deg2Rad * strength) - pitchAndRoll * damping;
+            body.AddTorque(Vector3.ClampMagnitude(correction, 24f) * assistance, ForceMode.Acceleration);
+        }
+
+        static Vector3 LandingNormal(Rigidbody body, Vector3 velocity, float lookAhead)
+        {
+            Vector3 origin = body.worldCenterOfMass + Vector3.ProjectOnPlane(velocity, Vector3.up) * lookAhead;
+            float distance = 2.5f - velocity.y * lookAhead;
+            int count = Physics.RaycastNonAlloc(origin, Vector3.down, landingHits, distance, ~0, QueryTriggerInteraction.Ignore);
+            var normal = Vector3.up;
+            for (int i = 0; i < count; i++)
+            {
+                var hit = landingHits[i];
+                if (hit.rigidbody != null || hit.collider is CharacterController || hit.normal.y < 0.55f ||
+                    hit.distance >= distance) continue;
+                distance = hit.distance;
+                normal = hit.normal;
+            }
+            return normal;
+        }
+
         static float WeightFactor(float mass) => Mathf.InverseLerp(55f, 110f, mass);
     }
 }
-#endif

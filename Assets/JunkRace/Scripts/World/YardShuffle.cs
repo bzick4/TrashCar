@@ -253,9 +253,6 @@ namespace JunkRace
                 car.Attach(wheels[i], wheelPoints[i]);
             car.Attach(steering, hullPoints.FirstOrDefault(point => point.Slot == SlotType.Steering));
             car.Attach(engine, hullPoints.FirstOrDefault(point => point.Slot == SlotType.Engine));
-#if UNITY_EDITOR
-            car.MakeevTrial = new MakeevArcadePhysics();
-#endif
         }
 
         static void Put(Part part, Vector3 gate, Vector2 spot)

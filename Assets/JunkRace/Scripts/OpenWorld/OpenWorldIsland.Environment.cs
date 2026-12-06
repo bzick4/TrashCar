@@ -72,6 +72,7 @@ namespace JunkRace
             if (_Art == null || _Art.HaulingCart == null) return false;
             var cart = Instantiate(_Art.HaulingCart, parent);
             cart.transform.localPosition = Vector3.down * 0.55f;
+            UseMatteEnvironmentMaterials(cart);
             return true;
         }
 
@@ -235,7 +236,7 @@ namespace JunkRace
                 position.y = _Terrain.SampleHeight(position) + HeightOrigin;
                 if (position.y < IslandLayout.RiverLevel - 1f) continue;
                 var stone = Layout.Biome(point) == RaceBiome.Snow ? _Art.WinterRiverStones : _Art.RiverStones;
-                PlaceEnvironmentProp(stone, parent, position, bank * 13f, 0.7f, _SmallDecorLayer);
+                PlaceEnvironmentProp(stone, parent, position, bank * 13f, 0.7f, _SmallDecorLayer, rockCollision: true);
             }
         }
 
@@ -269,7 +270,7 @@ namespace JunkRace
                     float grove = Mathf.PerlinNoise(p.x * 0.012f + (_ScenerySeed & 1023), p.y * 0.012f);
                     if (position.y < IslandLayout.LakeLevel + 2f || slope > 43f || grove < 0.28f) continue;
                     PlaceEnvironmentProp(trees[random.Next(trees.Length)], parent, position,
-                        random.Next(360), Mathf.Lerp(4.5f, 10f, (float)random.NextDouble()), _TreeDecorLayer);
+                        random.Next(360), Mathf.Lerp(4.5f, 10f, (float)random.NextDouble()), _TreeDecorLayer, treeCollision: true);
                 }
             }
         }
@@ -327,34 +328,48 @@ namespace JunkRace
 
         readonly System.Collections.Generic.Dictionary<Material, Material> _MattePropMaterials = new();
 
-        void PlaceEnvironmentProp(GameObject model, Transform parent, Vector3 position, float angle, float targetHeight, int renderLayer, bool embedOnSlope = false)
+        Material MatteEnvironmentMaterial(Material source)
+        {
+            if (source == null) return null;
+            if (_MattePropMaterials.TryGetValue(source, out var material)) return material;
+
+            material = Own(new Material(source));
+            SetMatteEnvironment(material);
+            _MattePropMaterials.Add(source, material);
+            return material;
+        }
+
+        static void SetMatteEnvironment(Material material)
+        {
+            if (material.HasProperty("_Smoothness")) material.SetFloat("_Smoothness", 0f);
+            if (material.HasProperty("_Metallic")) material.SetFloat("_Metallic", 0f);
+            if (material.HasProperty("_SpecStrength")) material.SetFloat("_SpecStrength", 0f);
+            if (material.HasProperty("_RimStrength")) material.SetFloat("_RimStrength", 0f);
+            if (material.HasProperty("_SpecularHighlights")) material.SetFloat("_SpecularHighlights", 0f);
+            if (material.HasProperty("_EnvironmentReflections")) material.SetFloat("_EnvironmentReflections", 0f);
+            material.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+            material.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+        }
+
+        void UseMatteEnvironmentMaterials(GameObject model)
+        {
+            foreach (var renderer in model.GetComponentsInChildren<Renderer>(true))
+            {
+                var materials = renderer.sharedMaterials;
+                for (int i = 0; i < materials.Length; i++) materials[i] = MatteEnvironmentMaterial(materials[i]);
+                renderer.sharedMaterials = materials;
+            }
+        }
+
+        void PlaceEnvironmentProp(GameObject model, Transform parent, Vector3 position, float angle, float targetHeight, int renderLayer,
+            bool embedOnSlope = false, bool treeCollision = false, bool rockCollision = false)
         {
             if (model == null) return;
             var prop = PlaceModel(model, parent, position, Quaternion.Euler(0f, angle, 0f), Vector3.one);
             var renderers = prop.GetComponentsInChildren<Renderer>();
             if (renderers.Length == 0) { Destroy(prop); return; }
             foreach (var renderer in renderers)
-            {
                 if (renderLayer >= 0) renderer.gameObject.layer = renderLayer;
-                var materials = renderer.sharedMaterials;
-                for (int i = 0; i < materials.Length; i++)
-                {
-                    var source = materials[i];
-                    if (source == null) continue;
-                    if (!_MattePropMaterials.TryGetValue(source, out var matte))
-                    {
-                        matte = Own(new Material(source));
-                        foreach (string property in new[] { "_Smoothness", "_Metallic", "_SpecStrength", "_RimStrength",
-                                     "_SpecularHighlights", "_EnvironmentReflections" })
-                            if (matte.HasProperty(property)) matte.SetFloat(property, 0f);
-                        matte.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
-                        matte.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
-                        _MattePropMaterials.Add(source, matte);
-                    }
-                    materials[i] = matte;
-                }
-                renderer.sharedMaterials = materials;
-            }
             Bounds bounds = renderers[0].bounds;
             for (int i = 1; i < renderers.Length; i++) bounds.Encapsulate(renderers[i].bounds);
             float scale = targetHeight > 0f ? targetHeight / Mathf.Max(0.01f, bounds.size.y) : 1f;
@@ -370,18 +385,39 @@ namespace JunkRace
                         new Vector2(center.x + x * half.x, center.z + z * half.z)).y);
             }
             prop.transform.position += Vector3.up * ((position.y - bounds.min.y - bounds.size.y * 0.045f) * scale + baseHeight - position.y);
-            if (targetHeight >= 12f)
-                AddFlightObstacle(prop.transform, new Bounds(
-                    prop.transform.position + (bounds.center - position) * scale, bounds.size * scale));
+            var placedBounds = new Bounds(prop.transform.position + (bounds.center - position) * scale, bounds.size * scale);
+            if (targetHeight >= 12f) AddFlightObstacle(prop.transform, placedBounds);
+            if (treeCollision || rockCollision)
+                AddSceneryCollider(parent, placedBounds, treeCollision, prop.transform.position);
         }
 
-        static GameObject PlaceModel(GameObject model, Transform parent, Vector3 position, Quaternion rotation, Vector3 scale)
+        static void AddSceneryCollider(Transform parent, Bounds bounds, bool tree, Vector3 origin)
+        {
+            var collision = new GameObject(tree ? "Коллизия ствола" : "Коллизия камня");
+            collision.transform.SetParent(parent, false);
+            if (tree)
+            {
+                float height = bounds.size.y * 0.6f;
+                collision.transform.position = new Vector3(origin.x, bounds.min.y + height * 0.5f, origin.z);
+                var trunk = collision.AddComponent<CapsuleCollider>();
+                trunk.height = height;
+                trunk.radius = Mathf.Clamp(Mathf.Min(bounds.size.x, bounds.size.z) * 0.1f, 0.15f, 0.65f);
+            }
+            else
+            {
+                collision.transform.position = bounds.center - Vector3.up * (bounds.size.y * 0.08f);
+                collision.AddComponent<BoxCollider>().size = Vector3.Scale(bounds.size, new Vector3(0.75f, 0.84f, 0.75f));
+            }
+        }
+
+        GameObject PlaceModel(GameObject model, Transform parent, Vector3 position, Quaternion rotation, Vector3 scale)
         {
             if (scale == Vector3.one)
             {
                 var prop = Instantiate(model, parent);
                 prop.transform.SetPositionAndRotation(position, rotation * prop.transform.localRotation);
                 foreach (var collider in prop.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+                UseMatteEnvironmentMaterials(prop);
                 return prop;
             }
 
@@ -392,6 +428,7 @@ namespace JunkRace
             module.transform.localScale = scale;
             var instance = Instantiate(model, module.transform);
             foreach (var collider in instance.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+            UseMatteEnvironmentMaterials(instance);
             return module;
         }
 

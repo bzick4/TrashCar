@@ -560,6 +560,8 @@ namespace JunkRace
                 if (v == null || v == Held.Vehicle) continue;   // свои же точки (если несём корпус)
                 if (!v.MayUse(World.LocalId)) continue;          // чужая машина — её строит другой
                 if ((p.transform.position - me).sqrMagnitude > r2) continue;
+                // Руль и сиденье — только по центральной линии корпуса (local X ≈ 0).
+                if ((Held is SteeringPart || Held is SeatPart) && !IsCenterlinePoint(p)) continue;
                 if (Vehicle.NeedsChassis(p) && !p.Occupied && p.Accepts(Held) && Part.Fits(Held, p.Slot))
                     chassisRequiredNearby = true;
                 if (!v.CanAttach(Held, p) || !Tutorial.AllowAttach(Held, p)) continue;
@@ -581,6 +583,10 @@ namespace JunkRace
         bool chassisRequiredNearby;
         bool showingAll;
         int hiddenNotFitting;
+
+        /// <summary>Точка на центральной линии корпуса (local X ≈ 0): руль и водительское кресло.</summary>
+        static bool IsCenterlinePoint(AttachPoint p) =>
+            p != null && p.transform != null && Mathf.Abs(p.transform.localPosition.x) < 0.12f;
 
         AttachPoint FindSnapTarget()
         {

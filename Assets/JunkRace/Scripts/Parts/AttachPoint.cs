@@ -45,7 +45,14 @@ namespace JunkRace
         static readonly string[] SlotNames = { "Кузов", "Колесо", "Руль", "Мотор", "Сиденье", "Борт" };
         public static string SlotName(SlotType slot) => SlotNames[(int)slot];
 
-        void Awake() => Owner = GetComponentInParent<Part>();
+        void Awake()
+        {
+            Owner = GetComponentInParent<Part>();
+            if (Owner == null || (slot != SlotType.Steering && !IsDriver)) return;
+            var center = Owner.transform.InverseTransformPoint(transform.position);
+            center.x = 0f;
+            transform.position = Owner.transform.TransformPoint(center);
+        }
         void OnEnable() => All.Add(this);
         void OnDisable() => All.Remove(this);
 
