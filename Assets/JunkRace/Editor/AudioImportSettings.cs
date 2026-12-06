@@ -21,14 +21,15 @@ namespace JunkRace.EditorTools
                 s.loadType = AudioClipLoadType.Streaming;
                 s.compressionFormat = AudioCompressionFormat.Vorbis;
                 s.quality = 0.6f;
-                importer.loadInBackground = true;
+                // Safari + WebGL: loadInBackground оставлял треки в «зависшей» загрузке — в Chrome работало,
+                // в Safari была тишина. На вебе грузим синхронно; на десктопе фон по-прежнему удобен.
+                importer.loadInBackground = EditorUserBuildSettings.activeBuildTarget != BuildTarget.WebGL;
                 // Веб: потоковой загрузки там нет — трек держим сжатым в памяти (Vorbis декодирует сам Unity).
                 var web = importer.GetOverrideSampleSettings("WebGL");
                 web.loadType = AudioClipLoadType.CompressedInMemory;
                 web.compressionFormat = AudioCompressionFormat.Vorbis;
                 web.quality = 0.4f;   // веб: музыка в файле данных — экономим; на телефоне разницу почти не слышно
                 importer.SetOverrideSampleSettings("WebGL", web);   // становится включённым, как только задан
-
             }
             else if (assetPath.StartsWith(Engine))
             {
@@ -39,6 +40,23 @@ namespace JunkRace.EditorTools
             }
             else return;
             importer.defaultSampleSettings = s;
+        }
+
+        /// <summary>Переимпорт треков после смены настроек (Safari/WebGL: loadInBackground).</summary>
+        [MenuItem("JunkRace/Музыка: переимпортировать")]
+        public static void ReimportMusic()
+        {
+            const string root = "Assets/JunkRace/Resources/Audio/Music";
+            var guids = AssetDatabase.FindAssets("t:AudioClip", new[] { root });
+            AssetDatabase.StartAssetEditing();
+            try
+            {
+                foreach (var guid in guids)
+                    AssetDatabase.ImportAsset(AssetDatabase.GUIDToAssetPath(guid), ImportAssetOptions.ForceUpdate);
+            }
+            finally { AssetDatabase.StopAssetEditing(); }
+            AssetDatabase.SaveAssets();
+            Debug.Log($"JunkRace: переимпортировано треков: {guids.Length} (активная цель: {EditorUserBuildSettings.activeBuildTarget}).");
         }
     }
 }

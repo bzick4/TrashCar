@@ -85,6 +85,39 @@
       document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
       document.addEventListener("dblclick", function (e) { e.preventDefault(); });
 
+      // Safari: AudioContext до первого жеста в suspended — Unity AudioSource.Play() молчит,
+      // в Chrome/Telegram обычно играет. По первому click/touch/keydown пробуждаем аудио.
+      (function () {
+        function unlockAudio() {
+          try {
+            var AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            var ctx = new AC();
+            var ping = function () {
+              try {
+                var buf = ctx.createBuffer(1, 1, 22050);
+                var src = ctx.createBufferSource();
+                src.buffer = buf;
+                src.connect(ctx.destination);
+                src.start(0);
+              } catch (e) { }
+            };
+            if (ctx.state === "suspended" && ctx.resume) ctx.resume().then(ping, ping);
+            else ping();
+            setTimeout(function () { try { ctx.close(); } catch (e) { } }, 300);
+          } catch (e) { }
+          window.junkAudioUnlocked = true;
+          document.removeEventListener("pointerdown", unlockAudio, true);
+          document.removeEventListener("touchend", unlockAudio, true);
+          document.removeEventListener("click", unlockAudio, true);
+          document.removeEventListener("keydown", unlockAudio, true);
+        }
+        document.addEventListener("pointerdown", unlockAudio, true);
+        document.addEventListener("touchend", unlockAudio, true);
+        document.addEventListener("click", unlockAudio, true);
+        document.addEventListener("keydown", unlockAudio, true);
+      })();
+
       var mobile = /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
       var script = document.createElement("script");
       script.src = "Build/{{{ LOADER_FILENAME }}}";

@@ -82,6 +82,7 @@ namespace JunkRace
         List<AudioClip> worldTracks;
         int worldIndex = -1;
         bool inOpenWorld;
+        int silentPlayAttempts;   // Play() без звука (Safari до жеста) — пробуем, а не уходим на следующий трек
 
         /// <summary>Все треки без повторов, по папкам и по имени: номер в плейлисте = позиция в этом списке.</summary>
         List<AudioClip> AllTracks()
@@ -151,10 +152,26 @@ namespace JunkRace
 
         void TickPlayback()
         {
-            if (pending != null) CheckPending();
+            if (pending != null)
+            {
+                CheckPending();
+            }
+            else if (active.clip != null && !active.isPlaying && Time.unscaledTime >= playbackGraceUntil)
+            {
+                // Safari: Play() до первого жеста может не стартовать — повторяем, не меняя трек.
+                // После клика по странице AudioContext просыпается и Play() берёт.
+                active.Play();
+                silentPlayAttempts++;
+                playbackGraceUntil = Time.unscaledTime + 0.5f;
+                if (silentPlayAttempts > 40)   // ~20 с тишины — трек/загрузка бракованные
+                {
+                    silentPlayAttempts = 0;
+                    SkipFailed(active.clip);
+                    PlayNext();
+                }
+            }
             else if (Time.unscaledTime >= retryAt && (active.clip == null
-                     || (active.isPlaying ? active.time >= active.clip.length - FadeTime
-                                          : Time.unscaledTime >= playbackGraceUntil)))
+                     || (active.isPlaying && active.time >= active.clip.length - FadeTime)))
                 PlayNext();
 
             float dt = Time.unscaledDeltaTime;
@@ -302,6 +319,7 @@ namespace JunkRace
 #endif
             active.clip = clip;
             playbackGraceUntil = Time.unscaledTime + RetryDelay;
+            silentPlayAttempts = 0;
             if (clip != null) active.Play();
             if (clip != null) ShowNowPlaying(clip);
         }
