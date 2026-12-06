@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace JunkRace
@@ -145,6 +146,9 @@ namespace JunkRace
                 prop.transform.position = new Vector3(gate.x + p.x, prop.transform.position.y, gate.z + p.y);
             }
 
+            BuildDevCar(gate, new Vector2(-4f, -19f), "Доска для сёрфинга", "Велосипедное колесо");
+            BuildDevCar(gate, new Vector2(4f, -19f), "Строительный ковш", "Колесо квадроцикла");
+
             // Виды деталей по порядку категорий, внутри — по имени.
             var kinds = new SortedDictionary<string, List<Part>>(System.StringComparer.Ordinal);
             foreach (var part in Sorted(Object.FindObjectsByType<Part>(FindObjectsSortMode.None)))
@@ -215,6 +219,43 @@ namespace JunkRace
             Physics.SyncTransforms();
             if (Object.FindFirstObjectByType<DevRoomLabels>() == null)
                 new GameObject("Тест-комната: подписи").AddComponent<DevRoomLabels>();
+        }
+
+        static void BuildDevCar(Vector3 gate, Vector2 spot, string hullName, string wheelName)
+        {
+            var loose = Sorted(Object.FindObjectsByType<Part>(FindObjectsSortMode.None)).Where(IsLoose).ToArray();
+            var hull = loose.FirstOrDefault(part => part.DisplayName == hullName);
+            var frame = loose.OfType<ChassisFrame>().FirstOrDefault(candidate => candidate.CanInstall(hull));
+            var wheels = loose.OfType<WheelPart>().Where(wheel => wheel.DisplayName == wheelName).Take(4).ToArray();
+            var steering = loose.FirstOrDefault(part => part.NativeSlot == SlotType.Steering && part.DisplayName == "Руль");
+            var engine = loose.OfType<EnginePart>().FirstOrDefault(part => part.DisplayName == "Мотор газонокосилки");
+            if (frame == null || wheels.Length != 4 || steering == null || engine == null)
+            {
+                Debug.LogWarning($"[JunkRace] Тест-комната: не хватает деталей для сборки «{hullName}».");
+                return;
+            }
+
+            Put(hull, gate, spot);
+            var car = frame.GetComponent<Vehicle>();
+            if (!frame.TryInstall(hull, car) || frame.InstalledBody != hull) return;
+
+            var wheelPoints = frame.GetComponentsInChildren<AttachPoint>()
+                .Where(point => point.Owner == frame && point.Slot == SlotType.Wheel &&
+                                !ChassisConfig.Bare(point.name).StartsWith("Wheel_Middle", System.StringComparison.Ordinal))
+                .ToArray();
+            var hullPoints = hull.GetComponentsInChildren<AttachPoint>();
+            if (wheelPoints.Length != wheels.Length)
+            {
+                Debug.LogWarning($"[JunkRace] Тест-комната: у «{hullName}» ожидалось четыре крайних крепления колёс.");
+                return;
+            }
+            for (int i = 0; i < wheels.Length; i++)
+                car.Attach(wheels[i], wheelPoints[i]);
+            car.Attach(steering, hullPoints.FirstOrDefault(point => point.Slot == SlotType.Steering));
+            car.Attach(engine, hullPoints.FirstOrDefault(point => point.Slot == SlotType.Engine));
+#if UNITY_EDITOR
+            car.MakeevTrial = new MakeevArcadePhysics();
+#endif
         }
 
         static void Put(Part part, Vector3 gate, Vector2 spot)

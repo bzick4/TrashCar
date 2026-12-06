@@ -22,7 +22,8 @@ MonoBehaviour:
   - {fileID: 2800000, guid: 0e102cbdb345b412ca0167a6193f1726, type: 3}
   - {fileID: 2800000, guid: 92c3b6c3fc0b14e1a8b9a8da174bc3d7, type: 3}
   - {fileID: 2800000, guid: 3a19dd88ced8947eca20e4232ed30db9, type: 3}
-  Yard: {fileID: 2800000, guid: e1da149c45e69448cb6d8e575b639fec, type: 3}
+  Yard: {fileID: 2800000, guid: c9a1187c1daa4ff2a68076072962c6e4, type: 3}
+  YardRoad: {fileID: 2800000, guid: 07fbeb32b5eb44b38e4e071932254d43, type: 3}
   YardFence: {fileID: 919132149155446097, guid: 3d3ab9f5aa9244f17a661f586a80446e, type: 3}
   YardArch: {fileID: 919132149155446097, guid: c697b6e2fbe83421091703145bd6ae87, type: 3}
   Forest:
@@ -63,6 +64,7 @@ MonoBehaviour:
   DesertRock: {fileID: 919132149155446097, guid: f12386b8291314194b790740610c6424, type: 3}
   DesertCliff: {fileID: 919132149155446097, guid: 62a2bf39b42d54c9e8acd91721cd4ddd, type: 3}
   WoodenJumpRamp: {fileID: 919132149155446097, guid: ae578abdbf5594513b9e923f928712d2, type: 3}
+  DesertJumpRamp: {fileID: 919132149155446097, guid: 5b4e896f65e9743f2bc7308a24fad2e2, type: 3}
   DesertWash: {fileID: 919132149155446097, guid: 99d69024c3eec488bb312da43efd237c, type: 3}
   WinterBoulder: {fileID: 919132149155446097, guid: 8f7cb449cb9f344af9c051366eabb79c, type: 3}
   WinterCliff: {fileID: 919132149155446097, guid: b7754399cd18e471796aa577d3e04de2, type: 3}

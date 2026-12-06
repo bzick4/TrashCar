@@ -15,13 +15,13 @@ MonoBehaviour:
   hullDisplayName: "\u0428\u043A\u0430\u0444"
   vehicleClass: 0
   chassisModel: cabinet_hauler
-  wheelFrontLeft: {x: -0.75, y: 0.29600036, z: 1.0949999}
-  wheelFrontRight: {x: 0.75, y: 0.29600036, z: 1.0949999}
-  wheelRearLeft: {x: -0.785, y: 0.35199964, z: -1.0950001}
-  wheelRearRight: {x: 0.785, y: 0.35199964, z: -1.0950001}
+  wheelFrontLeft: {x: -0.5197136, y: 0.18999994, z: 0.6840002}
+  wheelFrontRight: {x: 0.5197136, y: 0.18999994, z: 0.6840002}
+  wheelRearLeft: {x: -0.5197136, y: 0.18999994, z: -0.6840001}
+  wheelRearRight: {x: 0.5197136, y: 0.18999994, z: -0.6840001}
   wheelMiddleLeft: {x: 0, y: 0, z: 0}
   wheelMiddleRight: {x: 0, y: 0, z: 0}
-  bodyOffset: {x: 0, y: 1.0000001, z: 0.15999985}
+  bodyOffset: {x: 0, y: 0.88000005, z: 0}
   bodyEuler: {x: 0, y: 0, z: 0}
-  colliderCenter: {x: -0.000101447105, y: 1.0189937, z: 0.07128763}
-  colliderSize: {x: 1.567179, y: 1.6217959, z: 2.7433443}
+  colliderCenter: {x: 0, y: 0.19999999, z: 0.000000059604645}
+  colliderSize: {x: 1.1057736, y: 0.1600001, z: 1.8000003}

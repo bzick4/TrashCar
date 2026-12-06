@@ -186,23 +186,41 @@ namespace JunkRace
             if (footFallTime > FootFallDelay) ResetOnFoot();
         }
 
-        /// <summary>Поставить игрока на ближайшую дорогу (от последнего места, где он твёрдо стоял).</summary>
+        /// <summary>
+        /// Поставить игрока на дорогу. С текущей точки — по центру полотна (с воды/обрыва — сразу
+        /// на дорогу, не на склон). lastSafeFoot — только запас: он может быть на берегу у воды.
+        /// </summary>
         void ResetOnFoot()
         {
             footFallTime = 0f;
             var route = RouteMap.Current;
-            Vector3 from = hasSafeFoot ? lastSafeFoot : transform.position;
-            Vector3 to;
+            Vector3 to = transform.position;
             Vector3 fwd = transform.forward;
-            if (route != null && route.ResetPose(from, 2f, 1.5f, out var pos, out var f)) { to = pos + Vector3.up * 1.2f; fwd = f; }
-            else if (hasSafeFoot) to = lastSafeFoot + Vector3.up * 0.5f;
-            else if (OpenWorldIsland.Active != null)
+            bool placed = false;
+            Vector3 pos = default;
+            Vector3 f = default;
+
+            if (route != null)
+            {
+                bool wet = WaterZone.TryGetDepth(transform.position + Vector3.up * 0.2f, out _);
+                // С воды/падения — центр дороги от текущей позиции; иначе можно «вернуться» на берег.
+                if (wet || footBelowRoad || transform.position.y < FootFallY)
+                    placed = route.ResetPose(transform.position, 6f, 1.5f, out pos, out f, center: true);
+                if (!placed)
+                    placed = route.ResetPose(hasSafeFoot ? lastSafeFoot : transform.position, 3f, 1.5f, out pos, out f, center: true);
+                if (placed) { to = pos + Vector3.up * 1.5f; fwd = f; }
+            }
+
+            if (!placed && hasSafeFoot)
+                to = lastSafeFoot + Vector3.up * 0.5f;
+            else if (!placed && OpenWorldIsland.Active != null)
             {
                 knockback = Vector3.zero;
                 SpawnInOpenWorld(OpenWorldIsland.Active.Layout.MainYardOrigin);
                 return;
             }
-            else return;
+            else if (!placed) return;
+
             verticalVelocity = 0f;
             knockback = Vector3.zero;
             Teleport(to);

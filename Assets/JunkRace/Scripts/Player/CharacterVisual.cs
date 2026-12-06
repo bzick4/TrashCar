@@ -36,6 +36,7 @@ namespace JunkRace
 
         public static readonly Color DefaultColor = new Color(0.78f, 0.78f, 0.76f);
         SkinnedMeshRenderer skin;
+        Matrix4x4 modelToSkin;
         readonly SkinnedMeshRenderer[] clothes = new SkinnedMeshRenderer[3];
         ushort outfit;
 
@@ -92,6 +93,7 @@ namespace JunkRace
                 if (clothes[i] != null)
                 {
                     clothes[i].enabled = false;
+                    Destroy(clothes[i].sharedMesh);
                     Destroy(clothes[i].gameObject);
                     clothes[i] = null;
                 }
@@ -100,32 +102,48 @@ namespace JunkRace
             outfit = appearance;
         }
 
+        void OnDestroy()
+        {
+            foreach (var garment in clothes)
+                if (garment != null) Destroy(garment.sharedMesh);
+        }
+
         SkinnedMeshRenderer FitGarment(Wardrobe.Item item)
         {
             var asset = Wardrobe.Model(item);
             var source = asset != null ? asset.GetComponentInChildren<SkinnedMeshRenderer>() : null;
-            if (source == null) return null;
-            var bonesByName = new System.Collections.Generic.Dictionary<string, Transform>();
-            foreach (var bone in skin.bones)
-                if (bone != null) bonesByName[bone.name] = bone;
+            if (source == null || source.sharedMesh == null || skin.sharedMesh == null) return null;
+            var skinBones = skin.bones;
+            var skinBindposes = skin.sharedMesh.bindposes;
+            var bonesByName = new System.Collections.Generic.Dictionary<string, int>();
+            for (int i = 0; i < skinBones.Length; i++)
+                if (skinBones[i] != null) bonesByName[skinBones[i].name] = i;
 
             var sourceBones = source.bones;
             var fittedBones = new Transform[sourceBones.Length];
+            var bindposes = source.sharedMesh.bindposes;
+            // FBX character and garments use different mesh units. Rebind through their common model space.
+            var garmentToSkin = modelToSkin * asset.transform.worldToLocalMatrix * source.transform.localToWorldMatrix;
             for (int i = 0; i < sourceBones.Length; i++)
             {
                 if (sourceBones[i] == null) continue;
-                if (!bonesByName.TryGetValue(sourceBones[i].name, out fittedBones[i])) return null;
+                if (!bonesByName.TryGetValue(sourceBones[i].name, out int index) ||
+                    i >= bindposes.Length || index >= skinBindposes.Length) return null;
+                fittedBones[i] = skinBones[index];
+                bindposes[i] = skinBindposes[index] * garmentToSkin;
             }
 
+            var mesh = Instantiate(source.sharedMesh);
+            mesh.bindposes = bindposes;
             var node = new GameObject(item.Model);
             node.layer = skin.gameObject.layer;
             node.transform.SetParent(skin.transform, false);
             var renderer = node.AddComponent<SkinnedMeshRenderer>();
-            renderer.sharedMesh = source.sharedMesh;
+            renderer.sharedMesh = mesh;
             renderer.sharedMaterials = source.sharedMaterials;
             renderer.bones = fittedBones;
             renderer.rootBone = source.rootBone != null && bonesByName.TryGetValue(source.rootBone.name, out var boneRoot)
-                ? boneRoot : skin.rootBone;
+                ? skinBones[boneRoot] : skin.rootBone;
             renderer.localBounds = source.localBounds;
             renderer.updateWhenOffscreen = skin.updateWhenOffscreen;
             return renderer;
@@ -349,6 +367,8 @@ namespace JunkRace
             var smr = inst.GetComponentInChildren<SkinnedMeshRenderer>();
             if (hips == null || armL == null || armR == null || foreL == null || foreR == null || upL == null || upR == null
                 || legL == null || legR == null || smr == null) { Destroy(inst); return false; }
+            var cv = root.GetComponent<CharacterVisual>();
+            cv.modelToSkin = smr.transform.worldToLocalMatrix * inst.transform.localToWorldMatrix;
 
             // Рост и «на земле»: масштаб по высоте (ширина у T-позы обманчива).
             Bounds b = RootBounds(inst, root);
@@ -399,7 +419,7 @@ namespace JunkRace
             var neutral = new Material[smr.sharedMaterials.Length];
             System.Array.Fill(neutral, mat);
             smr.sharedMaterials = neutral;
-            root.GetComponent<CharacterVisual>().skin = smr;
+            cv.skin = smr;
             smr.updateWhenOffscreen = true;   // кости уехали из исходной иерархии — рамку считаем по ним
             smr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             return true;

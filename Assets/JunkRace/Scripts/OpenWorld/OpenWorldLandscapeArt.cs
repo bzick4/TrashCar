@@ -7,6 +7,7 @@ namespace JunkRace
         public Texture2D[] Grounds;
         public Texture2D[] Roads;
         public Texture2D Yard;
+        public Texture2D YardRoad;
         public GameObject YardFence;
         public GameObject YardArch;
         public GameObject[] Forest;
@@ -35,6 +36,7 @@ namespace JunkRace
         public GameObject DesertCliff;
         public GameObject DesertWash;
         public GameObject WoodenJumpRamp;
+        public GameObject DesertJumpRamp;
         public GameObject WinterBoulder;
         public GameObject WinterCliff;
         public GameObject[] ForestFloor;

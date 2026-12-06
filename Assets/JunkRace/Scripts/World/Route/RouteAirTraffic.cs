@@ -16,6 +16,10 @@ namespace JunkRace
         const float FlybyHeight = 6.6f;
         const float FlybyApproach = 155f;
         const float HighSpeed = 105f;
+        const float IslandPassHalfLength = 100f;
+        const float IslandPassSpeed = 44f;
+        const float IslandPassClearance = 5f;
+        const float IslandRegularFlightHeight = 55f;
 
         sealed class Zone
         {
@@ -40,6 +44,9 @@ namespace JunkRace
         double startTime;
         bool networked;
         int seed;
+        OpenWorldIsland island;
+        System.Random islandRandom;
+        bool islandSmoke;
 
         internal static void Build(Transform parent, RouteMap map, List<RoutePath> reversed, int seed)
         {
@@ -49,6 +56,17 @@ namespace JunkRace
             traffic.networked = GameSession.Mode != GameMode.Solo;
             traffic.seed = seed;
             traffic.BuildZones(map, reversed);
+        }
+
+        internal static void BuildOpenWorld(OpenWorldIsland island, int seed)
+        {
+            var root = new GameObject("Воздушное движение острова");
+            root.transform.SetParent(island.transform, false);
+            var traffic = root.AddComponent<RouteAirTraffic>();
+            traffic.island = island;
+            traffic.seed = seed;
+            traffic.islandRandom = new System.Random(seed ^ 0x2B36);
+            traffic.BuildZones(null, null);
         }
 
         void BuildZones(RouteMap map, List<RoutePath> reversed)
@@ -72,12 +90,24 @@ namespace JunkRace
             var shipMaterial = Paint(modelShader, ship.texture);
             var linerMaterial = Paint(modelShader, airliner.texture);
 
-            float far = map.Start.Pos.z;
             routeMap = map;
-            reversedPaths = new HashSet<RoutePath>(reversed);
-            redPlane = Aircraft(plane.model, planeMaterial, "Низкий самолёт", 27f, reverse: true);
+            redPlane = Aircraft(plane.model, planeMaterial, "Низкий самолёт", island != null ? 14f : 27f, reverse: true);
             redSmoke = Trail("Дымка самолёта", smokeMaterial, new Color(0.78f, 0.8f, 0.85f), 0.38f, 0.8f, 2.6f);
             airship = Aircraft(ship.model, shipMaterial, "Дирижабль", 80f);
+            if (island != null)
+            {
+                airshipCenter = island.Layout.MainYardOrigin;
+                zones.Add(new Zone
+                {
+                    center = airshipCenter + Vector3.up * 35f,
+                    airliner = Aircraft(airliner.model, linerMaterial, "Белый пассажирский самолёт", 34f),
+                    contrail = Trail("След лайнера", smokeMaterial, new Color(0.98f, 0.98f, 1f), 0.73f, 0.9f, 5.5f)
+                });
+                nextFlybyCheck = NextIslandFlightDelay();
+                return;
+            }
+            float far = map.Start.Pos.z;
+            reversedPaths = new HashSet<RoutePath>(reversed);
             var route = new List<RouteSample>();
             foreach (var path in map.Paths)
             {
@@ -173,6 +203,14 @@ namespace JunkRace
 
         void LateUpdate()
         {
+            if (island != null)
+            {
+                var islandNet = NetworkManager.Singleton;
+                double skyClock = islandNet != null && islandNet.IsListening
+                    ? islandNet.ServerTime.Time : Time.timeAsDouble - startTime;
+                Animate(skyClock, (float)(Time.timeAsDouble - startTime));
+                return;
+            }
             var timer = RaceTimer.Instance;
             float raceElapsed = timer != null && timer.Phase == MatchPhase.Race ? timer.Elapsed : -1f;
             if (!networked)
@@ -199,7 +237,97 @@ namespace JunkRace
                     HighSpeed, 1450f, 14f, 15f);
             }
 
-            UpdateFlyby(raceElapsed);
+            if (island != null) UpdateIslandFlight(raceElapsed);
+            else UpdateFlyby(raceElapsed);
+        }
+
+        void UpdateIslandFlight(float elapsed)
+        {
+            if (elapsed >= nextFlybyCheck)
+            {
+                nextFlybyCheck = elapsed + NextIslandFlightDelay();
+                flybyActive = PlanIslandFlight();
+                if (flybyActive) flybyStart = elapsed;
+            }
+            if (flybyActive)
+                Fly(redPlane, redSmoke, flybyCenter, flybyHeading, elapsed - flybyStart,
+                    IslandPassSpeed, IslandPassHalfLength, 7f, islandSmoke ? 8f : 0f);
+            else
+            {
+                if (redPlane.gameObject.activeSelf) redPlane.gameObject.SetActive(false);
+                redSmoke.enabled = false;
+            }
+        }
+
+        float NextIslandFlightDelay() => 300f + (float)islandRandom.NextDouble() * 300f;
+
+        bool PlanIslandFlight()
+        {
+            // Равномерный выбор среди видимых этому клиенту участников, включая локального игрока.
+            IAvatar target = null;
+            int count = 0;
+            foreach (var avatar in World.All())
+                if (avatar.HoldPoint != null && islandRandom.Next(++count) == 0) target = avatar;
+            if (target == null) return false;
+
+            island.PruneFlightObstacles();
+            var observer = target.Driving != null ? target.Driving.transform : target.HoldPoint;
+            bool overPlayer = islandRandom.NextDouble() < 0.30;
+            var position = observer.position;
+            // Под крышей тоннеля выбираем обычный облёт вместо снижения к игроку.
+            if (island.FlightObstacleHeight(position) > position.y + 3f) overPlayer = false;
+            var forward = Vector3.ProjectOnPlane(observer.forward, Vector3.up).normalized;
+            if (forward.sqrMagnitude < 0.01f) forward = Vector3.forward;
+            float targetHeight = position.y + 9f;
+            if (overPlayer && target.Driving != null && target.Driving.Body != null)
+            {
+                Vector3 velocity = Vector3.ProjectOnPlane(target.Driving.Body.linearVelocity, Vector3.up);
+                position += Vector3.ClampMagnitude(velocity, 24f) * (IslandPassHalfLength / IslandPassSpeed);
+            }
+            for (int attempt = 0; overPlayer && attempt < 4; attempt++)
+            {
+                var heading = Quaternion.Euler(0f, attempt * 45f + (islandRandom.Next(2) == 0 ? 0f : 180f), 0f) * forward;
+                var across = Vector3.Cross(Vector3.up, heading);
+                float safeHeight = IslandFlightHeight(position, heading, across);
+                if (safeHeight > targetHeight + 2f) continue;
+                flybyCenter = new Vector3(position.x, Mathf.Max(safeHeight, targetHeight), position.z);
+                flybyHeading = heading;
+                islandSmoke = true;
+                return true;
+            }
+
+            // Для обычного рейса предпочитаем открытый коридор с меньшим перепадом высот.
+            float bestRelief = float.PositiveInfinity;
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                var heading = Quaternion.Euler(0f, attempt * 45f, 0f) * forward;
+                var across = Vector3.Cross(Vector3.up, heading);
+                var center = observer.position + across * (115f + 25f * (attempt % 3));
+                float ground = island.GroundPoint(new Vector2(center.x, center.z)).y;
+                float safeHeight = IslandFlightHeight(center, heading, across);
+                float relief = safeHeight - ground;
+                if (relief >= bestRelief) continue;
+                bestRelief = relief;
+                center.y = Mathf.Max(safeHeight, ground + IslandRegularFlightHeight);
+                flybyCenter = center;
+                flybyHeading = heading;
+            }
+            islandSmoke = false;
+            return true;
+        }
+
+        float IslandFlightHeight(Vector3 center, Vector3 heading, Vector3 across)
+        {
+            float height = float.NegativeInfinity;
+            // Проверяем также запас за носом и хвостом, включая старт дымового следа.
+            const int last = (int)IslandPassHalfLength + 12;
+            for (int along = -last; along <= last; along += 4)
+            {
+                var point = center + heading * along;
+                for (int lane = -1; lane <= 1; lane++)
+                    height = Mathf.Max(height, island.FlightObstacleHeight(point + across * (lane * 7f)));
+            }
+            return height + IslandPassClearance;
         }
 
         void UpdateFlyby(float raceElapsed)

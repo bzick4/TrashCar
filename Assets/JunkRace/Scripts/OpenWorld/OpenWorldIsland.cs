@@ -91,6 +91,28 @@ namespace JunkRace
             PlaceYardHangar();
             PlaceFreeJumpRamps(world.Seed);
             PlaceScenery(world.Seed);
+            RouteAirTraffic.BuildOpenWorld(this, world.Seed);
+        }
+
+        // Декоративные горы не имеют коллайдеров. Для самолёта учитываем их видимый объём.
+        readonly List<(Transform owner, Bounds bounds)> flightObstacles = new();
+
+        void AddFlightObstacle(Transform owner, Bounds bounds) => flightObstacles.Add((owner, bounds));
+
+        internal void PruneFlightObstacles() => flightObstacles.RemoveAll(item => item.owner == null);
+
+        internal float FlightObstacleHeight(Vector3 position)
+        {
+            float top = GroundPoint(new Vector2(position.x, position.z)).y;
+            foreach (var (owner, bounds) in flightObstacles)
+            {
+                if (owner == null || !owner.gameObject.activeInHierarchy) continue;
+                const float margin = 10f;
+                if (Mathf.Abs(position.x - bounds.center.x) <= bounds.extents.x + margin &&
+                    Mathf.Abs(position.z - bounds.center.z) <= bounds.extents.z + margin)
+                    top = Mathf.Max(top, bounds.max.y);
+            }
+            return top;
         }
 
         public static (float grip, float drag) WheelContact(RaycastHit hit)
@@ -130,7 +152,7 @@ namespace JunkRace
             var roads = new Material[4];
             for (int i = 0; i < roads.Length; i++)
                 roads[i] = LandscapeMaterial(_Art != null ? _Art.Roads[i] : null, new Color(0.43f, 0.34f, 0.25f));
-            if (roads[1].mainTexture != null) roads[1].color = new Color(0.87f, 0.84f, 0.80f);
+            var yardRoad = _Art != null && _Art.YardRoad != null ? LandscapeMaterial(_Art.YardRoad, Color.white) : null;
             var shoulders = new Material[roads.Length];
             var layers = _Terrain.terrainData.terrainLayers;
             for (int i = 0; i < shoulders.Length; i++)
@@ -143,7 +165,7 @@ namespace JunkRace
             {
                 if (points.Count < 2) return;
                 MakeStrip(label, points, width, roads[0], biomeMaterials: roads,
-                    startDirection: startDirection, endDirection: endDirection);
+                    startDirection: startDirection, endDirection: endDirection, yardApproach: yardRoad);
                 MakeRoadShoulders(points, width, shoulders, layers, startDirection, endDirection);
             }
 
@@ -408,20 +430,25 @@ namespace JunkRace
             if (model == null) return;
 
             var groups = new Dictionary<Material, List<CombineInstance>>();
-            // Импортированная секция имеет ширину 3.16 м и высоту 1.96 м, ось X идёт вдоль забора.
-            const float sectionWidth = 3.16f, sectionHeight = 1.96f;
+            var renderers = model.GetComponentsInChildren<MeshRenderer>();
+            if (renderers.Length == 0) return;
+            Bounds modelBounds = renderers[0].bounds;
+            foreach (var renderer in renderers) modelBounds.Encapsulate(renderer.bounds);
+            float sectionWidth = Mathf.Max(0.01f, modelBounds.size.x);
+            float sectionHeight = Mathf.Max(0.01f, modelBounds.size.y);
             int count = Mathf.CeilToInt(length / sectionWidth);
             float step = length / count;
             var rotation = Quaternion.LookRotation(normal);
             Vector3 along = rotation * Vector3.right;
-            foreach (var renderer in model.GetComponentsInChildren<MeshRenderer>())
+            foreach (var renderer in renderers)
             {
                 var filter = renderer.GetComponent<MeshFilter>();
                 if (filter == null || filter.sharedMesh == null) continue;
                 var mesh = filter.sharedMesh;
                 var materials = renderer.sharedMaterials;
                 // Матрица включает импортированный поворот корня FBX.
-                Matrix4x4 local = renderer.localToWorldMatrix;
+                Matrix4x4 local = Matrix4x4.Translate(-new Vector3(modelBounds.center.x, modelBounds.min.y, modelBounds.center.z))
+                    * renderer.localToWorldMatrix;
                 for (int submesh = 0; submesh < Mathf.Min(mesh.subMeshCount, materials.Length); submesh++)
                 {
                     Material material = materials[submesh];
@@ -827,19 +854,20 @@ namespace JunkRace
         }
 
         public void MakeStrip(string label, List<Vector3> points, float halfWidth, Material material, bool collision = true, Material[] biomeMaterials = null, bool visible = true,
-            Vector2 startDirection = default, Vector2 endDirection = default)
+            Vector2 startDirection = default, Vector2 endDirection = default, Material yardApproach = null)
         {
             var vertices = new Vector3[points.Count * 2];
             var uv = new Vector2[vertices.Length];
             var triangles = new int[(points.Count - 1) * 6];
+            const float textureTile = 9f;
             float along = 0f;
             for (int i = 0; i < points.Count; i++)
             {
                 vertices[i * 2] = StripEdge(points, i, -halfWidth, startDirection, endDirection);
                 vertices[i * 2 + 1] = StripEdge(points, i, halfWidth, startDirection, endDirection);
                 if (i > 0) along += Vector3.Distance(points[i - 1], points[i]);
-                uv[i * 2] = new Vector2(0f, along / 9f);
-                uv[i * 2 + 1] = new Vector2(1f, along / 9f);
+                uv[i * 2] = new Vector2(0f, along / textureTile);
+                uv[i * 2 + 1] = new Vector2(1f, along / textureTile);
                 if (i == points.Count - 1) continue;
                 int v = i * 2, t = i * 6;
                 triangles[t] = v;
@@ -853,16 +881,31 @@ namespace JunkRace
             if (biomeMaterials == null) mesh.triangles = triangles;
             else
             {
-                var sections = new List<int>[biomeMaterials.Length];
+                bool hasYardApproach = yardApproach != null && (startDirection != Vector2.zero || endDirection != Vector2.zero);
+                int yardSubmesh = biomeMaterials.Length;
+                var sections = new List<int>[yardSubmesh + (hasYardApproach ? 1 : 0)];
                 for (int i = 0; i < sections.Length; i++) sections[i] = new List<int>();
                 for (int i = 0; i < points.Count - 1; i++)
                 {
                     Vector3 center = (points[i] + points[i + 1]) * 0.5f;
-                    var section = sections[(int)Layout.Biome(new Vector2(center.x, center.z)) - 1];
+                    const float yardApproachLength = 24f;
+                    var at = new Vector2(center.x, center.z);
+                    float distance = (uv[i * 2].y + uv[(i + 1) * 2].y) * (textureTile * 0.5f);
+                    bool useYardRoad = hasYardApproach &&
+                        ((startDirection != Vector2.zero && distance <= yardApproachLength) ||
+                         (endDirection != Vector2.zero && along - distance <= yardApproachLength));
+                    var section = sections[useYardRoad ? yardSubmesh : (int)Layout.Biome(at) - 1];
                     for (int j = 0; j < 6; j++) section.Add(triangles[i * 6 + j]);
                 }
                 mesh.subMeshCount = sections.Length;
                 for (int i = 0; i < sections.Length; i++) mesh.SetTriangles(sections[i], i);
+                if (hasYardApproach)
+                {
+                    var materials = new Material[sections.Length];
+                    System.Array.Copy(biomeMaterials, materials, yardSubmesh);
+                    materials[yardSubmesh] = yardApproach;
+                    biomeMaterials = materials;
+                }
             }
             mesh.RecalculateNormals();
             var node = new GameObject(label);
@@ -905,7 +948,7 @@ namespace JunkRace
                     smoothness = 0f,
                     metallic = 0f,
                     maskMapTexture = _MatteGroundMask,
-                    diffuseRemapMax = biome == 1 ? new Vector4(0.75f, 0.76f, 0.78f, 1f) : Vector4.one,
+                    diffuseRemapMax = Vector4.one,
                 });
             var texture = Own(new Texture2D(1, 1));
             texture.SetPixel(0, 0, color);

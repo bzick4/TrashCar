@@ -154,6 +154,7 @@ namespace JunkRace
             root.transform.SetParent(transform, false);
             root.AddComponent<MeshFilter>().sharedMesh = mesh;
             root.AddComponent<MeshCollider>().sharedMesh = mesh;
+            AddFlightObstacle(root.transform, mesh.bounds);
             var biome = Layout.Biome(road[(first + last) / 2]);
             root.AddComponent<MeshRenderer>().sharedMaterials = new[]
             {

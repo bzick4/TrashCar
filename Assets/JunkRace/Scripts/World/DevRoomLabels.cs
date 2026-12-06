@@ -1,6 +1,9 @@
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
 using System.Collections.Generic;
 using UnityEngine;
+#if UNITY_EDITOR
+using UnityEngine.InputSystem;
+#endif
 
 namespace JunkRace
 {
@@ -13,6 +16,30 @@ namespace JunkRace
         float nextScan;
         UiPainter paint;   // через UGUI: IMGUI в Linear выбеливал цвета
         static readonly UiPainter.Style Style = new UiPainter.Style(15, Color.white, TextAnchor.MiddleCenter, true, false);
+#if UNITY_EDITOR
+        InputAction togglePhysics;
+
+        void OnEnable()
+        {
+            MakeevArcadePhysics.Enabled = true;
+            togglePhysics = new InputAction(binding: "<Keyboard>/f8");
+            togglePhysics.performed += TogglePhysics;
+            togglePhysics.Enable();
+        }
+
+        void OnDisable()
+        {
+            togglePhysics?.Dispose();
+            togglePhysics = null;
+        }
+
+        static void TogglePhysics(InputAction.CallbackContext context)
+        {
+            if (GameSession.IsDevRoom && !InGameMenu.IsOpen)
+                MakeevArcadePhysics.Enabled = !MakeevArcadePhysics.Enabled;
+        }
+
+#endif
 
         void RefreshParts()
         {
@@ -35,6 +62,10 @@ namespace JunkRace
         void DrawLabels()
         {
             if (!GameSession.IsDevRoom || InGameMenu.IsOpen) return;
+#if UNITY_EDITOR
+            string physics = MakeevArcadePhysics.Enabled ? "ArcadeCarPhysics" : "JunkRace";
+            paint.Label(new Rect(Screen.width - 300f, 16f, 285f, 28f), $"F8 · Физика: {physics}", Style);
+#endif
             RefreshParts();
             var cam = Camera.main;
             if (cam == null) return;

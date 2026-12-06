@@ -70,9 +70,19 @@ namespace JunkRace
         Volume nitroVolume;
         MotionBlur nitroBlur;
         bool restorePostProcessing;
+        Material nitroRadial;   // Hidden/JunkRace/NitroRadialBlur — шлейф от центра, как в GTA
 
         void SetNitroBlur(float bonus)
         {
+            // Радиальное размытие (Resources/JR_NitroRadial): сила 0…~0.09 по NitroBonus.
+            if (nitroRadial == null) nitroRadial = Resources.Load<Material>("JR_NitroRadial");
+            if (nitroRadial != null && nitroRadial.HasProperty("_Strength"))
+            {
+                // bonus 0.15…0.25 → 0.045…0.075 — мягкий GTA-шный шлейф, не «каша».
+                nitroRadial.SetFloat("_Strength", bonus > 0f ? Mathf.Clamp01(bonus * 0.3f) : 0f);
+            }
+
+            // Лёгкий URP MotionBlur — доворот камеры на руле; основной эффект — радиальный выше.
             if (bonus <= 0f)
             {
                 if (nitroVolume != null && nitroVolume.enabled)
@@ -92,6 +102,9 @@ namespace JunkRace
                 nitroVolume.enabled = false;
                 nitroVolume.sharedProfile = ScriptableObject.CreateInstance<VolumeProfile>();
                 nitroBlur = nitroVolume.sharedProfile.Add<MotionBlur>();
+                nitroBlur.mode.Override(MotionBlurMode.CameraOnly);
+                nitroBlur.quality.Override(TouchControls.TouchMode ? MotionBlurQuality.Low : MotionBlurQuality.Medium);
+                nitroBlur.clamp.Override(0.06f);
             }
 
             if (!nitroVolume.enabled)
@@ -100,7 +113,8 @@ namespace JunkRace
                 nitroCamera.renderPostProcessing = true;
                 nitroVolume.enabled = true;
             }
-            nitroBlur.intensity.Override(bonus * 2f);
+            // Основной «скоростной» вид — радиальный шейдер; камерный blur только слегка помогает.
+            nitroBlur.intensity.Override(Mathf.Clamp01(bonus * 1.2f));
         }
 
         void LateUpdate()

@@ -152,7 +152,7 @@ namespace JunkRace
                 new(at.x, ground + 2.6f, at.y),
             };
             Vector3 takeoff = run[^1];
-            bool authoredRamp = name == "Пустынный каньон" && island.PlaceJumpRamp(run[1], takeoff, 9f);
+            bool authoredRamp = name == "Пустынный каньон" && island.PlaceJumpRamp(run[1], takeoff, 9f, desert: true);
             if (authoredRamp) run.RemoveAt(run.Count - 1);
             island.MakeStrip($"{name} · разгон", run, 4.5f, material);
 

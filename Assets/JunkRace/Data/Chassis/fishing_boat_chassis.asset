@@ -15,13 +15,13 @@ MonoBehaviour:
   hullDisplayName: "\u0420\u044B\u0431\u0430\u0446\u043A\u0430\u044F \u043B\u043E\u0434\u043A\u0430"
   vehicleClass: 2
   chassisModel: fishing_boat_chassis
-  wheelFrontLeft: {x: -0.543, y: 0.06500006, z: 0.60999995}
-  wheelFrontRight: {x: 0.543, y: 0.06500006, z: 0.60999995}
-  wheelRearLeft: {x: -0.613, y: 0.06499988, z: -0.94}
-  wheelRearRight: {x: 0.613, y: 0.06499988, z: -0.94}
+  wheelFrontLeft: {x: -0.543, y: 0.065000236, z: 0.61}
+  wheelFrontRight: {x: 0.543, y: 0.065000236, z: 0.61}
+  wheelRearLeft: {x: -0.613, y: 0.06499964, z: -0.94}
+  wheelRearRight: {x: 0.613, y: 0.06499964, z: -0.94}
   wheelMiddleLeft: {x: 0, y: 0, z: 0}
   wheelMiddleRight: {x: 0, y: 0, z: 0}
-  bodyOffset: {x: 0, y: 0.85079724, z: 0}
+  bodyOffset: {x: 0, y: 0.8507974, z: 0}
   bodyEuler: {x: 0, y: 0, z: 0}
-  colliderCenter: {x: 0.000000059604645, y: 0.16464853, z: 0.13244188}
-  colliderSize: {x: 1.4360001, y: 0.27229738, z: 2.6540904}
+  colliderCenter: {x: 0, y: 0.16464849, z: 0.13244188}
+  colliderSize: {x: 1.4359999, y: 0.27229786, z: 2.6540906}

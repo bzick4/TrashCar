@@ -303,6 +303,14 @@ namespace JunkRace
             wheelSteerAngle = steers ? Input.Steer * AsWheelMaxSteerAngle * vehicle.SteerQuality : 0f;
 
             float radius = AsWheelRadius, suspension = AsWheelSuspension;
+#if UNITY_EDITOR
+            var trial = MakeevArcadePhysics.Enabled ? vehicle.MakeevTrial : null;
+            Vector3 trialMount = trial != null ? car.InverseTransformPoint(transform.position) : default;
+            if (trial != null && steers)
+                wheelSteerAngle = trial.Steer(wheelSteerAngle, Mathf.Abs(Vector3.Dot(body.linearVelocity, car.forward)), trialMount);
+            bool wasGrounded = wheelCastValid && wheelGrounded;
+            float previousDistance = wheelHit.distance;
+#endif
             if (!GroundCast(transform.position, -up, radius + suspension, out var hit))
             {
                 wheelCastValid = true;
@@ -350,12 +358,36 @@ namespace JunkRace
             // Прикладываем над местом крепления, а не в точке касания: луч идёт вдоль наклонённой оси,
             // и при задранном носе точка касания убегает вперёд — получался рычаг, ставивший машину на дыбы.
             Vector3 mount = transform.position;
-            body.AddForceAtPosition(hit.normal * springForce, mount);
 
             // Тормоз: без водителя машина стоит на ручнике; с водителем без газа на малой скорости
             // тоже держится (не ползёт). На скорости без газа катится по инерции.
             bool noThrottle = Mathf.Abs(vehicle.Input.Throttle) < 0.05f;
             bool brake = !vehicle.HasDriver || (noThrottle && Mathf.Abs(fwdSpeed) < 1.5f);
+#if UNITY_EDITOR
+            if (trial != null)
+            {
+                // Use suspension travel between hits for damping and apply tire forces near the contact patch.
+                float travel = Mathf.Clamp(compression, 0f, suspension);
+                float travelRate = wasGrounded
+                    ? (travel - Mathf.Clamp(radius + suspension - previousDistance, 0f, suspension)) / dt
+                    : -Vector3.Dot(vel, up);
+                float normalLoad = Mathf.Max(0f, travel * spring + travelRate * damper)
+                    * Mathf.Clamp01(Vector3.Dot(hit.normal, up));
+                body.AddForceAtPosition(up * normalLoad, mount);
+                float lateralGrip = Mathf.Clamp01(AsWheelGrip / 900f) * (handbrake ? HandbrakeSideGrip : 1f);
+                float sideForce = -Vector3.Dot(vel, right) * share * 0.5f / dt * lateralGrip;
+                bool braking = !noThrottle && Mathf.Abs(fwdSpeed) > 2f && fwdSpeed * vehicle.Input.Throttle < 0f;
+                float rolling = brake || braking || handbrake ? share * 0.5f / dt : AsWheelRollingResistance * surfaceDrag;
+                float longitudinal = -fwdSpeed * rolling + (braking ? 0f : drive);
+                Vector3 tireForce = Vector3.ClampMagnitude(right * sideForce + fwd * longitudinal,
+                    normalLoad * TireFriction * surfaceGrip);
+                body.AddForceAtPosition(tireForce, trial.TireForcePoint(body, mount, hit.point));
+                trial.RecordContact(trialMount, mount, travel / Mathf.Max(0.01f, suspension));
+                wheelSpin += fwdSpeed / Mathf.Max(radius, 0.05f) * Mathf.Rad2Deg * dt;
+                return;
+            }
+#endif
+            body.AddForceAtPosition(hit.normal * springForce, mount);
             float kSide = Mathf.Min(AsWheelGrip * surfaceGrip * (handbrake ? HandbrakeSideGrip : 1f), maxDamping);
             float kRoll = Mathf.Min(AsWheelRollingResistance * surfaceDrag + (brake ? AsWheelGrip : handbrake ? AsWheelGrip * HandbrakeLock : 0f), maxDamping);
 

@@ -15,13 +15,13 @@ MonoBehaviour:
   hullDisplayName: "\u0412\u0430\u043D\u043D\u0430"
   vehicleClass: 0
   chassisModel: bathtub_buggy
-  wheelFrontLeft: {x: -0.57, y: 0.23600042, z: 1.1199999}
-  wheelFrontRight: {x: 0.57, y: 0.23600042, z: 1.1199999}
-  wheelRearLeft: {x: -0.665, y: 0.3819996, z: -1.1200001}
-  wheelRearRight: {x: 0.665, y: 0.3819996, z: -1.1200001}
+  wheelFrontLeft: {x: -0.7285, y: 0.18999985, z: 0.77756524}
+  wheelFrontRight: {x: 0.7285, y: 0.18999985, z: 0.77756524}
+  wheelRearLeft: {x: -0.7285, y: 0.18999985, z: -0.77756524}
+  wheelRearRight: {x: 0.7285, y: 0.18999985, z: -0.77756524}
   wheelMiddleLeft: {x: 0, y: 0, z: 0}
   wheelMiddleRight: {x: 0, y: 0, z: 0}
-  bodyOffset: {x: 0, y: 0.34000006, z: 0.099999875}
+  bodyOffset: {x: 0, y: 0.4917273, z: 0}
   bodyEuler: {x: 0, y: 0, z: 0}
-  colliderCenter: {x: -0.00017857552, y: 0.6594445, z: 0.067026496}
-  colliderSize: {x: 1.3280232, y: 1.0209162, z: 2.8018663}
+  colliderCenter: {x: 0, y: 0.25586358, z: 0}
+  colliderSize: {x: 1.5500001, y: 0.27172744, z: 2.0462244}

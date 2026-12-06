@@ -12,7 +12,13 @@ namespace JunkRace
             const float hangarScale = 1.5f;
             var origin = Layout.MainYardOrigin + new Vector3(40f, 0.08f, -48f);
             var hangar = PlaceModel(_Art.Hangar, transform, origin, Quaternion.identity, Vector3.one * hangarScale);
-            _HangarBounds = hangar.GetComponentInChildren<MeshRenderer>().bounds;
+            var hangarRenderers = hangar.GetComponentsInChildren<MeshRenderer>();
+            if (hangarRenderers.Length > 0)
+            {
+                var bounds = hangarRenderers[0].bounds;
+                foreach (var renderer in hangarRenderers) bounds.Encapsulate(renderer.bounds);
+                _HangarBounds = bounds;
+            }
 
             var shell = new GameObject("Ангар · коллизии");
             shell.transform.SetParent(transform, false);
@@ -71,9 +77,11 @@ namespace JunkRace
 
         readonly System.Collections.Generic.List<Vector2> _FreeJumpRamps = new();
 
-        internal bool PlaceJumpRamp(Vector3 entry, Vector3 lip, float width)
+        internal bool PlaceJumpRamp(Vector3 entry, Vector3 lip, float width, bool desert = false)
         {
-            if (_Art == null || _Art.WoodenJumpRamp == null) return false;
+            if (_Art == null) return false;
+            var source = desert ? _Art.DesertJumpRamp : _Art.WoodenJumpRamp;
+            if (source == null) return false;
             Vector3 delta = lip - entry;
             Vector3 flat = Vector3.ProjectOnPlane(delta, Vector3.up);
             var heading = Quaternion.LookRotation(flat);
@@ -81,11 +89,25 @@ namespace JunkRace
             float rise = Mathf.Max(1.05f, delta.y);
             var scaledLip = new Vector3(0f, rise, flat.magnitude);
             var pitch = Quaternion.FromToRotation(scaledLip, Quaternion.Inverse(heading) * delta);
+            if (desert)
+            {
+                // FBX starts at Z=0, ends at Z=11, with the driving surface 2.25 m above the entry.
+                var desertRamp = PlaceModel(source, transform, entry, heading * pitch,
+                    new Vector3(width / 8f, rise / 2.25f, flat.magnitude / 11f));
+                foreach (var filter in desertRamp.GetComponentsInChildren<MeshFilter>())
+                {
+                    if (filter.name != "Continuous drive surface and closed roadside banks") continue;
+                    filter.gameObject.AddComponent<MeshCollider>().sharedMesh = filter.sharedMesh;
+                    return true;
+                }
+                Destroy(desertRamp);
+                return false;
+            }
             var pivot = new GameObject("Деревянный трамплин");
             pivot.transform.SetParent(transform, false);
             pivot.transform.SetPositionAndRotation(entry, heading * pitch);
 
-            var model = PlaceModel(_Art.WoodenJumpRamp, pivot.transform, entry, pivot.transform.rotation * Quaternion.Euler(0f, 180f, 0f),
+            var model = PlaceModel(source, pivot.transform, entry, pivot.transform.rotation * Quaternion.Euler(0f, 180f, 0f),
                 new Vector3(width / sourceWidth, rise / sourceRise, flat.magnitude / sourceLength));
             model.transform.localPosition = new Vector3(0f, -0.03f * rise / sourceRise, flat.magnitude * 0.5f);
 
@@ -177,8 +199,10 @@ namespace JunkRace
                     for (int side = -1; side <= 1; side += 2)
                     {
                         Vector3 offset = rotation * Vector3.right * (width * 0.5f - 0.05f) * side;
-                        PlaceModel(_Art.BridgeGuardrail, transform, start + offset, rotation,
+                        var guard = PlaceModel(_Art.BridgeGuardrail, transform, start + offset, rotation,
                             new Vector3(1f, 1f, delta.magnitude / 4f));
+                        // Модель перил — только вид (коллайдеры в PlaceModel выключены): нужна своя коробка.
+                        AddGuardrailCollider(guard);
                         if (_Art.BridgeEndPost != null && (i == 0 || i == spans - 1))
                             PlaceModel(_Art.BridgeEndPost, transform, (i == 0 ? start : finish) + offset,
                                 rotation, Vector3.one);
@@ -346,6 +370,9 @@ namespace JunkRace
                         new Vector2(center.x + x * half.x, center.z + z * half.z)).y);
             }
             prop.transform.position += Vector3.up * ((position.y - bounds.min.y - bounds.size.y * 0.045f) * scale + baseHeight - position.y);
+            if (targetHeight >= 12f)
+                AddFlightObstacle(prop.transform, new Bounds(
+                    prop.transform.position + (bounds.center - position) * scale, bounds.size * scale));
         }
 
         static GameObject PlaceModel(GameObject model, Transform parent, Vector3 position, Quaternion rotation, Vector3 scale)
@@ -366,6 +393,20 @@ namespace JunkRace
             var instance = Instantiate(model, module.transform);
             foreach (var collider in instance.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
             return module;
+        }
+
+        /// <summary>
+        /// Невидимая коробка вдоль пролёта: PlaceModel гасит коллайдеры модели,
+        /// без неё сквозь брус перил можно провалиться в воду.
+        /// Модуль уже растянут по Z (≈ length/4), поэтому локальный размер Z = 4.
+        /// </summary>
+        static void AddGuardrailCollider(GameObject module)
+        {
+            if (module == null) return;
+            var col = new GameObject("Перила · коллизия");
+            col.transform.SetParent(module.transform, false);
+            col.transform.localPosition = new Vector3(0f, 0.55f, 0f);
+            col.AddComponent<BoxCollider>().size = new Vector3(0.28f, 1.15f, 4f);
         }
     }
 }

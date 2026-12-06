@@ -63,6 +63,9 @@ namespace JunkRace.EditorTools
             if (fogMat != null)
                 foreach (var path in RendererPaths) EnsureFogFeature(path, fogMat);
 
+            // Радиальное размытие нитро (GTA-шный шлейф) — тот же паттерн Full Screen Pass.
+            NitroBlurBuilder.Install();
+
             // Объект атмосферы в сцене.
             var atmo = Object.FindFirstObjectByType<StylizedAtmosphere>();
             if (atmo == null) atmo = new GameObject("Атмосфера").AddComponent<StylizedAtmosphere>();

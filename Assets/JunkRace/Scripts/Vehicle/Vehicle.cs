@@ -611,9 +611,21 @@ namespace JunkRace
             const float maxGap = 0.6f, maxSink = 0.35f, clearance = 0.005f;
             Vector3 axis = Vector3.down;
             float gap = 0f;
-            // Боковина висит на борту нижним краем — её только придвигаем к корпусу, по высоте не трогаем.
+            // Боковина висит на борту нижним краем — по высоте не трогаем, только прижимаем к корпусу.
             bool side = point.Slot == SlotType.Side;
-            if (side || !HullShape.Gap(hullPts, b, axis, out gap) || gap > maxGap || gap < -maxSink)
+            if (side)
+            {
+                // Прижим по нормали точки (наружу = +Z): Gap меряем вглубь корпуса (−Z),
+                // иначе HullShape по «главной оси» брал X/Z и рама оставалась с зазором.
+                Vector3 outward = frame.forward;
+                outward.y = 0f;
+                if (outward.sqrMagnitude < 1e-6f) return true;
+                outward.Normalize();
+                if (!HullShape.Gap(hullPts, b, -outward, out gap) || gap > maxGap || gap < -maxSink) return true;
+                part.transform.position -= outward * (gap - clearance);   // gap > 0 — вдвигаем в корпус
+                return true;
+            }
+            if (!HullShape.Gap(hullPts, b, axis, out gap) || gap > maxGap || gap < -maxSink)
             {
                 // Под деталью корпуса нет — тянемся к нему вбок, по главной оси от детали к центру корпуса.
                 Vector3 to = frame.InverseTransformPoint(owner.transform.position) - b.center;
@@ -699,9 +711,15 @@ namespace JunkRace
             if (route != null)
             {
                 Vector3 start = Body.position;
-                if ((start.y < fallResetY || !route.OnRoad(start, ShortcutTolerance)) && hasSafePosition) start = lastSafePosition;
+                bool wet = WaterZone.TryGetDepth(start + Vector3.up * 0.3f, out _);
+                bool deep = start.y < fallResetY;
+                // С воды/обрыва — от текущей точки по центру дороги. lastSafePosition у берега
+                // может быть на склоне: от него «возврат» снова вываливался в воду.
+                if (!wet && !deep && !route.OnRoad(start, ShortcutTolerance) && hasSafePosition)
+                    start = lastSafePosition;
                 float back = center ? Mathf.Max(resetBack, 12f) : resetBack;
-                if (route.ResetPose(start, back, ResetMargin, out Vector3 rp, out Vector3 rf, center))
+                bool toCenter = center || wet || deep;
+                if (route.ResetPose(start, back, ResetMargin, out Vector3 rp, out Vector3 rf, toCenter))
                 {
                     // Высота дороги известна из маршрута — не лучом (луч зацепит дерево или валун на дороге).
                     PlaceForReset(new Vector3(rp.x, rp.y + resetHeight, rp.z), rf);
@@ -709,6 +727,8 @@ namespace JunkRace
                     onRoad = true;
                     offRouteTime = 0f;
                     offRoadTime = 0f;
+                    lastSafePosition = rp;
+                    hasSafePosition = true;
                     return;
                 }
             }
@@ -724,7 +744,8 @@ namespace JunkRace
 
             // Вылетела с трассы — возвращаем внутрь ограждений; упала ниже края — от последнего места на трассе.
             Vector3 from = Body.position;
-            if (from.y < fallResetY && hasSafePosition) from = lastSafePosition;
+            if ((from.y < fallResetY || WaterZone.TryGetDepth(from + Vector3.up * 0.3f, out _)) && hasSafePosition)
+                from = lastSafePosition;
             Vector3 target = from - fwd * resetBack;
             if (track != null) target = track.Clamp(target, ResetMargin);
 
@@ -818,6 +839,10 @@ namespace JunkRace
 
         // ---------------- Физика ----------------
 
+#if UNITY_EDITOR
+        internal MakeevArcadePhysics MakeevTrial { get; set; }
+#endif
+
         void FixedUpdate()
         {
             if (!Authority.IsAuthority) return;
@@ -878,7 +903,14 @@ namespace JunkRace
             // Место решает: поведение детали задаёт слот, в котором она стоит.
             // Списки по ролям собраны заранее (RecalculateMass — при каждой прикрутке/откручивании):
             // не перебираем весь хлам и не зовём пустые методы у деталей, которым нечего делать.
+#if UNITY_EDITOR
+            var trial = MakeevArcadePhysics.Enabled ? MakeevTrial : null;
+            trial?.BeginStep();
+#endif
             for (int i = 0; i < wheelParts.Count; i++) wheelParts[i].TickAsWheel(dt);
+#if UNITY_EDITOR
+            trial?.EndStep(Body, transform.up);
+#endif
             for (int i = 0; i < steeringParts.Count; i++) steeringParts[i].TickAsSteering(dt);
             for (int i = 0; i < bodyTickers.Count; i++) bodyTickers[i].Tick(dt);
 

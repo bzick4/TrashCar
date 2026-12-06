@@ -288,9 +288,7 @@ namespace JunkRace.EditorTools
             var yardGround = Slab("Земля_свалки", yard, TrackStart, 0f, new Color(0.45f, 0.42f, 0.38f));
             DressYardGround(yardGround);
             float half = TrackWidth / 2f;
-            // Забор свалки — corrugated_fence (новый), не старый yard_fence.
-            var fenceModel = ModelFitter.FindAll(RouteModelsFolder + "/Other").Find(m => m.name == "corrugated_fence")
-                ?? ModelFitter.FindAll(RouteModelsFolder + "/Yard").Find(m => m.name == "yard_fence");
+            var fenceModel = ModelFitter.FindAll(RouteModelsFolder + "/Other").Find(m => m.name == "corrugated_fence");
             if (fenceModel != null)
             {
                 // Забор из модели: коллайдеры — плиты вдоль сторон, вид — секции по ~4 м.
@@ -444,14 +442,14 @@ namespace JunkRace.EditorTools
                 so.FindProperty(field).objectReferenceValue = m;
             }
             Use("roadForest", "forest_road");
-            Use("sideForest", "forest_side");
+            Use("sideForest", "grass");
             Use("roadMountain", "mountain_road");
-            Use("sideMountain", "mountain_side");
+            Use("sideMountain", "mountain_ground");
             Use("groundGrass", "grass");
             Use("roadSnow", "snow_road");
-            Use("sideSnow", "snow_side");
+            Use("sideSnow", "snow_ground");
             Use("roadDesert", "desert_road");
-            Use("sideDesert", "desert_side");
+            Use("sideDesert", "desert_ground");
             Use("groundSnow", "snow_ground");
 
             Use("groundMountain", "mountain_ground");
@@ -814,9 +812,8 @@ namespace JunkRace.EditorTools
             Scaled(yard, new[] { 1, 1, 1, 2 }, () => MakeVacuum(yard));
 
             // Рули (2, 4, 5, 6) — первый (обычный) лежит у старта.
-            // Модели: car_steering_wheel / frisbee_steering_wheel / bicycle_handlebar (обновлённые FBX в Steering/).
             Scaled(yard, new[] { 1, 2, 2, 3 }, () => MakeSteering(yard, SteerStyle.Wheel));
-            Scaled(yard, new[] { 0, 1, 1, 1 }, () => MakeSteering(yard, SteerStyle.Frisbee));
+            Scaled(yard, new[] { 0, 1, 1, 1 }, () => MakeSteering(yard, SteerStyle.WoodenHelm));
             Scaled(yard, new[] { 0, 1, 1, 1 }, () => MakeSteering(yard, SteerStyle.Handlebar));
 
             // Борта (4, 7, 10, 14): защищают машину от разваливания, но тяжёлые.
@@ -981,7 +978,7 @@ namespace JunkRace.EditorTools
                     Prim(PrimitiveType.Cube, "Подголовник", t, new Vector3(0f, 1.0f, -0.28f), new Vector3(0.28f, 0.18f, 0.1f), fabric, false);
                     Prim(PrimitiveType.Cube, "Ремень", t, new Vector3(0.12f, 0.55f, -0.15f), new Vector3(0.06f, 0.7f, 0.02f), new Color(0.8f, 0.1f, 0.1f), false);
                     col.center = new Vector3(0f, 0.55f, -0.05f); col.size = new Vector3(0.5f, 1.1f, 0.55f);
-                    seatTop = 0.2f;
+                    seatTop = 0.27f;
                     break;
                 }
                 default:
@@ -991,18 +988,14 @@ namespace JunkRace.EditorTools
                     Prim(PrimitiveType.Cube, "Бачок", t, new Vector3(0f, 0.55f, -0.25f), new Vector3(0.42f, 0.35f, 0.16f), white, false);
                     Prim(PrimitiveType.Cube, "Сиденье", t, new Vector3(0f, 0.42f, 0.05f), new Vector3(0.4f, 0.04f, 0.5f), new Color(0.85f, 0.75f, 0.55f), false);
                     col.center = new Vector3(0f, 0.37f, -0.02f); col.size = new Vector3(0.42f, 0.74f, 0.62f);
-                    seatTop = 0.44f;
+                    seatTop = 0.46f;
                     break;
                 }
             }
             // Сидящий игрок: центр капсулы чуть выше сиденья (ноги «в кресле»).
-            // Модели кресел: office_chair / car_seat / toilet (обновленные FBX в Seat/).
-            // office_chair — как в файле (preserveFacing, иначе Attach сам его докручивает).
-            // car_seat и toilet в FBX стоят боком — доворот −90°, чтобы сидящий смотрел на руль.
+            // Все три FBX экспортированы спинкой к −Z. Сохраняем ориентацию при подгонке размера.
             string seatModel = style == SeatStyle.Office ? "office_chair" : style == SeatStyle.Car ? "car_seat" : "toilet";
-            DressPart(p, SeatFolder, seatModel, col.center, col.size,
-                      preRotation: style == SeatStyle.Office ? (Quaternion?)null : Quaternion.Euler(0f, -90f, 0f),
-                      preserveFacing: style == SeatStyle.Office);
+            DressPart(p, SeatFolder, seatModel, col.center, col.size, preserveFacing: true);
             var sit = new GameObject("SitPoint").transform;
             sit.SetParent(t, false);
             sit.localPosition = new Vector3(0f, seatTop + 0.4f, 0f);
@@ -1683,7 +1676,7 @@ namespace JunkRace.EditorTools
                 // Точный масштаб 1: позиции точек конфигурации = пустые узлы FBX.
                 var inst = (GameObject)PrefabUtility.InstantiatePrefab(model, holder.transform);
                 inst.transform.localPosition = Vector3.zero;
-                inst.transform.localRotation = model.transform.localRotation;
+                inst.transform.localRotation = ChassisModelRotation(cfg.chassisModel) * model.transform.localRotation;
                 inst.transform.localScale = Vector3.one;
                 foreach (var c in inst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
                 foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
@@ -1736,9 +1729,8 @@ namespace JunkRace.EditorTools
                 ("Шкаф", "cabinet_hauler", "cabinet_hauler"),
                 ("Надувной фламинго", "flamingo_roadster", "flamingo_roadster"),
                 ("Доска для сёрфинга", "surfboard_racer", "surfboard_racer"),
-                // Плоские корпуса — то же шасси, что и дверь (door_flatbed).
-                ("Паллет", "door_flatbed", "pallet_flat"),
-                ("Стол", "door_flatbed", "table_flat"),
+                ("Паллет", "pallet_frame", "pallet_flat"),
+                ("Стол", "table_frame", "table_flat"),
                 // Новые корпуса и их рамы (обновлённые FBX).
                 ("Строительный ковш", "construction_skip_chassis", "construction_skip_chassis"),
                 ("Рыбацкая лодка", "fishing_boat_chassis", "fishing_boat_chassis"),
@@ -1761,30 +1753,34 @@ namespace JunkRace.EditorTools
                 }
                 cfg.hullDisplayName = specs[i].hull;
                 cfg.chassisModel = specs[i].model;
-                float hullDepth = specs[i].file switch
+                // Расстояние от дна кузова до его pivot в координатах DressHull.
+                float hullBottomToPivot = specs[i].file switch
                 {
-                    "cart_frame_low" => 0.85f,
+                    "bathtub_buggy" => 0.10f,
+                    "sofa_kart" => 0.44f,
+                    "cabinet_hauler" => WardrobeDepth,
+                    "flamingo_roadster" => 0.375f,
+                    "pallet_flat" => 0.20f,
+                    "table_flat" => 0.06f,
+                    "cart_frame_low" => 0.425f,
                     "fishing_boat_chassis" => 0.55f,
-                    "construction_skip_chassis" => 1.0f,
+                    "construction_skip_chassis" => 0.55f,
                     _ => 0f,
                 };
-                if (hullDepth > 0f)
+                if (hullBottomToPivot > 0f)
                 {
                     cfg.wheelFrontLeft = cfg.wheelFrontRight = Vector3.zero;
                     cfg.wheelRearLeft = cfg.wheelRearRight = Vector3.zero;
                 }
                 CaptureWheelPointsFromFbx(cfg, $"Assets/Prefab/Car/Chassis/{specs[i].model}.fbx");
-                // Метка Body на раме совпадает с дном шкафа, а pivot шкафа — на дверцах.
-                if (specs[i].file == "cabinet_hauler")
-                    cfg.bodyOffset += Vector3.up * WardrobeDepth;
                 cfg.vehicleClass = specs[i].file switch
                 {
                     "door_flatbed" or "surfboard_racer" or "pallet_flat" or "flamingo_roadster" or "cart_frame_low" => VehicleClass.Light,
                     "construction_skip_chassis" or "fishing_boat_chassis" => VehicleClass.Heavy,
                     _ => VehicleClass.Medium,
                 };
-                if (hullDepth > 0f)
-                    FitNewChassis(cfg, hullDepth, specs[i].file == "construction_skip_chassis");
+                if (hullBottomToPivot > 0f)
+                    FitNewChassis(cfg, hullBottomToPivot, specs[i].file == "construction_skip_chassis");
                 EditorUtility.SetDirty(cfg);
                 result[i] = cfg;
             }
@@ -1792,15 +1788,15 @@ namespace JunkRace.EditorTools
             return result;
         }
 
-        static void FitNewChassis(ChassisConfig cfg, float hullDepth, bool sixWheels)
+        static void FitNewChassis(ChassisConfig cfg, float hullBottomToPivot, bool sixWheels)
         {
             // Если FBX не содержит всех меток, опора корпуса и недостающие крепления
             // считаются по границам уже ориентированной модели.
             Vector3 center = cfg.colliderCenter;
             Vector3 half = cfg.colliderSize * 0.5f;
-            cfg.bodyOffset = new Vector3(0f, center.y + half.y + hullDepth, 0f);
-            float x = half.x * 0.84f;
-            float y = center.y - half.y + 0.07f;
+            cfg.bodyOffset = new Vector3(0f, center.y + half.y + hullBottomToPivot, 0f);
+            float x = half.x * 0.94f;
+            float y = Mathf.Min(center.y, center.y - half.y + 0.07f);
             var front = new Vector3(x, y, center.z + half.z * 0.76f);
             var rear = new Vector3(x, y, center.z - half.z * 0.76f);
             if (cfg.wheelFrontRight == Vector3.zero) cfg.wheelFrontRight = front;
@@ -1812,6 +1808,9 @@ namespace JunkRace.EditorTools
             cfg.wheelMiddleRight = sixWheels ? new Vector3(x, y, center.z) : Vector3.zero;
         }
 
+        static Quaternion ChassisModelRotation(string model) =>
+            model is "cabinet_hauler" or "sofa_kart" ? Quaternion.Euler(0f, 90f, 0f) : Quaternion.identity;
+
         /// <summary>Считать пустые узлы колёс и Body из FBX (координаты Unity после импорта).</summary>
         static void CaptureWheelPointsFromFbx(ChassisConfig cfg, string fbxPath)
         {
@@ -1820,6 +1819,7 @@ namespace JunkRace.EditorTools
             var inst = Object.Instantiate(go);
             try
             {
+                inst.transform.rotation = ChassisModelRotation(cfg.chassisModel) * inst.transform.rotation;
                 // Имена узлов в новых FBX: "Wheel bracket Front L" и т.п. Собираем кандидатов,
                 // затем разбираем по именам, а безымянные («Wheel bracket.003») — по позиции.
                 var brackets = new List<Transform>();
@@ -2113,7 +2113,7 @@ namespace JunkRace.EditorTools
                       Quaternion.Euler(0f, 0f, 180f) * Quaternion.Euler(90f, 0f, 0f));
         }
 
-        enum SteerStyle { Wheel, Frisbee, Handlebar }
+        enum SteerStyle { Wheel, WoodenHelm, Handlebar }
         const string SteeringFolder = "Steering", SideFolder = "Side", SeatFolder = "Seat", EngineFolder = "Engine", SpecialFolder = "Special";
 
         static void MakeSteering(Transform parent, SteerStyle style)
@@ -2124,10 +2124,10 @@ namespace JunkRace.EditorTools
             Vector3 modelSize;
             switch (style)
             {
-                case SteerStyle.Frisbee:
-                    name = "Фрисби"; desc = "Летающая тарелка вместо руля. Крутится весело, держится слабо.";
-                    mass = 2f; breakImpulse = 250f; quality = 0.6f; yaw = 1f; turn = 60f; hint = "Крутить двумя руками"; 
-                    steerModel = "frisbee_steering_wheel"; modelSize = new Vector3(0.55f, 0.07f, 0.55f);
+                case SteerStyle.WoodenHelm:
+                    name = "Деревянный штурвал"; desc = "Лёгкий штурвал из досок. Поворачивает мягко и держится слабо.";
+                    mass = 2f; breakImpulse = 250f; quality = 0.6f; yaw = 1f; turn = 60f; hint = "Крутить двумя руками";
+                    steerModel = "wooden_helm"; modelSize = new Vector3(0.55f, 0.10f, 0.55f);
                     break;
                 case SteerStyle.Handlebar:
                     name = "Руль от велосипеда"; desc = "Узкий, как у мотоцикла. Машина поворачивает резко.";
@@ -2190,10 +2190,10 @@ namespace JunkRace.EditorTools
             {
                 case ArmorStyle.CarDoor:
                     name = "Дверь от машины"; desc = "Настоящая, с ручкой. Тяжёлая и крепкая: прикрывает лучше всех.";
-                    mass = 22f; breakImpulse = 2500f; protection = 0.25f; drag = 0.08f; size = new Vector3(1.1f, 0.7f, 0.08f); model = "car_door"; break;
+                    mass = 22f; breakImpulse = 2500f; protection = 0.25f; drag = 0.08f; size = new Vector3(1.1f, 0.7f, 0.08f); model = "car_door_worn"; break;
                 default:
                     name = "Оконная рама"; desc = "Деревянная, без стекла. Лёгкая, ветер свистит насквозь — почти не тормозит.";
-                    mass = 9f; breakImpulse = 1200f; protection = 0.12f; drag = 0.02f; size = new Vector3(1.0f, 0.8f, 0.06f); model = "WindowReplacement_Palette"; break;
+                    mass = 9f; breakImpulse = 1200f; protection = 0.12f; drag = 0.02f; size = new Vector3(1.0f, 0.8f, 0.06f); model = "window_frame_worn"; break;
             }
             var p = MakePart<ArmorPart>(name, PartCategory.Armor, parent, RandomYardPos(), mass, breakImpulse, 0f, desc, drag);
             var t = p.transform;
