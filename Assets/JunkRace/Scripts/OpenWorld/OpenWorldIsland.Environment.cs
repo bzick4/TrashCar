@@ -258,7 +258,7 @@ namespace JunkRace
                     if (forestOnly && biome != RaceBiome.Forest) continue;
                     var trees = biome == RaceBiome.Snow ? _Art.Snow : _Art.Forest;
                     if ((biome != RaceBiome.Forest && biome != RaceBiome.Snow) || trees == null || trees.Length == 0 ||
-                        Layout.MainYardDistance(p) < 145f || NearRoadTunnel(p, 30f) ||
+                        Layout.MainYardDistance(p) < (Layout.RevisedCorridors ? 90f : 145f) || NearRoadTunnel(p, 30f) ||
                         Layout.RoadDistance(p, out _) < 26f || Layout.RailClearance(p) < 26f ||
                         Mathf.Abs(p.y - Layout.RiverZ(p.x)) < 38f ||
                         (p - Layout.LakeCenter).sqrMagnitude < 115f * 115f ||
@@ -268,7 +268,7 @@ namespace JunkRace
                     var uv = (p + Vector2.one * IslandLayout.HalfSize) / (IslandLayout.HalfSize * 2f);
                     float slope = _Terrain.terrainData.GetSteepness(uv.x, uv.y);
                     float grove = Mathf.PerlinNoise(p.x * 0.012f + (_ScenerySeed & 1023), p.y * 0.012f);
-                    if (position.y < IslandLayout.LakeLevel + 2f || slope > 43f || grove < 0.28f) continue;
+                    if (position.y < IslandLayout.LakeLevel + 2f || slope > 43f || grove < (Layout.RevisedCorridors ? 0.42f : 0.28f)) continue;
                     PlaceEnvironmentProp(trees[random.Next(trees.Length)], parent, position,
                         random.Next(360), Mathf.Lerp(4.5f, 10f, (float)random.NextDouble()), _TreeDecorLayer, treeCollision: true);
                 }
@@ -386,6 +386,18 @@ namespace JunkRace
             }
             prop.transform.position += Vector3.up * ((position.y - bounds.min.y - bounds.size.y * 0.045f) * scale + baseHeight - position.y);
             var placedBounds = new Bounds(prop.transform.position + (bounds.center - position) * scale, bounds.size * scale);
+            if (Layout.RevisedCorridors && rockCollision && targetHeight >= 8f)
+            {
+                // Test the scaled footprint, not just the model pivot.
+                var center = new Vector2(placedBounds.center.x, placedBounds.center.z);
+                var extent = new Vector2(placedBounds.extents.x, placedBounds.extents.z);
+                if (Layout.RoadDistance(center, out _) < extent.magnitude + 8f)
+                {
+                    prop.SetActive(false);
+                    Destroy(prop);
+                    return;
+                }
+            }
             if (targetHeight >= 12f) AddFlightObstacle(prop.transform, placedBounds);
             if (treeCollision || rockCollision)
                 AddSceneryCollider(parent, placedBounds, treeCollision, prop.transform.position);

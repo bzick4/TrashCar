@@ -4,27 +4,94 @@ using UnityEngine.Rendering;
 
 namespace JunkRace
 {
-    /// <summary>
-    /// Правило v7 (и все Natural-миры): низкая трава по зелёному (лесному) биому.
-    /// Крупные природные пятна плотности; вблизи — пучки одним мешем на чанк без коллизий,
-    /// вдали — цвет земли (Toon Terrain / Grounds). Без объекта на каждую травинку.
-    /// </summary>
     sealed partial class OpenWorldIsland
     {
         Material _GrassMaterial;
+        Material _DenseGrassMaterial;
+        const float DenseGrassTileSize = 24f;
+        readonly Dictionary<long, MeshFilter> _DenseGrassChunks = new();
+        readonly List<long> _DenseGrassToRemove = new();
+        readonly Dictionary<long, MeshFilter> _GrassChunks = new();
 
-        void PlaceBiomeGrass(Transform parent, int cx, int cz)
+        void StreamGrass(Vector2 center)
         {
-            if (Layout == null || !Layout.Natural || _Terrain == null) return;
+            StreamDenseGrass(center);
+            foreach (var (key, root) in _SceneryChunks)
+            {
+                Unpack(key, out int cx, out int cz);
+                float distance = (ChunkCenter(cx, cz) - center).sqrMagnitude;
+                if (!_GrassChunks.ContainsKey(key) && distance < 475f * 475f)
+                    _GrassChunks.Add(key, PlaceBiomeGrass(root.transform, cx, cz, SceneryChunkSize, 144, dense: false));
+                else if (distance > 530f * 530f) RemoveGrass(key);
+            }
+        }
 
-            float x0 = cx * SceneryChunkSize, z0 = cz * SceneryChunkSize;
+        void StreamDenseGrass(Vector2 center)
+        {
+            float load = TouchControls.TouchMode ? 75f : 94f;
+            float unload = load + 16f;
+            int minX = Mathf.FloorToInt((center.x - load) / DenseGrassTileSize);
+            int maxX = Mathf.FloorToInt((center.x + load) / DenseGrassTileSize);
+            int minZ = Mathf.FloorToInt((center.y - load) / DenseGrassTileSize);
+            int maxZ = Mathf.FloorToInt((center.y + load) / DenseGrassTileSize);
+            for (int z = minZ; z <= maxZ; z++)
+            for (int x = minX; x <= maxX; x++)
+            {
+                long key = ChunkKey(x, z);
+                if (_DenseGrassChunks.ContainsKey(key) || DistanceSquared(x, z) > load * load) continue;
+                _DenseGrassChunks.Add(key, PlaceBiomeGrass(transform, x, z, DenseGrassTileSize, 58, dense: true));
+            }
+
+            _DenseGrassToRemove.Clear();
+            foreach (long key in _DenseGrassChunks.Keys)
+            {
+                Unpack(key, out int x, out int z);
+                if (DistanceSquared(x, z) > unload * unload) _DenseGrassToRemove.Add(key);
+            }
+            foreach (long key in _DenseGrassToRemove) RemoveGrass(key, _DenseGrassChunks);
+
+            float DistanceSquared(int x, int z) =>
+                (new Vector2((x + 0.5f) * DenseGrassTileSize, (z + 0.5f) * DenseGrassTileSize) - center).sqrMagnitude;
+        }
+
+        void RemoveGrass(long key) => RemoveGrass(key, _GrassChunks);
+
+        void RemoveGrass(long key, Dictionary<long, MeshFilter> chunks)
+        {
+            if (!chunks.Remove(key, out var filter) || filter == null) return;
+            Destroy(filter.sharedMesh);
+            Destroy(filter.gameObject);
+        }
+        readonly Vector4[] _GrassVehicles = new Vector4[4];
+        static readonly int GrassVehiclesId = Shader.PropertyToID("_GrassVehicles");
+
+        void LateUpdate()
+        {
+            if (_GrassMaterial == null && _DenseGrassMaterial == null) return;
+            int count = 0;
+            foreach (var player in World.All())
+            {
+                if (player.Driving == null || count == _GrassVehicles.Length) continue;
+                var p = player.Driving.transform.position;
+                _GrassVehicles[count++] = new Vector4(p.x, p.y, p.z, 1f);
+            }
+            while (count < _GrassVehicles.Length) _GrassVehicles[count++] = Vector4.zero;
+            if (_GrassMaterial != null) _GrassMaterial.SetVectorArray(GrassVehiclesId, _GrassVehicles);
+            if (_DenseGrassMaterial != null) _DenseGrassMaterial.SetVectorArray(GrassVehiclesId, _GrassVehicles);
+        }
+
+        MeshFilter PlaceBiomeGrass(Transform parent, int cx, int cz, float tileSize, int cells, bool dense)
+        {
+            if (Layout == null || !Layout.Natural || _Terrain == null) return null;
+
+            float x0 = cx * tileSize, z0 = cz * tileSize;
             var random = new System.Random(_ScenerySeed ^ (cx * 73856093) ^ (cz * 19349663));
-            // Сетка 16 м: не «травинка на объект», а редкие пучки в пределах чанка.
-            const int cells = 16;
-            float cell = SceneryChunkSize / cells;
+            // Размещение по сиду, с отдельной дальностью загрузки для мелкой травы.
+            float cell = tileSize / cells;
             var vertices = new List<Vector3>(1536);
             var triangles = new List<int>(2304);
-            var colors = new List<Color>(1536);
+            var colors = new List<Color32>(1536);
+            var uv0 = new List<Vector2>(1536);
 
             for (int gz = 0; gz < cells; gz++)
             for (int gx = 0; gx < cells; gx++)
@@ -33,11 +100,14 @@ namespace JunkRace
                 float pz = z0 + (gz + (float)random.NextDouble()) * cell;
                 var p = new Vector2(px, pz);
 
+                if (Layout.Biome(p) != RaceBiome.Forest) continue;
+
                 // Крупные природные пятна (~300 м) + мелкая вариация — не ровный ковёр.
                 float patch = Mathf.PerlinNoise(px * 0.0035f + (_ScenerySeed & 1023) * 0.07f,
                     pz * 0.0035f + 17.3f);
                 float fine = Mathf.PerlinNoise(px * 0.014f + 40f, pz * 0.014f - 11f);
-                float density = Mathf.SmoothStep(0.30f, 0.62f, patch) * Mathf.Lerp(0.30f, 1f, fine);
+                float patchWeight = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.25f, 0.72f, patch));
+                float density = Mathf.Lerp(0.40f, 0.92f, patchWeight) * Mathf.Lerp(0.80f, 1f, fine);
 
                 float roadDist = Layout.RoadDistance(p, out _);
                 float riverDist = Mathf.Abs(p.y - Layout.RiverZ(p.x));
@@ -45,112 +115,104 @@ namespace JunkRace
                 // Плотнее у обочин и берегов, но не на колеях/полотне.
                 if (roadDist > 5f && roadDist < 32f) density = Mathf.Min(1f, density + 0.22f);
                 if (riverDist > 9f && riverDist < 48f) density = Mathf.Min(1f, density + 0.20f);
-                if (density < 0.10f) continue;
+                // The wider cards form a continuous base across the biome.
+                // Patch noise varies only the extra close-range density and color.
+                if (dense && random.NextDouble() > density) continue;
 
                 // Не на дороге (колеи/асфальт-грунт), не на рельсе, не на свалке, не в тоннеле.
-                if (roadDist < 4.6f) continue;
+                if (roadDist < (dense ? 8f : 5.1f)) continue;
                 if (Layout.RailClearance(p) < 7f) continue;
                 if (Layout.MainYardDistance(p) < 72f) continue;
                 if (NearRoadTunnel(p, 14f)) continue;
 
                 // Не в воде и не на мокром дне.
-                if (Layout.WaterDepth(p) > 0.06f) continue;
-                if (Layout.InRiver(p) && !Layout.IsFord(p)) continue;
-                if (Layout.Biome(p) != RaceBiome.Forest) continue;
+                if (Layout.InRiver(p)) continue;
+                if (NearRegionalYard(p)) continue;
 
                 float groundY = _Terrain.SampleHeight(new Vector3(px, 0f, pz)) + HeightOrigin;
-                if (groundY < IslandLayout.LakeLevel + 0.35f) continue;
+                if (groundY < IslandLayout.SeaLevel + 0.35f) continue;
+                Vector2 fromLake = p - Layout.LakeCenter;
+                if (Mathf.Abs(fromLake.x) <= 78f && Mathf.Abs(fromLake.y) <= 78f &&
+                    groundY < IslandLayout.LakeLevel + 0.35f) continue;
                 if (riverDist < 10f && groundY < IslandLayout.RiverLevel + 0.4f) continue;
 
                 // Голые скалы: крутой склон — без травы.
                 var uv = (p + Vector2.one * IslandLayout.HalfSize) / (IslandLayout.HalfSize * 2f);
                 float steepness = _Terrain.terrainData.GetSteepness(uv.x, uv.y);
-                if (steepness > 38f) continue;
-
-                if (random.NextDouble() > density) continue;
+                if (steepness > 48f) continue;
 
                 float yaw = (float)random.NextDouble() * 360f;
                 float scale = Mathf.Lerp(0.75f, 1.35f, (float)random.NextDouble());
                 // Чуть ниже у скал, полнее на полянах.
-                float heightScale = Mathf.Lerp(0.55f, 1f, 1f - Mathf.Clamp01(steepness / 38f)) * scale;
-                AddGrassTuft(vertices, triangles, colors,
-                    new Vector3(px, groundY - 0.03f, pz), yaw, heightScale, density);
+                float heightScale = Mathf.Lerp(0.55f, 1f, 1f - Mathf.Clamp01(steepness / 48f)) * scale;
+                uint choice = unchecked((uint)(gx * 73856093 ^ gz * 19349663 ^ cx * 83492791 ^ cz * 297121507 ^ _ScenerySeed));
+                choice ^= choice >> 16;
+                uint roll = choice % 100;
+                int variant = roll < 46 ? 0 : roll < 85 ? 1 : roll < 95 ? 2 : 3;
+                AddGrassTuft(vertices, triangles, colors, uv0,
+                    new Vector3(px, groundY - 0.015f, pz), yaw, heightScale, density, variant, dense);
             }
 
-            if (triangles.Count == 0) return;
+            if (triangles.Count == 0) return null;
 
-            var mesh = Own(new Mesh { name = $"Трава {cx},{cz}" });
+            var mesh = new Mesh { name = dense ? $"Густая трава {cx},{cz}" : $"Трава {cx},{cz}" };
             if (vertices.Count > 65000) mesh.indexFormat = IndexFormat.UInt32;
             mesh.SetVertices(vertices);
             mesh.SetColors(colors);
+            mesh.SetUVs(0, uv0);
             mesh.SetTriangles(triangles, 0);
-            var normals = new Vector3[vertices.Count];
-            for (int i = 0; i < normals.Length; i++) normals[i] = Vector3.up;
-            mesh.normals = normals;
             mesh.RecalculateBounds();
+            var bounds = mesh.bounds;
+            bounds.Expand(1.5f);
+            mesh.bounds = bounds;
+            mesh.UploadMeshData(true);
 
             var go = new GameObject(mesh.name);
             go.transform.SetParent(parent, false);
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var filter = go.AddComponent<MeshFilter>();
+            filter.sharedMesh = mesh;
+
             var renderer = go.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = GrassMaterial();
+            renderer.sharedMaterial = GrassMaterial(dense);
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
-            if (_SmallDecorLayer >= 0) go.layer = _SmallDecorLayer;
+            // Each grass material fades its own distance. Small-prop culling would hide whole fields at once.
+            return filter;
         }
 
-        /// <summary>Один пучок: 3–4 треугольных «лезвия» в общем меше чанка. Без коллайдера.</summary>
-        static void AddGrassTuft(List<Vector3> vertices, List<int> triangles, List<Color> colors,
-            Vector3 foot, float yaw, float heightScale, float density)
+        static void AddGrassTuft(List<Vector3> vertices, List<int> triangles, List<Color32> colors, List<Vector2> uv,
+            Vector3 foot, float yaw, float scale, float density, int variant, bool dense)
         {
-            int blades = density > 0.55f ? 4 : 3;
-            for (int blade = 0; blade < blades; blade++)
+            float tintValue = Mathf.Lerp(1f, 0.86f, density);
+            Color32 tint = new Color(tintValue, tintValue, tintValue, variant / 3f);
+            int planes = dense ? 3 : 2;
+            for (int plane = 0; plane < planes; plane++)
             {
-                float angle = yaw * Mathf.Deg2Rad + blade * (Mathf.PI * 2f / blades) + blade * 0.37f;
-                var lean = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
-                var tangent = Vector3.Cross(Vector3.up, lean);
-                float h = (0.22f + blade * 0.05f) * heightScale;
-                float halfW = 0.055f * heightScale;
-                float spread = 0.10f * heightScale;
-
-                var baseCenter = foot + lean * (spread * 0.15f);
+                float angle = yaw * Mathf.Deg2Rad + plane * Mathf.PI / planes;
+                var half = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * ((dense ? 0.24f : 0.65f) * scale);
+                var top = Vector3.up * ((dense ? 0.39f : 0.49f) * scale);
                 int n = vertices.Count;
-                vertices.Add(baseCenter - tangent * halfW);
-                vertices.Add(baseCenter + tangent * halfW);
-                vertices.Add(foot + lean * spread + Vector3.up * h);
-                triangles.Add(n);
-                triangles.Add(n + 1);
-                triangles.Add(n + 2);
-                triangles.Add(n);
-                triangles.Add(n + 2);
-                triangles.Add(n + 1);
-
-                // Лёгкий разброс тона — матовый лесной зелёный, не глянец.
-                float shade = 0.82f + 0.18f * (blade % 2);
-                var tint = new Color(0.30f * shade, 0.46f * shade, 0.20f * shade, 1f);
-                colors.Add(tint);
-                colors.Add(tint);
-                colors.Add(new Color(0.34f * shade, 0.52f * shade, 0.22f * shade, 1f));
+                vertices.Add(foot - half); vertices.Add(foot + half);
+                vertices.Add(foot - half + top); vertices.Add(foot + half + top);
+                uv.Add(Vector2.zero); uv.Add(Vector2.right); uv.Add(Vector2.up); uv.Add(Vector2.one);
+                colors.Add(tint); colors.Add(tint); colors.Add(tint); colors.Add(tint);
+                triangles.Add(n); triangles.Add(n + 2); triangles.Add(n + 1);
+                triangles.Add(n + 1); triangles.Add(n + 2); triangles.Add(n + 3);
             }
         }
 
-        Material GrassMaterial()
+        Material GrassMaterial(bool dense)
         {
-            if (_GrassMaterial != null) return _GrassMaterial;
-            var shader = _Art != null && _Art.LitShader != null
-                ? _Art.LitShader
-                : Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-            _GrassMaterial = Own(new Material(shader)
-            {
-                name = "Трава · матовая",
-                color = new Color(0.32f, 0.48f, 0.22f, 1f),
-            });
-            SetMatteEnvironment(_GrassMaterial);
-            if (_GrassMaterial.HasProperty("_Smoothness")) _GrassMaterial.SetFloat("_Smoothness", 0f);
-            if (_GrassMaterial.HasProperty("_Metallic")) _GrassMaterial.SetFloat("_Metallic", 0f);
-            if (_GrassMaterial.HasProperty("_BaseColor"))
-                _GrassMaterial.SetColor("_BaseColor", new Color(0.32f, 0.48f, 0.22f, 1f));
-            return _GrassMaterial;
+            ref Material material = ref (dense ? ref _DenseGrassMaterial : ref _GrassMaterial);
+            if (material != null) return material;
+            var shader = Resources.Load<Shader>("Environment/MeadowGrass");
+            material = Own(new Material(shader) { name = dense ? "Трава · ближняя" : "Трава · дальняя" });
+            material.mainTexture = Resources.Load<Texture2D>("Environment/GrassTuft");
+            Vector4 fade = dense
+                ? (TouchControls.TouchMode ? new Vector4(35f, 53f, 0f, 0f) : new Vector4(44f, 69f, 0f, 0f))
+                : new Vector4(168f, 238f, 0f, 0f);
+            material.SetVector("_GrassFadeRange", fade);
+            return material;
         }
     }
 }

@@ -33,7 +33,7 @@ namespace JunkRace
             var heights = new float[HeightResolution, HeightResolution];
             for (int z = 0; z < HeightResolution; z++)
             for (int x = 0; x < HeightResolution; x++)
-                heights[z, x] = (Layout.Height(GridPoint(x, z, HeightResolution)) - HeightOrigin) / VerticalSize;
+                heights[z, x] = (Layout.TerrainHeight(GridPoint(x, z, HeightResolution)) - HeightOrigin) / VerticalSize;
             data.SetHeights(0, 0, heights);
 
             // URP Terrain читает гладкость из альфа-канала цветовой текстуры, если нет маски.
@@ -79,7 +79,7 @@ namespace JunkRace
             yardSupport.transform.SetParent(transform, false);
             yardSupport.transform.localPosition = Layout.MainYardOrigin + new Vector3(0f, -1.04f, -5f);
             yardSupport.AddComponent<BoxCollider>().size = new Vector3(124f, 2f, 136f);
-            _Terrain.heightmapPixelError = 10f;
+            _Terrain.heightmapPixelError = Layout.RevisedCorridors ? 3f : 10f;
             // То же семейство шейдеров, что и у тестовых сцен: JunkRace/Toon Terrain,
             // если на арте не задан TerrainShader. Глобальный рендерер не меняем.
             var terrainShader = _Art != null && _Art.TerrainShader != null
@@ -180,19 +180,29 @@ namespace JunkRace
                 shoulders[i] = LandscapeMaterial(layers[i].diffuseTexture, Color.white);
                 shoulders[i].color = (Color)layers[i].diffuseRemapMax;
             }
+            var junctions = Layout.RevisedCorridors ? new RoadSurfaceUnion() : null;
+            var shoulderJobs = new List<System.Action>();
+            var approaches = new List<(List<Vector3> points, float width)>();
             void BuildApproach(string label, List<Vector3> points, float width,
                 Vector2 startDirection = default, Vector2 endDirection = default)
             {
                 if (points.Count < 2) return;
                 MakeStrip(label, points, width, roads[0], biomeMaterials: roads,
-                    startDirection: startDirection, endDirection: endDirection, yardApproach: yardRoad);
-                MakeRoadShoulders(points, width, shoulders, layers, startDirection, endDirection);
+                    startDirection: startDirection, endDirection: endDirection, yardApproach: yardRoad, junctions: junctions);
+                if (junctions == null) MakeRoadShoulders(points, width, shoulders, layers, startDirection, endDirection);
+                else
+                {
+                    approaches.Add((points, width));
+                    shoulderJobs.Add(() => MakeRoadShoulders(points, width, shoulders, layers, startDirection, endDirection, junctions));
+                }
             }
 
             if (Layout.Natural)
             {
-                for (int i = 0; i < Layout.Roads.Count; i++)
+                // Publish the main strip first so side roads meet its edges.
+                for (int order = 0; order < Layout.Roads.Count; order++)
                 {
+                    int i = junctions != null && order < 2 ? 1 - order : order;
                     var road = Layout.Roads[i];
                     var points = new List<Vector3>(road.Length);
                     foreach (var p in road)
@@ -209,6 +219,12 @@ namespace JunkRace
                     }
                     BuildApproach($"Дорога острова {i + 1}", points, width, startDirection, endDirection);
                 }
+                if (junctions != null)
+                {
+                    BuildRoundedJunctions(approaches, roads, junctions);
+                    junctions.ClearGroundUnderPavement(_Terrain.terrainData, Layout);
+                }
+                foreach (var buildShoulders in shoulderJobs) buildShoulders();
             }
             else
             {
@@ -261,7 +277,7 @@ namespace JunkRace
 
             int end = fromStart ? 0 : points.Count - 1;
             Vector2 seamPoint = new Vector2(seam.x, seam.z);
-            const float roadLift = 0.025f;
+            float roadLift = Layout.RevisedCorridors ? 0.012f : 0.025f;
             points[end] = GroundPoint(seamPoint) + Vector3.up * roadLift;
             for (int i = end + direction; i >= 0 && i < points.Count; i += direction)
             {
@@ -280,6 +296,10 @@ namespace JunkRace
             bool atGate = seamDirection.sqrMagnitude > 0f;
             Vector3 forward = atGate ? new Vector3(seamDirection.x, 0f, seamDirection.y) :
                 points[Mathf.Min(sample + 1, points.Count - 1)] - points[Mathf.Max(sample - 1, 0)];
+            int last = points.Count - 1;
+            if (Layout.RevisedCorridors && (sample == 0 || sample == last) && last > 2 &&
+                (points[0] - points[last]).sqrMagnitude < 0.0001f)
+                forward = points[1] - points[last - 1];
             Vector3 edge = points[sample] + Vector3.Cross(Vector3.up, forward).normalized * offset;
             ConformAtGate(points[0], startDirection);
             ConformAtGate(points[points.Count - 1], -endDirection);
@@ -294,12 +314,12 @@ namespace JunkRace
                 edge.x -= outward.x * depth;
                 edge.z -= outward.y * depth;
                 float blend = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(12f, 38f, delta.magnitude));
-                edge.y = Mathf.Lerp(GroundPoint(new Vector2(edge.x, edge.z)).y + 0.025f, edge.y, blend);
+                edge.y = Mathf.Lerp(GroundPoint(new Vector2(edge.x, edge.z)).y + (Layout.RevisedCorridors ? 0.012f : 0.025f), edge.y, blend);
             }
         }
 
         void MakeRoadShoulders(List<Vector3> road, float halfWidth, Material[] materials, TerrainLayer[] layers,
-            Vector2 startDirection = default, Vector2 endDirection = default)
+            Vector2 startDirection = default, Vector2 endDirection = default, RoadSurfaceUnion junctions = null)
         {
             const float shoulderWidth = 5f;
             var vertices = new List<Vector3>(road.Count * 4);
@@ -318,7 +338,7 @@ namespace JunkRace
                     var midpoint = (innerA + innerB) * 0.5f;
                     var p = new Vector2(midpoint.x, midpoint.z);
                     if (Layout.InRiver(p) || Layout.RailClearance(p) < 8f ||
-                        Mathf.Abs(outerA.y - innerA.y) > 1.5f || Mathf.Abs(outerB.y - innerB.y) > 1.5f) continue;
+                        !Layout.RevisedCorridors && (Mathf.Abs(outerA.y - innerA.y) > 1.5f || Mathf.Abs(outerB.y - innerB.y) > 1.5f)) continue;
                     // Нижний край немного уходит под грунт, верхний совпадает с краем полотна.
                     outerA.y -= 0.06f;
                     outerB.y -= 0.06f;
@@ -341,6 +361,7 @@ namespace JunkRace
             mesh.SetUVs(0, uv);
             for (int i = 0; i < materials.Length; i++) mesh.SetTriangles(triangles[i], i);
             mesh.RecalculateNormals();
+            junctions?.Trim(mesh);
             var node = new GameObject(mesh.name);
             node.transform.SetParent(transform, false);
             node.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -534,11 +555,12 @@ namespace JunkRace
                     var deck = MakeBox("Пролёт моста", center, new Vector3(halfWidth * 2f + 0.35f, 0.8f, length), bridge);
                     deck.transform.rotation = Quaternion.LookRotation(forward);
                     // Дорожная лента сама держит машину, колода проходит под её криволинейным профилем.
-                    if (!rail) deck.GetComponent<Collider>().enabled = false;
+                    if (!rail || Layout.RevisedCorridors) deck.GetComponent<Collider>().enabled = false;
+                    if (rail && Layout.RevisedCorridors) deck.GetComponent<Renderer>().enabled = false;
                     var pier = MakeBox("Опора моста", new Vector3(point.x, y * 0.5f - 1f, point.y),
                         new Vector3(halfWidth * 1.6f, y + 2f, 2.4f), bridge);
                     pier.transform.rotation = deck.transform.rotation;
-                    AddBridgeArt(deck, pier, center, forward, length, halfWidth * 2f + 0.35f, rail);
+                    if (!rail || !Layout.RevisedCorridors) AddBridgeArt(deck, pier, center, forward, length, halfWidth * 2f + 0.35f, rail);
                 }
                 return;
             }
@@ -769,9 +791,11 @@ namespace JunkRace
             }
             foreach (var key in _SceneryToRemove)
             {
+                RemoveGrass(key);
                 Destroy(_SceneryChunks[key]);
                 _SceneryChunks.Remove(key);
             }
+            StreamGrass(center);
         }
 
         void LoadSceneryChunk(int cx, int cz, long key)
@@ -781,7 +805,6 @@ namespace JunkRace
             _SceneryChunks[key] = root;
             PlaceRiverStones(root.transform, cx, cz);
             PlaceForestSlopeTrees(root.transform, cx, cz);
-            PlaceBiomeGrass(root.transform, cx, cz);
 
             // Свой генератор на чанк: одинаковый seed и координаты — одинаковый лес у всех.
             var random = new System.Random(_ScenerySeed ^ (cx * 73856093) ^ (cz * 19349663));
@@ -946,7 +969,13 @@ namespace JunkRace
         }
 
         public void MakeStrip(string label, List<Vector3> points, float halfWidth, Material material, bool collision = true, Material[] biomeMaterials = null, bool visible = true,
-            Vector2 startDirection = default, Vector2 endDirection = default, Material yardApproach = null)
+            Vector2 startDirection = default, Vector2 endDirection = default, Material yardApproach = null) =>
+            MakeStrip(label, points, halfWidth, material, null, collision, biomeMaterials, visible,
+                startDirection, endDirection, yardApproach);
+
+        void MakeStrip(string label, List<Vector3> points, float halfWidth, Material material, RoadSurfaceUnion junctions, bool collision = true,
+            Material[] biomeMaterials = null, bool visible = true, Vector2 startDirection = default,
+            Vector2 endDirection = default, Material yardApproach = null)
         {
             var vertices = new Vector3[points.Count * 2];
             var uv = new Vector2[vertices.Length];
@@ -1000,6 +1029,7 @@ namespace JunkRace
                 }
             }
             mesh.RecalculateNormals();
+            junctions?.Trim(mesh);
             var node = new GameObject(label);
             node.transform.SetParent(transform, false);
             node.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -1068,6 +1098,10 @@ namespace JunkRace
         void OnDestroy()
         {
             if (Active == this) Active = null;
+            foreach (var filter in _GrassChunks.Values)
+                if (filter != null) Destroy(filter.sharedMesh);
+            foreach (var filter in _DenseGrassChunks.Values)
+                if (filter != null) Destroy(filter.sharedMesh);
             foreach (var asset in _OwnedAssets) Destroy(asset);
         }
     }

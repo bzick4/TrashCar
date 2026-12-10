@@ -9,7 +9,9 @@ namespace JunkRace
         public enum SurfaceKind { Dirt, Sand, Snow, Rock, Mud, Ice, ShallowWater, Ford }
 
         /// <summary>Текущая версия генератора (новые миры). Старые сида строятся по своей версии.</summary>
-        public const int Version = 7;
+        public const int Version = 10;
+        const int RockPassVersion = 7;
+        public bool RevisedCorridors => _Version >= 8;
         /// <summary>
         /// Порог старой раскладки/рельефа v5 (shuffle регионов, оси гор/снега).
         /// НЕ поднимать вместе с Version: сохранения с GeneratorVersion=5 обязаны
@@ -112,6 +114,7 @@ namespace JunkRace
                     BalanceBiomes();
                     PlaceMainYard(seed);
                 }
+                if (version >= LocalRoadVersion) BuildLocalRoadNetwork(seed);
             }
             else
                 for (int i = 0; i < _RegionalYardPositions.Length; i++)
@@ -227,7 +230,11 @@ namespace JunkRace
             return distorted.y >= 0f ? RaceBiome.Desert : RaceBiome.Snow;
         }
 
-        public float Height(Vector2 point)
+        public float Height(Vector2 point) => Height(point, gradeRoadBanks: false);
+
+        internal float TerrainHeight(Vector2 point) => Height(point, gradeRoadBanks: RevisedCorridors);
+
+        float Height(Vector2 point, bool gradeRoadBanks)
         {
             float radius = point.magnitude;
             Vector2 coastPoint = point - _CoastCenter;
@@ -258,6 +265,7 @@ namespace JunkRace
             if (yardDistance <= 69f) return MainYardHeight;
             height = Mathf.Lerp(MainYardHeight, height, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(69f, 160f, yardDistance)));
 
+            float roadDistanceForCut = float.PositiveInfinity;
             if (Natural)
             {
                 for (int i = 0; i < 4; i++)
@@ -267,14 +275,16 @@ namespace JunkRace
                         Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(24f, 60f, Vector2.Distance(point, yard))));
                 }
                 float roadDistance = RoadDistance(point, out var nearest, out int roadIndex, out int segmentIndex);
+                roadDistanceForCut = roadDistance;
                 // Обычные дороги — широкая подсадка полотна; серпантин —22 м;
                 // проезд в скале — узкий коридор, скальные боки не выравниваем.
                 float corridor = roadIndex >= 0 && _RoadProfiles.ContainsKey(roadIndex) ? 22f : 72f;
                 if (roadIndex >= 0 && OnRockPassRoad(roadIndex, segmentIndex))
                     corridor = 12f;
+                if (RevisedCorridors && roadIndex >= 0) corridor = Mathf.Min(corridor, 25f);
                 if (roadDistance < corridor)
                 {
-                    float desired = RoadHeightNear(nearest, roadIndex, segmentIndex) - 0.48f;
+                    float desired = RoadHeightNear(nearest, roadIndex, segmentIndex) - (RevisedCorridors ? 0.03f : 0.48f);
                     float blend = Mathf.SmoothStep(0f, 1f,
                         Mathf.InverseLerp(corridor * 0.18f, corridor, roadDistance));
                     height = Mathf.Lerp(desired, height, blend);
@@ -294,7 +304,7 @@ namespace JunkRace
                 }
             }
 
-            float railDistance = RailClearance(point);
+            float railDistance = RevisedCorridors ? MainRailClearance(point) : RailClearance(point);
             height = Mathf.Lerp(RoadElevation(RailRadius), height,
                 Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(9f, 36f, railDistance)));
 
@@ -313,6 +323,17 @@ namespace JunkRace
             height = Mathf.Lerp(LakeLevel - 5f, height,
                 Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(60f, 100f, lakeDist)));
 
+            if (RevisedCorridors)
+            {
+                // The 7.8 m Terrain grid can interpolate across its 11 m cell diagonal.
+                // Include that diagonal plus the train's lateral envelope in the flat corridor.
+                float clearance = RailClearance(point);
+                float blend = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(14f, 29f, clearance));
+                float railBed = RoadElevation(RailRadius) - 0.10f;
+                if (InRiver(point)) railBed = Mathf.Min(height, railBed);
+                height = Mathf.Lerp(height, railBed, blend);
+            }
+
             // Пол тоннеля — ПОСЛЕ реки/карьера/озера/рельса: иначе рельеф снова закрывает проход.
             if (Natural && _RockPasses.Count > 0 &&
                 IsInRockPassBore(point, out float boreH, out float boreLat, out float boreReach))
@@ -320,11 +341,19 @@ namespace JunkRace
                 float carve = 0f;
                 // Внутри ~полотна+обочина — жёстко отметка дороги; дальше плавно к скале.
                 // Даже на грубой сетке heightmap проём остаётся открытым.
-                float hard = Mathf.Max(4.5f, (boreReach - 2f) * 0.35f);
+                float hard = RevisedCorridors ? boreReach - 5f : Mathf.Max(4.5f, (boreReach - 2f) * 0.35f);
                 carve = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(boreReach, hard, boreLat));
                 height = Mathf.Lerp(height, boreH - 0.08f, carve);
             }
 
+            if (gradeRoadBanks && roadDistanceForCut < 26f)
+            {
+                // Four metres of pavement plus the diagonal of a 7.8 m heightmap cell.
+                // Keep high corners out of the pavement even when Terrain interpolates the grid.
+                float floor = RoadSurfaceHeight(point, 0.16f) - 0.12f;
+                float bank = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(16f, 26f, roadDistanceForCut));
+                height = Mathf.Lerp(Mathf.Min(height, floor), height, bank);
+            }
             return height;
         }
 

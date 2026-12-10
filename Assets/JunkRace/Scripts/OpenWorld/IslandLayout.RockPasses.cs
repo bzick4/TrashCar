@@ -44,7 +44,7 @@ namespace JunkRace
 
         void BuildRockPasses()
         {
-            if (_Version < Version) return;
+            if (_Version < RockPassVersion) return;
             BuildLowerRockPass();
             BuildUpperTunnelFork();
         }
@@ -90,7 +90,7 @@ namespace JunkRace
                 float along0 = Vector2.Dot(d0, axis0);
                 if (along0 < 0f)
                 {
-                    float dEnd = d0.magnitude;
+                    float dEnd = RevisedCorridors ? d0.sqrMagnitude : d0.magnitude;
                     if (dEnd < best)
                     {
                         best = dEnd;
@@ -105,7 +105,7 @@ namespace JunkRace
                     float along1 = Vector2.Dot(d1, axis0);
                     if (along1 > 0f)
                     {
-                        float dEnd = d1.magnitude;
+                    float dEnd = RevisedCorridors ? d1.sqrMagnitude : d1.magnitude;
                         if (dEnd < best)
                         {
                             best = dEnd;
@@ -118,8 +118,8 @@ namespace JunkRace
 
                 lateral = Mathf.Sqrt(best);
                 // Полное срезание полотна + обочина; дальше — плавно к скале.
-                reach = pass.HalfWidth + 9f;
-                float carve = pass.HalfWidth + 2.2f;
+                reach = pass.HalfWidth + (RevisedCorridors ? 18f : 9f);
+                float carve = pass.HalfWidth + (RevisedCorridors ? 13f : 2.2f);
                 if (lateral > reach) continue;
 
                 float h0, h1;
@@ -142,7 +142,7 @@ namespace JunkRace
                     b2 = pass.Path[bestI];
                 }
                 float seg = Vector2.Distance(a2, b2);
-                float t2 = seg > 1e-4f ? Mathf.Clamp01(Vector2.Distance(point, a2) / seg) : 0f;
+                float t2 = seg > 1e-4f ? Mathf.Clamp01((RevisedCorridors ? Vector2.Dot(point - a2, (b2 - a2) / seg) : Vector2.Distance(point, a2)) / seg) : 0f;
                 float axisH = Mathf.Lerp(h0, h1, t2);
                 // У оси — жёстко отметка полотна; к краю коридора — к рельефу.
                 roadHeight = Mathf.Lerp(axisH, RoadHeight(point),
@@ -197,13 +197,15 @@ namespace JunkRace
                     // Окно28–68 м: короткий проезд, выход виден.
                     int last = first + 1;
                     float length = 0f;
-                    while (last < road.Length - 2 && length < 68f)
+                    float minLength = RevisedCorridors ? 90f : 28f;
+                    float maxLength = RevisedCorridors ? 130f : 68f;
+                    while (last < road.Length - 2 && length < maxLength)
                     {
                         length += Vector2.Distance(road[last - 1], road[last]);
-                        if (length >= 28f && length <= 68f) break;
+                        if (length >= minLength && length <= maxLength) break;
                         last++;
                     }
-                    if (length < 28f || length > 68f) continue;
+                    if (length < minLength || length > maxLength) continue;
 
                     Vector2 enter = road[first], exit = road[last];
                     Vector2 axis = exit - enter;

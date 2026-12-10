@@ -69,7 +69,7 @@ namespace JunkRace
             }
 
             // v7+: серпантин по склону — высота задана по маршруту, без ручной правки сида.
-            if (_Version >= Version)
+            if (_Version >= RockPassVersion)
             {
                 BuildSwitchbackClimb();
                 // Порядок: сначала fork/порталы/возврат в сеть, потом скала и дороги (в BuildRockPasses).
@@ -129,8 +129,47 @@ namespace JunkRace
                 RingPoint(0.95f * Mathf.PI),
             };
 
+            if (RevisedCorridors)
+            {
+                AddRailBranch(FindValleyRail(0.12f, 0.48f));
+                AddRailBranch(FindValleyRail(0.58f, 0.95f));
+                return;
+            }
+
             AddRailBranch(valley);
             AddRailBranch(mountain);
+        }
+
+        Vector2[] FindValleyRail(float enter, float exit)
+        {
+            Vector2[] best = null;
+            float bestScore = float.PositiveInfinity;
+            foreach (float offset in new[] { -75f, -55f, -35f, 35f, 55f, 75f })
+            {
+                var knots = new Vector2[15];
+                float score = 0f;
+                for (int i = 0; i < knots.Length; i++)
+                {
+                    float t = i / (knots.Length - 1f);
+                    float angle = Mathf.Lerp(enter, exit, t) * Mathf.PI;
+                    var radial = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle) * 0.79f);
+                    knots[i] = RingPoint(angle) + radial * (offset * Mathf.Pow(Mathf.Sin(Mathf.PI * t), 2f));
+                    if (i == 0) continue;
+                    for (int k = 1; k <= 6; k++)
+                    {
+                        var p = Vector2.Lerp(knots[i - 1], knots[i], k / 6f);
+                        float cover = 0f;
+                        for (int side = -1; side <= 1; side++)
+                            cover = Mathf.Max(cover, Height(p + radial * (side * 5f)) - RoadElevation(RailRadius));
+                        score += cover * cover;
+                        if (MainYardDistance(p) < 94f || IsInRockPassBore(p, out _)) score += 100000f;
+                    }
+                }
+                if (score >= bestScore) continue;
+                bestScore = score;
+                best = knots;
+            }
+            return best;
         }
 
         Vector2 RingPoint(float angle)
@@ -161,6 +200,11 @@ namespace JunkRace
 
             float enter = ClosestRailDist(samples[0]);
             float exit = ClosestRailDist(samples[^1]);
+            if (RevisedCorridors)
+            {
+                samples[0] = RailPosition(enter);
+                samples[^1] = RailPosition(exit);
+            }
             var cum = new float[samples.Count];
             for (int i = 1; i < samples.Count; i++)
                 cum[i] = cum[i - 1] + Vector2.Distance(samples[i - 1], samples[i]);
@@ -173,6 +217,9 @@ namespace JunkRace
                 CumDist = cum,
                 Length = cum[^1],
             });
+
+            if (RevisedCorridors)
+                for (int i = 1; i < samples.Count; i++) IndexRailSegment(samples[i - 1], samples[i]);
 
             // Мосты ветки — тот же список, что у основного кольца (настил/опоры по одной траектории).
             for (int i = 1; i < samples.Count; i++)
@@ -489,9 +536,13 @@ namespace JunkRace
 
         internal float RoadSurfaceHeight(Vector2 point, float crown)
         {
-            float approach = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(3f, 16f, RailClearance(point)));
-            // Полотно переезда чуть выше балласта, головки рельсов остаются над дорогой.
-            return Mathf.Lerp(RoadElevation(RailRadius) + 0.09f, RoadHeight(point) + crown, approach);
+            float clearance = RailClearance(point);
+            float approach = Mathf.SmoothStep(0f, 1f,
+                Mathf.InverseLerp(RevisedCorridors ? 8f : 3f, RevisedCorridors ? 23f : 16f, clearance));
+            // Keep the road collider continuous. The ballast and both rails are
+            // visible above it, including on diagonal crossings and branch lines.
+            float crossingLevel = RevisedCorridors ? 0.025f : 0.09f;
+            return Mathf.Lerp(RoadElevation(RailRadius) + crossingLevel, RoadHeight(point) + crown, approach);
         }
 
         static float RailAngle(Vector2 point) => Mathf.Atan2(point.y / 0.79f, point.x - 35f);
@@ -499,7 +550,36 @@ namespace JunkRace
         float RailOffset(Vector2 point) =>
             new Vector2(point.x - 35f, point.y / 0.79f).magnitude - RailShape(RailAngle(point));
 
-        public float RailClearance(Vector2 point) =>
+        readonly Dictionary<Vector2Int, List<(Vector2 a, Vector2 b)>> _BranchCells = new();
+
+        void IndexRailSegment(Vector2 a, Vector2 b)
+        {
+            var min = RoadCell(Vector2.Min(a, b) - Vector2.one * 80f);
+            var max = RoadCell(Vector2.Max(a, b) + Vector2.one * 80f);
+            for (int x = min.x; x <= max.x; x++)
+            for (int z = min.y; z <= max.y; z++)
+            {
+                var key = new Vector2Int(x, z);
+                if (!_BranchCells.TryGetValue(key, out var segments)) _BranchCells.Add(key, segments = new());
+                segments.Add((a, b));
+            }
+        }
+
+        public float RailClearance(Vector2 point)
+        {
+            float main = MainRailClearance(point);
+            if (!RevisedCorridors || !_BranchCells.TryGetValue(RoadCell(point), out var segments)) return main;
+            float best = main * main;
+            foreach (var (a, b) in segments)
+            {
+                var axis = b - a;
+                float t = Mathf.Clamp01(Vector2.Dot(point - a, axis) / Mathf.Max(0.001f, axis.sqrMagnitude));
+                best = Mathf.Min(best, (a + axis * t - point).sqrMagnitude);
+            }
+            return Mathf.Sqrt(best);
+        }
+
+        float MainRailClearance(Vector2 point) =>
             Natural ? Mathf.Abs(RailOffset(point)) * 0.79f : Mathf.Abs(point.magnitude - RailRadius);
 
         public Vector2 RailPoint(int index)

@@ -2100,7 +2100,8 @@ namespace JunkRace.EditorTools
             Prim(PrimitiveType.Cube, "Лопасть2", spinner, Vector3.zero, new Vector3(0.12f, 0.8f, 0.03f), Color.white, false);
             Set(p, "thrust", 1200f);
             Set(p, "spinner", spinner);
-            DressPart(p, SpecialFolder, "desk_fan", Vector3.zero, new Vector3(0.9f, 0.9f, 0.3f));
+            DressPart(p, SpecialFolder, "desk_fan", Vector3.zero, new Vector3(0.9f, 0.9f, 0.3f),
+                Quaternion.Euler(0f, 180f, 0f));
         }
 
         static void MakeVacuum(Transform parent)

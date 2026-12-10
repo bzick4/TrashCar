@@ -41,6 +41,7 @@ namespace JunkRace
             public int BranchIndex = -1; // -1 = на кольце; >=0 = на ветке
             public float BranchDist;
             public bool Waiting;
+            public bool ExitReserved;
         }
 
         public void SetNetworkAnchor(float distance, double serverTime)
@@ -80,8 +81,11 @@ namespace JunkRace
 
             // Ветки v6: рельсы/настил/опоры — одна траектория (MakeStrip по Points).
             var branches = _Layout.RailBranches;
+            if (_Layout.RevisedCorridors)
+                BuildCurvedDeck(island, EnumerableMainRail(), sleeper);
             for (int b = 0; b < branches.Count; b++)
             {
+                if (_Layout.RevisedCorridors) BuildCurvedDeck(island, branches[b].Points, sleeper);
                 BuildBranchTrack(island, branches[b], 0f, 1.15f, 0.075f, sleeper, $"Основание ветки {b + 1}");
                 BuildBranchTrack(island, branches[b], -0.64f, 0.08f, 0.15f, steel, $"Внутренний рельс ветки {b + 1}");
                 BuildBranchTrack(island, branches[b], 0.64f, 0.08f, 0.15f, steel, $"Внешний рельс ветки {b + 1}");
@@ -206,6 +210,37 @@ namespace JunkRace
             var roof = island.MakeBox("Перекрытие тоннеля", center + Vector3.up * 4.1f,
                 new Vector3(7.8f, 1.0f, 21f), material);
             roof.transform.rotation = rotation;
+        }
+
+        Vector2[] EnumerableMainRail()
+        {
+            var points = new Vector2[IslandLayout.RailSteps + 1];
+            for (int i = 0; i < points.Length; i++) points[i] = _Layout.RailPoint(i);
+            return points;
+        }
+
+        void BuildCurvedDeck(OpenWorldIsland island, IReadOnlyList<Vector2> path, Material material)
+        {
+            var span = new List<Vector3>();
+            float height = IslandLayout.RoadElevation(IslandLayout.RailRadius);
+            for (int i = 0; i < path.Count; i++)
+            {
+                Vector2 point = path[i];
+                if (Mathf.Abs(point.y - _Layout.RiverZ(point.x)) < 30f)
+                {
+                    if (span.Count == 0 && i > 0) Append(path[i - 1]);
+                    Append(point);
+                }
+                else if (span.Count > 0)
+                {
+                    Append(point);
+                    island.MakeStrip("Криволинейный настил ж/д моста", span, 1.9f, material);
+                    span.Clear();
+                }
+            }
+            if (span.Count > 1) island.MakeStrip("Криволинейный настил ж/д моста", span, 1.9f, material);
+
+            void Append(Vector2 point) => span.Add(new Vector3(point.x, height + 0.02f, point.y));
         }
 
         void BuildTrack(OpenWorldIsland island, float offset, float width, float level, Material material, string label)
@@ -349,6 +384,18 @@ namespace JunkRace
                             train.MainDist = Mathf.Repeat(Distance + train.Phase, LoopLength);
                     }
                 }
+                else if (_Layout.RevisedCorridors)
+                {
+                    if (train.BranchDist < branch.Length - BranchClearance) continue;
+                    train.ExitReserved |= ExitFree(train, branch);
+                    train.Waiting = !train.ExitReserved;
+                    if (train.Waiting) continue;
+                    train.MainDist = Mathf.Repeat(branch.ExitDist + Mathf.Max(0f, train.BranchDist - branch.Length), LoopLength);
+                    if (train.BranchDist < branch.Length + (train.Cars.Count - 1) * Spacing) continue;
+                    train.Phase = Mathf.Repeat(train.MainDist - Distance, LoopLength);
+                    train.BranchIndex = -1;
+                    train.ExitReserved = false;
+                }
                 else
                 {
                     if (train.BranchDist >= branch.Length - BranchClearance)
@@ -397,7 +444,7 @@ namespace JunkRace
             {
                 var other = _Trains[i];
                 if (ReferenceEquals(other, self)) continue;
-                if (other.BranchIndex < 0)
+                if (other.BranchIndex < 0 || _Layout.RevisedCorridors && other.ExitReserved)
                 {
                     float d = DeltaAlong(LoopLength, other.MainDist, branch.ExitDist);
                     if (Mathf.Abs(d) < SwitchWindow) return false;
@@ -430,6 +477,13 @@ namespace JunkRace
                 if (train.BranchIndex >= 0 && along >= 0f)
                 {
                     var branch = branches[train.BranchIndex];
+                    if (_Layout.RevisedCorridors && along > branch.Length)
+                    {
+                        float exitAlong = branch.ExitDist + along - branch.Length;
+                        train.Cars[i].MovePosition(Pose(exitAlong));
+                        train.Cars[i].MoveRotation(Rotation(exitAlong));
+                        continue;
+                    }
                     if (_Layout.RailBranchPose(branch, along, out var bp, out var bt))
                     {
                         float y = IslandLayout.RoadElevation(IslandLayout.RailRadius) + 0.17f;
