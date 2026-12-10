@@ -320,7 +320,8 @@ namespace JunkRace
             wheelCastValid = true;
             wheelGrounded = true;
             wheelHit = hit;
-            vehicle.ReportGrounded();
+            // Бок для наклона камеры при посадке: X колеса в осях машины (лево −, право +).
+            vehicle.ReportGrounded(car.InverseTransformPoint(transform.position).x);
 
             Vector3 vel = body.GetPointVelocity(hit.point);
             Quaternion steerRot = Quaternion.AngleAxis(wheelSteerAngle, up);

@@ -8,10 +8,17 @@ namespace JunkRace
         const float Speed = 24f;
         const float Spacing = 5.2f;
         const float Scale = 2.6f;
+        /// <summary>Окно стрелки: м от входа/выхода, в котором поезд ждёт свободный путь.</summary>
+        const float SwitchWindow = 38f;
+        /// <summary>Запас поезда на ветке до возврата на кольцо.</summary>
+        const float BranchClearance = 14f;
+
         IslandLayout _Layout;
         float LoopLength => _Layout.RailLength;
         IReadOnlyList<float> _Crossings;
-        readonly List<Rigidbody> _Cars = new(5);
+        readonly List<Rigidbody> _Cars = new(12);
+        /// <summary>Поезда: 0 — всегда кольцо; 1 — долина; 2 — горный отрог.</summary>
+        readonly List<Train> _Trains = new(3);
         Renderer[] _Signals;
         AudioSource[] _Warnings;
         AudioClip _WarningSound, _TrainSound;
@@ -24,17 +31,35 @@ namespace JunkRace
         bool _HasNetworkPose;
         int _LastSignalTick = -1;
 
+        /// <summary>Один состав: вагоны + маршрут (0 кольцо, 1/2 ветки) + фаза вдоль пути.</summary>
+        sealed class Train
+        {
+            public readonly List<Rigidbody> Cars = new(4);
+            public int Route;          // 0 = main loop, 1.. = index into RailBranches
+            public float Phase;        // сдвиг вдоль кольца/маршрута
+            public float MainDist;     // дистанция на основном кольце (для занятости стрелки)
+            public int BranchIndex = -1; // -1 = на кольце; >=0 = на ветке
+            public float BranchDist;
+            public bool Waiting;
+        }
+
         public void SetNetworkAnchor(float distance, double serverTime)
         {
             _NetworkDistance = distance;
             _NetworkEpoch = serverTime;
             if (_HasNetworkPose) return;
             _HasNetworkPose = true;
-            for (int i = 0; i < _Cars.Count; i++)
+            // Якорь — только ведущий поезд (Route 0); остальные считаем локально из Distance.
+            if (_Trains.Count > 0)
             {
-                float along = distance - Spacing * i;
-                _Cars[i].transform.SetPositionAndRotation(Pose(along), Rotation(along));
-                _Cars[i].gameObject.SetActive(true);
+                var lead = _Trains[0];
+                lead.MainDist = distance;
+                for (int i = 0; i < lead.Cars.Count; i++)
+                {
+                    float along = distance - Spacing * i;
+                    lead.Cars[i].transform.SetPositionAndRotation(Pose(along), Rotation(along));
+                    lead.Cars[i].gameObject.SetActive(true);
+                }
             }
         }
 
@@ -52,6 +77,15 @@ namespace JunkRace
             BuildTrack(island, 0f, 1.15f, 0.075f, sleeper, "Основание железной дороги");
             BuildTrack(island, -0.64f, 0.08f, 0.15f, steel, "Внутренний рельс");
             BuildTrack(island, 0.64f, 0.08f, 0.15f, steel, "Внешний рельс");
+
+            // Ветки v6: рельсы/настил/опоры — одна траектория (MakeStrip по Points).
+            var branches = _Layout.RailBranches;
+            for (int b = 0; b < branches.Count; b++)
+            {
+                BuildBranchTrack(island, branches[b], 0f, 1.15f, 0.075f, sleeper, $"Основание ветки {b + 1}");
+                BuildBranchTrack(island, branches[b], -0.64f, 0.08f, 0.15f, steel, $"Внутренний рельс ветки {b + 1}");
+                BuildBranchTrack(island, branches[b], 0.64f, 0.08f, 0.15f, steel, $"Внешний рельс ветки {b + 1}");
+            }
 
             BuildTunnel(island, sleeper);
 
@@ -101,45 +135,58 @@ namespace JunkRace
 
             var livery = island.MaterialFor(Color.white);
             livery.mainTexture = Resources.Load<Texture2D>("Railway/Textures/colormap");
-            for (int i = 0; i < 5; i++)
+
+            // Три поезда, разведённые по маршрутам: кольцо / долина / горный отрог.
+            _Trains.Clear();
+            int[] routes = { 0, branches.Count > 0 ? 1 : 0, branches.Count > 1 ? 2 : 0 };
+            float[] phases = { 0f, LoopLength * 0.33f, LoopLength * 0.66f };
+            for (int t = 0; t < 3; t++)
             {
-                var model = Resources.Load<GameObject>(i == 0 ? "Railway/train-locomotive-a" : "Railway/train-carriage-coal");
-                if (model == null) break;
-                float distance = Distance - i * Spacing;
-                var car = Instantiate(model, transform);
-                car.SetActive(false);
-                car.name = i == 0 ? "Тепловоз" : $"Вагон {i}";
-                car.transform.SetPositionAndRotation(Pose(distance), Rotation(distance));
-                car.transform.localScale = Vector3.one * Scale;
-                var box = car.AddComponent<BoxCollider>();
-                box.center = new Vector3(0f, 0.37f, 0f);
-                box.size = new Vector3(0.75f, 0.75f, 1.75f);
-                foreach (var renderer in car.GetComponentsInChildren<Renderer>(true))
+                var train = new Train { Route = routes[t], Phase = phases[t] };
+                train.MainDist = Mathf.Repeat(Distance + train.Phase, LoopLength);
+                int cars = t == 0 ? 5 : 3; // первый — как раньше; новые короче
+                for (int i = 0; i < cars; i++)
                 {
-                    var materials = renderer.sharedMaterials;
-                    for (int m = 0; m < materials.Length; m++) materials[m] = livery;
-                    renderer.sharedMaterials = materials;
+                    var model = Resources.Load<GameObject>(i == 0 ? "Railway/train-locomotive-a" : "Railway/train-carriage-coal");
+                    if (model == null) break;
+                    var car = Instantiate(model, transform);
+                    car.SetActive(false);
+                    car.name = t == 0 && i == 0 ? "Тепловоз" : $"Поезд{t + 1} вагон {i}";
+                    float along = train.MainDist - i * Spacing;
+                    car.transform.SetPositionAndRotation(Pose(along), Rotation(along));
+                    car.transform.localScale = Vector3.one * Scale;
+                    var box = car.AddComponent<BoxCollider>();
+                    box.center = new Vector3(0f, 0.37f, 0f);
+                    box.size = new Vector3(0.75f, 0.75f, 1.75f);
+                    foreach (var renderer in car.GetComponentsInChildren<Renderer>(true))
+                    {
+                        var materials = renderer.sharedMaterials;
+                        for (int m = 0; m < materials.Length; m++) materials[m] = livery;
+                        renderer.sharedMaterials = materials;
+                    }
+                    var body = car.AddComponent<Rigidbody>();
+                    body.isKinematic = true;
+                    body.detectCollisions = Authority.IsAuthority;
+                    body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+                    body.interpolation = RigidbodyInterpolation.Interpolate;
+                    OpenWorldIdentity.Assign(car, OpenWorldIdentity.PlacementId(world, $"rail/car/{t}/{i}"));
+                    train.Cars.Add(body);
+                    _Cars.Add(body);
+                    if (t == 0 && i == 0)
+                    {
+                        _TrainAudio = car.AddComponent<AudioSource>();
+                        _TrainAudio.clip = _TrainSound;
+                        _TrainAudio.loop = true;
+                        _TrainAudio.spatialBlend = 1f;
+                        _TrainAudio.rolloffMode = AudioRolloffMode.Linear;
+                        _TrainAudio.minDistance = 7f;
+                        _TrainAudio.maxDistance = 95f;
+                        _TrainAudio.dopplerLevel = 0.2f;
+                        _TrainAudio.volume = 0.33f * GameAudio.Effects;
+                    }
+                    car.SetActive(Authority.IsAuthority);
                 }
-                var body = car.AddComponent<Rigidbody>();
-                body.isKinematic = true;
-                body.detectCollisions = Authority.IsAuthority;
-                body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
-                body.interpolation = RigidbodyInterpolation.Interpolate;
-                OpenWorldIdentity.Assign(car, OpenWorldIdentity.PlacementId(world, $"rail/car/{i}"));
-                _Cars.Add(body);
-                if (i == 0)
-                {
-                    _TrainAudio = car.AddComponent<AudioSource>();
-                    _TrainAudio.clip = _TrainSound;
-                    _TrainAudio.loop = true;
-                    _TrainAudio.spatialBlend = 1f;
-                    _TrainAudio.rolloffMode = AudioRolloffMode.Linear;
-                    _TrainAudio.minDistance = 7f;
-                    _TrainAudio.maxDistance = 95f;
-                    _TrainAudio.dopplerLevel = 0.25f;
-                    _TrainAudio.volume = 0.33f * GameAudio.Effects;
-                }
-                car.SetActive(Authority.IsAuthority);
+                _Trains.Add(train);
             }
         }
 
@@ -174,9 +221,28 @@ namespace JunkRace
             island.MakeStrip(label, points, width, material, collision: false);
         }
 
+        /// <summary>Рельсы/настил ветки: та же высота кольца, та же MakeStrip-траектория.</summary>
+        void BuildBranchTrack(OpenWorldIsland island, IslandLayout.RailBranch branch,
+            float offset, float width, float level, Material material, string label)
+        {
+            if (branch.Points == null || branch.Points.Length < 2) return;
+            var points = new List<Vector3>(branch.Points.Length);
+            for (int i = 0; i < branch.Points.Length; i++)
+            {
+                Vector2 point = branch.Points[i];
+                Vector2 prev = branch.Points[Mathf.Max(0, i - 1)];
+                Vector2 next = branch.Points[Mathf.Min(branch.Points.Length - 1, i + 1)];
+                Vector2 tangent = (next - prev).normalized;
+                if (tangent.sqrMagnitude < 1e-6f) tangent = Vector2.right;
+                point += new Vector2(tangent.y, -tangent.x) * offset;
+                points.Add(new Vector3(point.x, IslandLayout.RoadElevation(IslandLayout.RailRadius) + level, point.y));
+            }
+            island.MakeStrip(label, points, width, material, collision: false);
+        }
+
         void FixedUpdate()
         {
-            if (_Cars.Count == 0) return;
+            if (_Trains.Count == 0) return;
             if (Authority.IsAuthority)
                 Distance = Mathf.Repeat(Distance + Speed * Time.fixedDeltaTime, LoopLength);
             else
@@ -185,12 +251,9 @@ namespace JunkRace
                 if (!_HasNetworkPose || network == null || !network.IsListening) return;
                 Distance = Mathf.Repeat(_NetworkDistance + (float)(network.ServerTime.Time - _NetworkEpoch) * Speed, LoopLength);
             }
-            for (int i = 0; i < _Cars.Count; i++)
-            {
-                float along = Distance - Spacing * i;
-                _Cars[i].MovePosition(Pose(along));
-                _Cars[i].MoveRotation(Rotation(along));
-            }
+
+            // Все поезда — функция одного Distance (детерминированно для хоста и клиентов).
+            ResolveAndPlaceTrains();
 
             int signalTick = Mathf.FloorToInt(Distance / (Speed * 0.25f));
             if (signalTick == _LastSignalTick) return;
@@ -205,12 +268,187 @@ namespace JunkRace
             {
                 _Warnings[crossing].volume = 0.18f * effectsVolume;
                 float until = Mathf.Repeat(_Crossings[crossing] - Distance, LoopLength);
-                bool near = until < Speed * 4f || until > LoopLength - (_Cars.Count * Spacing + 12f);
+                bool near = until < Speed * 4f || until > LoopLength - (12f * Spacing + 12f);
                 Material light = near && signalTick % 2 == 0 ? _SignalOn : _SignalOff;
                 _Signals[crossing * 2].sharedMaterial = light;
                 _Signals[crossing * 2 + 1].sharedMaterial = light;
                 if (near && !_Warnings[crossing].isPlaying) _Warnings[crossing].Play();
                 else if (!near && _Warnings[crossing].isPlaying) _Warnings[crossing].Stop();
+            }
+        }
+
+        /// <summary>
+        /// Прогресс каждого поезда из общего Distance. Ведущий (Route 0) всегда на кольце;
+        /// ветки — по очереди: ждём, если стрелка/ветка занята. Без скачка: переход
+        /// main→branch в точке EnterDist с BranchDist=0.
+        /// </summary>
+        void ResolveAndPlaceTrains()
+        {
+            var branches = _Layout.RailBranches;
+            float dt = Time.fixedDeltaTime;
+
+            // 1) Движение: кольцо — из Distance; ветка — вперёд, только если не ждём.
+            for (int t = 0; t < _Trains.Count; t++)
+            {
+                var train = _Trains[t];
+                if (train.BranchIndex >= 0)
+                {
+                    if (!train.Waiting)
+                        train.BranchDist += Speed * dt;
+                }
+                else if (train.Route <= 0 && !train.Waiting)
+                {
+                    train.MainDist = Mathf.Repeat(Distance + train.Phase, LoopLength);
+                }
+                else if (train.Route > 0 && !train.Waiting)
+                {
+                    // На кольце до стрелки: едем по фазе.
+                    train.MainDist = Mathf.Repeat(Distance + train.Phase, LoopLength);
+                }
+                // Waiting на кольце: MainDist заморожен (стоим перед стрелкой).
+            }
+
+            // 2) Стрелки: вход на ветку / возврат на кольцо.
+            for (int t = 0; t < _Trains.Count; t++)
+            {
+                var train = _Trains[t];
+                if (train.Route <= 0 || train.Route > branches.Count) continue;
+                var branch = branches[train.Route - 1];
+
+                if (train.BranchIndex < 0)
+                {
+                    if (train.Waiting)
+                    {
+                        // Стоим замороженными у стрелки; как только свободно — входим.
+                        if (BranchFree(train, branch))
+                        {
+                            train.BranchIndex = train.Route - 1;
+                            train.BranchDist = 0f;
+                            train.MainDist = branch.EnterDist;
+                            train.Waiting = false;
+                        }
+                    }
+                    else
+                    {
+                        float toEnter = DeltaAlong(LoopLength, train.MainDist, branch.EnterDist);
+                        if (toEnter >= 0f && toEnter < SwitchWindow)
+                        {
+                            if (BranchFree(train, branch))
+                            {
+                                train.BranchIndex = train.Route - 1;
+                                train.BranchDist = 0f;
+                                train.MainDist = branch.EnterDist;
+                            }
+                            else
+                            {
+                                train.Waiting = true;
+                                train.MainDist = Mathf.Repeat(branch.EnterDist - SwitchWindow * 0.4f, LoopLength);
+                            }
+                        }
+                        else
+                            train.MainDist = Mathf.Repeat(Distance + train.Phase, LoopLength);
+                    }
+                }
+                else
+                {
+                    if (train.BranchDist >= branch.Length - BranchClearance)
+                    {
+                        if (ExitFree(train, branch))
+                        {
+                            train.MainDist = branch.ExitDist;
+                            train.BranchIndex = -1;
+                            train.Waiting = false;
+                        }
+                        else
+                            train.Waiting = true;
+                    }
+                    else
+                        train.Waiting = false;
+                }
+            }
+
+            // 3) Размещение.
+            for (int t = 0; t < _Trains.Count; t++)
+                PlaceTrain(_Trains[t]);
+        }
+
+        /// <summary>Свободна ли ветка: нет другого поезда на ней и нет кольца у входа.</summary>
+        bool BranchFree(Train self, IslandLayout.RailBranch branch)
+        {
+            int want = self.Route - 1;
+            for (int i = 0; i < _Trains.Count; i++)
+            {
+                var other = _Trains[i];
+                if (ReferenceEquals(other, self)) continue;
+                if (other.BranchIndex == want)
+                    return false; // уже на этой ветке
+                if (other.BranchIndex < 0)
+                {
+                    float d = DeltaAlong(LoopLength, other.MainDist, branch.EnterDist);
+                    if (Mathf.Abs(d) < SwitchWindow) return false;
+                }
+            }
+            return true;
+        }
+
+        bool ExitFree(Train self, IslandLayout.RailBranch branch)
+        {
+            for (int i = 0; i < _Trains.Count; i++)
+            {
+                var other = _Trains[i];
+                if (ReferenceEquals(other, self)) continue;
+                if (other.BranchIndex < 0)
+                {
+                    float d = DeltaAlong(LoopLength, other.MainDist, branch.ExitDist);
+                    if (Mathf.Abs(d) < SwitchWindow) return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>Расстояние вдоль кольца from → to (кратчайшее, ±loop/2).</summary>
+        static float DeltaAlong(float loop, float from, float to)
+        {
+            float d = Mathf.Repeat(to - from, loop);
+            if (d > loop * 0.5f) d -= loop;
+            return d;
+        }
+
+        void PlaceTrain(Train train)
+        {
+            if (train.Cars.Count == 0) return;
+            var branches = _Layout.RailBranches;
+
+            for (int i = 0; i < train.Cars.Count; i++)
+            {
+                Vector3 pos;
+                Quaternion rot;
+                float along = train.BranchIndex >= 0
+                    ? train.BranchDist - i * Spacing
+                    : train.MainDist - i * Spacing;
+
+                if (train.BranchIndex >= 0 && along >= 0f)
+                {
+                    var branch = branches[train.BranchIndex];
+                    if (_Layout.RailBranchPose(branch, along, out var bp, out var bt))
+                    {
+                        float y = IslandLayout.RoadElevation(IslandLayout.RailRadius) + 0.17f;
+                        pos = new Vector3(bp.x, y, bp.y);
+                        rot = Quaternion.LookRotation(new Vector3(bt.x, 0f, bt.y));
+                        train.Cars[i].MovePosition(pos);
+                        train.Cars[i].MoveRotation(rot);
+                        continue;
+                    }
+                }
+
+                // Кольцо или хвост ещё на кольце у входа ветки — без скачка.
+                float mainAlong = train.BranchIndex >= 0
+                    ? Mathf.Repeat(branches[train.BranchIndex].EnterDist + along, LoopLength)
+                    : along;
+                pos = Pose(mainAlong);
+                rot = Rotation(mainAlong);
+                train.Cars[i].MovePosition(pos);
+                train.Cars[i].MoveRotation(rot);
             }
         }
 

@@ -33,6 +33,21 @@ namespace JunkRace
         [SerializeField] float mouseSensitivity = 0.15f;
         [SerializeField] float stickSpeed = 140f;
 
+        [Header("Приземление (камера за машиной)")]
+        [Tooltip("Минимальное время в воздухе, с — иначе кочки и швы не дёргают камеру.")]
+        [SerializeField] float _MinAirTime = 0.22f;
+        [Tooltip("Минимальная скорость снижения до контакта, м/с.")]
+        [SerializeField] float _MinFallSpeed = 3.5f;
+        [Tooltip("Глубина толчка вниз при ровной посадке, м.")]
+        [SerializeField] float _ImpulseDepth = 0.32f;
+        [Tooltip("Максимальный наклон в сторону первого контакта, градусов.")]
+        [SerializeField] float _SideTilt = 5f;
+        [Tooltip("Длительность импульса, с.")]
+        [SerializeField] float _ImpulseDuration = 0.34f;
+
+        /// <summary>Идёт ли сейчас импульс посадки (для отладки).</summary>
+        public bool LandingImpulseActive => _impulseActive;
+
         public bool FirstPerson => firstPerson;
 
         float yaw, pitch = 15f, currentDistance;
@@ -47,6 +62,12 @@ namespace JunkRace
         static readonly UiPainter.Style CrossStyle = new UiPainter.Style(22, new Color(1f, 1f, 1f, 0.8f), TextAnchor.MiddleCenter, wrap: false);
         /// <summary>Тёплый прицел, когда под ним деталь, которую можно взять.</summary>
         static readonly UiPainter.Style CrossHotStyle = new UiPainter.Style(24, new Color(1f, 0.78f, 0.35f, 0.95f), TextAnchor.MiddleCenter, wrap: false);
+
+        // Импульс посадки: один на прыжок, плавный спад в PlaceCamera.
+        bool _impulseActive;
+        float _impulseStart;
+        float _impulseAmount;   // 0..1 по скорости снижения
+        float _impulseSide;     // −1…+1 относительно машины
 
         void Start()
         {
@@ -64,6 +85,56 @@ namespace JunkRace
             }
             if (firstPerson) pitch = 5f;
             ApplyMode();
+            Vehicle.GroundedChanged += OnVehicleGrounded;
+        }
+
+        /// <summary>
+        /// Только машина локального игрока (чужие камеры не трясёт). Данные — с авторитета
+        /// (соло/хост); у кооп-клиента FixedUpdate физики не идёт — см. ограничение в отчёте.
+        /// </summary>
+        void OnVehicleGrounded(Vehicle vehicle, bool grounded)
+        {
+            if (!grounded || player == null || vehicle == null) return;
+            if (vehicle != player.CurrentVehicle) return;
+            // Один импульс на прыжок: пока идёт анимация — новые контакты (окно колёс) не перезапускают.
+            if (_impulseActive && Time.unscaledTime < _impulseStart + _ImpulseDuration * 0.55f) return;
+            if (vehicle.LastLandingAirTime < _MinAirTime) return;
+            if (vehicle.LastLandingFallSpeed < _MinFallSpeed) return;
+
+            _impulseActive = true;
+            _impulseStart = Time.unscaledTime;
+            // 0 при пороге → 1 при ~14 м/с; ровная посадка всё равно получает минимум.
+            float t = Mathf.InverseLerp(_MinFallSpeed, 14f, vehicle.LastLandingFallSpeed);
+            _impulseAmount = Mathf.Lerp(0.4f, 1f, Mathf.Clamp01(t));
+            _impulseSide = vehicle.LastLandingSide;
+        }
+
+        /// <summary>
+        /// Короткий толчок вниз + наклон в сторону первого контакта. Только вид сзади;
+        /// обычный вид и управление не меняются — сдвиг накладывается после PlaceCamera.
+        /// </summary>
+        void ApplyLandingImpulse()
+        {
+            if (!_impulseActive) return;
+            float age = Time.unscaledTime - _impulseStart;
+            if (age >= _ImpulseDuration || age < 0f)
+            {
+                _impulseActive = false;
+                return;
+            }
+            if (firstPerson) return;   // толчок только в виде сзади, но таймер идёт — иначе флаг «застрянет»
+            float u = age / _ImpulseDuration;
+            // Быстрый удар, плавный возврат (smoothstep на затухании).
+            float env = u < 0.18f ? u / 0.18f : 1f - (u - 0.18f) / 0.82f;
+            env = Mathf.Clamp01(env);
+            env = env * env * (3f - 2f * env);
+
+            float depth = _ImpulseDepth * _impulseAmount * env;
+            // Сторона: +1 право → крен вправо; вокруг forward положительный угол — крен влево, поэтому минус.
+            float roll = -_SideTilt * _impulseAmount * _impulseSide * env;
+            // Направление относительно машины: вверх камеры ≈ вверх машины при обычном виде.
+            transform.position -= transform.up * depth;
+            transform.rotation *= Quaternion.AngleAxis(roll, transform.forward);
         }
 
         UniversalAdditionalCameraData nitroCamera;
@@ -221,6 +292,7 @@ namespace JunkRace
             currentDistance = allowed < currentDistance ? allowed : Mathf.Lerp(currentDistance, allowed, Time.deltaTime * 3f);
             var aim = followRoad ? Quaternion.AngleAxis(currentRouteLook, Vector3.up) * rot : rot;
             transform.SetPositionAndRotation(target - rot * Vector3.forward * currentDistance, aim);
+            ApplyLandingImpulse();
         }
 
         void UpdateDrivingLook(Vehicle vehicle)
@@ -390,10 +462,15 @@ namespace JunkRace
             crossPaint.End();
         }
 
-        void OnDisable() => SetNitroBlur(0f);
+        void OnDisable()
+        {
+            SetNitroBlur(0f);
+            _impulseActive = false;
+        }
 
         void OnDestroy()
         {
+            Vehicle.GroundedChanged -= OnVehicleGrounded;
             if (nitroVolume != null) Destroy(nitroVolume.sharedProfile);
             crossPaint?.Destroy();
         }

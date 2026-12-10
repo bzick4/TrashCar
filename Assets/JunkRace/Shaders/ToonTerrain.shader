@@ -20,8 +20,8 @@ Shader "JunkRace/Toon Terrain"
         _SnowBlend("Мягкость снега, м", Float) = 12
 
         [Header(Patches)]
-        _PatchScale("Масштаб пятен сухой травы", Float) = 0.006
-        _PatchStrength("Сила пятен", Range(0, 1)) = 0.65
+        _PatchScale("Масштаб пятен сухой травы", Float) = 0.0035
+        _PatchStrength("Сила пятен", Range(0, 1)) = 0.7
         _BrushScale("Масштаб мелких мазков", Float) = 0.08
         _BrushStrength("Сила мазков", Range(0, 0.3)) = 0.06
         _Facets("Гранёность (0 — гладко, 1 — low-poly)", Range(0, 1)) = 0.35

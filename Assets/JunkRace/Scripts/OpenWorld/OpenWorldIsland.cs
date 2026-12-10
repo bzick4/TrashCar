@@ -80,10 +80,30 @@ namespace JunkRace
             yardSupport.transform.localPosition = Layout.MainYardOrigin + new Vector3(0f, -1.04f, -5f);
             yardSupport.AddComponent<BoxCollider>().size = new Vector3(124f, 2f, 136f);
             _Terrain.heightmapPixelError = 10f;
-            if (_Art != null && _Art.TerrainShader != null)
-                _Terrain.materialTemplate = Own(new Material(_Art.TerrainShader));
+            // То же семейство шейдеров, что и у тестовых сцен: JunkRace/Toon Terrain,
+            // если на арте не задан TerrainShader. Глобальный рендерер не меняем.
+            var terrainShader = _Art != null && _Art.TerrainShader != null
+                ? _Art.TerrainShader
+                : Shader.Find("JunkRace/Toon Terrain");
+            if (terrainShader != null)
+            {
+                var terrainMaterial = Own(new Material(terrainShader));
+                // Дальняя трава — цвет земли: крупные природные пятна, матовый лесной тон.
+                if (terrainMaterial.HasProperty("_GrassColor"))
+                    terrainMaterial.SetColor("_GrassColor", new Color(0.40f, 0.55f, 0.26f, 1f));
+                if (terrainMaterial.HasProperty("_DryGrassColor"))
+                    terrainMaterial.SetColor("_DryGrassColor", new Color(0.68f, 0.62f, 0.34f, 1f));
+                if (terrainMaterial.HasProperty("_PatchScale"))
+                    terrainMaterial.SetFloat("_PatchScale", 0.0032f);
+                if (terrainMaterial.HasProperty("_PatchStrength"))
+                    terrainMaterial.SetFloat("_PatchStrength", 0.72f);
+                _Terrain.materialTemplate = terrainMaterial;
+            }
 
             BuildRoads();
+            // Сначала скальные проезды (порталы/тоннели v7) — регистрируют _RoadTunnels,
+            // затем общие тоннели не лезут в эти же секции.
+            BuildRockPassArt();
             BuildRoadTunnels();
             BuildWater();
             BuildYardFence();
@@ -761,6 +781,7 @@ namespace JunkRace
             _SceneryChunks[key] = root;
             PlaceRiverStones(root.transform, cx, cz);
             PlaceForestSlopeTrees(root.transform, cx, cz);
+            PlaceBiomeGrass(root.transform, cx, cz);
 
             // Свой генератор на чанк: одинаковый seed и координаты — одинаковый лес у всех.
             var random = new System.Random(_ScenerySeed ^ (cx * 73856093) ^ (cz * 19349663));
@@ -842,6 +863,63 @@ namespace JunkRace
                     treeCollision: tree || bulky && !rock && biome != RaceBiome.Mountains,
                     rockCollision: rock || bulky && !tree);
                 if (ridge) ridges.Add(p);
+            }
+
+            PlaceTurnRocks(root.transform, cx, cz);
+        }
+
+        /// <summary>
+        /// Крупные угловатые скалы у поворотов дороги: меняют вид с камеры,
+        /// коллизия — там, куда реально можно доехать (не на полотне).
+        /// </summary>
+        void PlaceTurnRocks(Transform parent, int cx, int cz)
+        {
+            if (_Art == null || !Layout.Natural) return;
+            float x0 = cx * SceneryChunkSize, z0 = cz * SceneryChunkSize;
+            var random = new System.Random(_ScenerySeed ^ (cx * 8191) ^ (cz * 4093));
+            int placed = 0;
+            const int maxRocks = 6;
+
+            for (int r = 0; r < Layout.Roads.Count && placed < maxRocks; r++)
+            {
+                var road = Layout.Roads[r];
+                for (int i = 2; i + 2 < road.Length && placed < maxRocks; i += 4)
+                {
+                    Vector2 a = road[i - 1], b = road[i], c = road[i + 2];
+                    Vector2 ab = b - a, bc = c - b;
+                    float la = ab.magnitude, lc = bc.magnitude;
+                    if (la < 1f || lc < 1f) continue;
+                    float turn = Vector2.Angle(ab, bc);
+                    if (turn < 28f) continue; // только заметные повороты
+                    if (b.x < x0 || b.x >= x0 + SceneryChunkSize || b.y < z0 || b.y >= z0 + SceneryChunkSize) continue;
+                    if (Layout.RoadDistance(b, out _) > 70f) continue;
+                    if (Layout.RailClearance(b) < 24f) continue;
+
+                    // Скала с внешней стороны поворота, в 28–45 м от оси — не на дороге.
+                    Vector2 normal = new Vector2(-bc.y, bc.x).normalized;
+                    float side = Vector2.Dot(normal, ab) >= 0f ? 1f : -1f;
+                    float dist = 28f + (float)random.NextDouble() * 17f;
+                    var p = b + normal * side * dist;
+                    if (Layout.RoadDistance(p, out _) < 22f) continue;
+                    if (Layout.RailClearance(p) < 18f) continue;
+                    if (Mathf.Abs(p.y - Layout.RiverZ(p.x)) < 30f) continue;
+
+                    var biome = Layout.Biome(p);
+                    GameObject model = biome switch
+                    {
+                        RaceBiome.Mountains => _Art.Cliff,
+                        RaceBiome.Snow => _Art.WinterCliff,
+                        RaceBiome.Desert => _Art.DesertCliff,
+                        _ => _Art.Boulder,
+                    };
+                    if (model == null) continue;
+                    var position = GroundPoint(p);
+                    if (position.y < IslandLayout.LakeLevel + 1f) continue;
+                    PlaceEnvironmentProp(model, parent, position, (float)random.Next(360),
+                        9f + (float)random.NextDouble() * 14f, -1,
+                        embedOnSlope: true, rockCollision: true);
+                    placed++;
+                }
             }
         }
 

@@ -274,6 +274,20 @@ namespace JunkRace
         int groundedWheels, groundedThisStep;
         int paddlingWheels, paddlingThisStep;
 
+        /// <summary>Длительность последнего прыжка до контакта, с (0 — не в воздухе / нет данных).</summary>
+        public float LastLandingAirTime { get; private set; }
+        /// <summary>Скорость снижения до первого контакта, м/с (положительная, 0 — нет данных).</summary>
+        public float LastLandingFallSpeed { get; private set; }
+        /// <summary>Сторона первого контакта: −1 лево, +1 право, 0 — по центру / все разом.</summary>
+        public float LastLandingSide { get; private set; }
+
+        bool _landingCapture;
+        float _fallVelY;
+        float _sideSum;
+        int _sideCount;
+        float _airStartTime;
+        float _sideCollectUntil;
+
         /// <summary>Сколько тяги мотор даёт каждому колесу на земле в этом шаге физики (Н, со знаком газа).</summary>
         public float WheelDriveForce { get; private set; }
         /// <summary>Сумма мощности деталей в слотах «Мотор», Вт.</summary>
@@ -298,8 +312,21 @@ namespace JunkRace
 
         Vector3 lastPosition, clientVelocity;
 
-        /// <summary>Колесо сообщает, что стоит на земле.</summary>
-        public void ReportGrounded() => groundedThisStep++;
+        /// <summary>Колесо сообщает, что стоит на земле. lateral — X колеса в локальных осях машины (для наклона камеры).</summary>
+        public void ReportGrounded(float lateral = 0f)
+        {
+            groundedThisStep++;
+            // Окно первых контактов: пока идёт захват прыжка (_landingCapture) и ещё короткое
+            // время после посадки — боковые колёса могут приземлиться на разные шаги физики.
+            if (_landingCapture || Time.fixedTime <= _sideCollectUntil)
+            {
+                _sideSum += lateral;
+                _sideCount++;
+                if (_sideCount > 0)
+                    LastLandingSide = Mathf.Clamp(_sideSum / _sideCount, -1f, 1f);
+            }
+        }
+
         /// <summary>Колесо сообщает, что гребёт в воде.</summary>
         public void ReportPaddling() => paddlingThisStep++;
 
@@ -893,16 +920,62 @@ namespace JunkRace
 
             if (!TrainRecoveryPending) UpdateRouteRecovery(dt);
 
+            // Отсчёт перед стартом: стоим на решётке, газ не работает.
+            bool hold = RaceTimer.HoldVehicles;
+
             // Колёса отчитались в прошлом шаге — по ним делим мощность мотора.
             bool wasGrounded = groundedWheels > 0;
+            // Пока в воздухе (по прошлому шагу): кэшируем скорость снижения ДО контакта —
+            // в момент GroundedChanged колёса уже могли частично погасить Body.linearVelocity.
+            if (!wasGrounded && !InWater && !hold)
+            {
+                if (!_landingCapture)
+                {
+                    _landingCapture = true;
+                    _fallVelY = 0f;
+                    _sideSum = 0f;
+                    _sideCount = 0;
+                    LastLandingSide = 0f;
+                    _airStartTime = Time.fixedTime;
+                }
+                float vy = Body.linearVelocity.y;
+                if (vy < _fallVelY) _fallVelY = vy;
+            }
             groundedWheels = groundedThisStep;
-            if (wasGrounded != IsGrounded) GroundedChanged?.Invoke(this, IsGrounded);
+            if (wasGrounded != IsGrounded)
+            {
+                if (!IsGrounded)
+                {
+                    // Сорвался в воздух: заново кэш скорости и бокового контакта.
+                    _landingCapture = true;
+                    _fallVelY = 0f;
+                    _sideSum = 0f;
+                    _sideCount = 0;
+                    LastLandingSide = 0f;
+                    _airStartTime = Time.fixedTime;
+                    _sideCollectUntil = 0f;
+                }
+                else if (_landingCapture)
+                {
+                    // Посадка: одно событие на прыжок; бок накапливаем ещё короткое окно (ReportGrounded).
+                    LastLandingAirTime = Time.fixedTime - _airStartTime;
+                    LastLandingFallSpeed = Mathf.Max(0f, -_fallVelY);
+                    LastLandingSide = _sideCount > 0 ? Mathf.Clamp(_sideSum / _sideCount, -1f, 1f) : 0f;
+                    _sideCollectUntil = Time.fixedTime + 0.1f;
+                    _landingCapture = false;
+                }
+                else
+                {
+                    LastLandingAirTime = 0f;
+                    LastLandingFallSpeed = 0f;
+                    LastLandingSide = 0f;
+                }
+                GroundedChanged?.Invoke(this, IsGrounded);
+            }
             groundedThisStep = 0;
             paddlingWheels = paddlingThisStep;
             paddlingThisStep = 0;
             int pushing = groundedWheels + paddlingWheels;
-            // Отсчёт перед стартом: стоим на решётке, газ не работает.
-            bool hold = RaceTimer.HoldVehicles;
             float throttle = hold ? 0f : Input.Throttle;
             if (nitroThrust > 0f || nitroBonus > 0f) TickNitro(dt, hold);
             PublishNitroGauge();

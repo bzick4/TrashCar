@@ -8,7 +8,18 @@ namespace JunkRace
     {
         public enum SurfaceKind { Dirt, Sand, Snow, Rock, Mud, Ice, ShallowWater, Ford }
 
-        public const int Version = 5;
+        /// <summary>Текущая версия генератора (новые миры). Старые сида строятся по своей версии.</summary>
+        public const int Version = 7;
+        /// <summary>
+        /// Порог старой раскладки/рельефа v5 (shuffle регионов, оси гор/снега).
+        /// НЕ поднимать вместе с Version: сохранения с GeneratorVersion=5 обязаны
+        /// проходить именно этот блок, иначе старая карта ломается.
+        /// </summary>
+        public const int BiomesV5Version = 5;
+        /// <summary>Четыре биома и верхний/нижний объезды — с v6; не поднимать вместе с Version.</summary>
+        public const int BiomesV6Version = 6;
+        /// <summary>Дорожные петли v6 и ж/д-ветки; не поднимать вместе с Version.</summary>
+        public const int RoadsV6Version = 6;
         const int BalancedVersion = 4;
         const int VariedVersion = 3;
         const int FirstNaturalVersion = 2;
@@ -40,6 +51,8 @@ namespace JunkRace
         readonly Vector2 _MountainAxis = Vector2.left, _SnowAxis = Vector2.down;
         readonly float _RiverShift, _ShoreBays;
         readonly float _RiverScale = 1f, _BiomeWarp = 420f;
+        /// <summary>Версия, с которой построен этот экземпляр (для Height и дорог).</summary>
+        readonly int _Version;
         public Vector2 LakeCenter { get; }
         public Vector2 MainYard { get; private set; }
         public float MainYardHeight { get; private set; }
@@ -54,6 +67,7 @@ namespace JunkRace
 
         public IslandLayout(int seed, int version = Version)
         {
+            _Version = version;
             Natural = version >= FirstNaturalVersion;
             _Varied = version >= VariedVersion;
             var random = new System.Random(seed);
@@ -72,7 +86,8 @@ namespace JunkRace
                 _ReliefScale = Range(0.76f, 1.26f);
                 _LayoutWave = new Vector2(Range(0f, 2f * Mathf.PI), Range(0f, 2f * Mathf.PI));
             }
-            if (version >= Version)
+            // Порог v5 (не Version!): старые сида с GeneratorVersion=5 обязаны попадать сюда.
+            if (version >= BiomesV5Version)
             {
                 for (int i = _RegionBiomes.Length - 1; i > 0; i--)
                 {
@@ -224,9 +239,18 @@ namespace JunkRace
                 coast += 175f * Mathf.Cos(angle * 2f + _CoastDetailPhase)
                     + _ShoreBays * Mathf.Sin(angle * 4f + _CoastPhase + _CoastDetailPhase);
             float land = 21f + 44f * Noise(point, 0.0017f) + 10f * Noise(point, 0.008f);
-            float west = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(180f, 1050f, Vector2.Dot(point, _MountainAxis)));
-            float south = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(220f, 1100f, Vector2.Dot(point, _SnowAxis)));
-            land += (west * (35f + 140f * Noise(point, 0.0012f)) + south * 47f) * _ReliefScale;
+            if (_Version >= BiomesV6Version)
+            {
+                // Новые миры (v6+): рельеф по четырём биомам (IslandLayout.Biomes.cs).
+                land += BiomeRelief(point) * _ReliefScale;
+            }
+            else
+            {
+                // Старая логика (≤ v5): оси гор/снега — не трогать для старых сидов.
+                float west = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(180f, 1050f, Vector2.Dot(point, _MountainAxis)));
+                float south = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(220f, 1100f, Vector2.Dot(point, _SnowAxis)));
+                land += (west * (35f + 140f * Noise(point, 0.0012f)) + south * 47f) * _ReliefScale;
+            }
             float coastBlend = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(coast - 180f, coast + 190f, coastPoint.magnitude));
             float height = Mathf.Lerp(land, SeaLevel - 22f, coastBlend);
 
@@ -242,10 +266,19 @@ namespace JunkRace
                     height = Mathf.Lerp(RoadElevation(yard.magnitude), height,
                         Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(24f, 60f, Vector2.Distance(point, yard))));
                 }
-                float roadDistance = RoadDistance(point, out var nearest);
-                if (roadDistance < 72f)
-                    height = Mathf.Lerp(RoadHeight(nearest) - 0.48f, height,
-                        Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(13f, 72f, roadDistance)));
+                float roadDistance = RoadDistance(point, out var nearest, out int roadIndex, out int segmentIndex);
+                // Обычные дороги — широкая подсадка полотна; серпантин —22 м;
+                // проезд в скале — узкий коридор, скальные боки не выравниваем.
+                float corridor = roadIndex >= 0 && _RoadProfiles.ContainsKey(roadIndex) ? 22f : 72f;
+                if (roadIndex >= 0 && OnRockPassRoad(roadIndex, segmentIndex))
+                    corridor = 12f;
+                if (roadDistance < corridor)
+                {
+                    float desired = RoadHeightNear(nearest, roadIndex, segmentIndex) - 0.48f;
+                    float blend = Mathf.SmoothStep(0f, 1f,
+                        Mathf.InverseLerp(corridor * 0.18f, corridor, roadDistance));
+                    height = Mathf.Lerp(desired, height, blend);
+                }
             }
             else if (radius < 710f)
             {
@@ -277,8 +310,22 @@ namespace JunkRace
             float approach = QuarryFloor + 28f * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-24f, -96f, quarry.y));
             height = Mathf.Lerp(approach, height, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.64f, 1f, quarryEdge)));
             float lakeDist = Vector2.Distance(point, LakeCenter);
-            return Mathf.Lerp(LakeLevel - 5f, height,
+            height = Mathf.Lerp(LakeLevel - 5f, height,
                 Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(60f, 100f, lakeDist)));
+
+            // Пол тоннеля — ПОСЛЕ реки/карьера/озера/рельса: иначе рельеф снова закрывает проход.
+            if (Natural && _RockPasses.Count > 0 &&
+                IsInRockPassBore(point, out float boreH, out float boreLat, out float boreReach))
+            {
+                float carve = 0f;
+                // Внутри ~полотна+обочина — жёстко отметка дороги; дальше плавно к скале.
+                // Даже на грубой сетке heightmap проём остаётся открытым.
+                float hard = Mathf.Max(4.5f, (boreReach - 2f) * 0.35f);
+                carve = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(boreReach, hard, boreLat));
+                height = Mathf.Lerp(height, boreH - 0.08f, carve);
+            }
+
+            return height;
         }
 
         public static float RoadElevation(float radius)

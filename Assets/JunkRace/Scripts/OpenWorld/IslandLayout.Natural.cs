@@ -6,13 +6,16 @@ namespace JunkRace
     public sealed partial class IslandLayout
     {
         const float RoadCellSize = 64f;
-        readonly Dictionary<Vector2Int, List<(Vector2 a, Vector2 b)>> _RoadCells = new();
+        readonly Dictionary<Vector2Int, List<(Vector2 a, Vector2 b, int road, int seg)>> _RoadCells = new();
         readonly List<Vector2[]> _Roads = new();
+        readonly Dictionary<int, float[]> _RoadProfiles = new();
         readonly List<(Vector2 point, Vector2 direction, float length, float halfWidth)> _Bridges = new();
         readonly List<float> _RailCrossings = new();
         float[] _RailLengths;
         public bool Natural { get; }
         public IReadOnlyList<Vector2[]> Roads => _Roads;
+        /// <summary>Профили высот дорог (индекс в Roads → высота каждого сэмпла). Серпантин v7.</summary>
+        public IReadOnlyDictionary<int, float[]> RoadProfiles => _RoadProfiles;
         public IReadOnlyList<(Vector2 point, Vector2 direction, float length, float halfWidth)> Bridges => _Bridges;
         public IReadOnlyList<float> RailCrossings => _RailCrossings;
         public float RailLength => Natural ? _RailLengths[_RailLengths.Length - 1] : 2f * Mathf.PI * RailRadius;
@@ -41,12 +44,178 @@ namespace JunkRace
             AddRoad(false, westFork, northFork, new Vector2(-400, -229), new Vector2(-607, -107), Yards[2]);
             AddRoad(false, northFork, new Vector2(-219, -366), new Vector2(-57, -519),
                 new Vector2(124, -578), Yards[3]);
+            // v6+: верхний объезд гор — петля выше нижней дороги, возврат к горной свалке
+            // (альтернатива, не тупик; нижняя дорога остаётся).
+            if (_Version >= RoadsV6Version)
+            {
+                AddRoad(false,
+                    new Vector2(-400, -229),
+                    new Vector2(-560, -355),
+                    new Vector2(-780, -320),
+                    new Vector2(-910, -140),
+                    new Vector2(-870, 45),
+                    Yards[2]);
+                // Нижняя дорога вдоль реки/сухого русла: уходит с петли у (610,398),
+                // возвращается в другой точке у (-387,172) — другой вид, не параллель копия.
+                AddRoad(false,
+                    new Vector2(610, 398),
+                    new Vector2(520, 345),
+                    new Vector2(380, 315),
+                    new Vector2(200, 305),
+                    new Vector2(0, 325),
+                    new Vector2(-180, 345),
+                    new Vector2(-320, 305),
+                    new Vector2(-387, 172));
+            }
+
+            // v7+: серпантин по склону — высота задана по маршруту, без ручной правки сида.
+            if (_Version >= Version)
+            {
+                BuildSwitchbackClimb();
+                // Порядок: сначала fork/порталы/возврат в сеть, потом скала и дороги (в BuildRockPasses).
+                BuildRockPasses();
+            }
 
             _RailLengths = new float[RailSteps + 1];
             for (int i = 1; i <= RailSteps; i++)
                 _RailLengths[i] = _RailLengths[i - 1] + Vector2.Distance(RailPoint(i - 1), RailPoint(i));
 
+            // Сначала индексация колец (сбрасывает мосты), потом ветки ж/д — их мосты не теряются.
             IndexNaturalRoads();
+            if (_Version >= RoadsV6Version)
+                BuildRailBranches();
+        }
+
+        /// <summary>Ветка ж/д: выход с основного кольца, свой путь, возврат в другой точке.</summary>
+        public struct RailBranch
+        {
+            public float EnterDist;   // дистанция на основном кольце (вход)
+            public float ExitDist;    // дистанция на кольце (выход)
+            public Vector2[] Points;  // XZ ветки
+            public float[] CumDist;   // накопленная длина вдоль ветки
+            public float Length;
+        }
+
+        readonly List<RailBranch> _RailBranches = new();
+        public IReadOnlyList<RailBranch> RailBranches => _RailBranches;
+
+        /// <summary>
+        /// Две реальные развилки ж/д (v6): по долине и вокруг горного отрога.
+        /// Третьей пока нет. Колёса/кузов идут по Points без скачка на стрелке.
+        /// </summary>
+        void BuildRailBranches()
+        {
+            _RailBranches.Clear();
+
+            // Ветка 1 — по долине (южнее основной дуги, ближе к руслу).
+            var valley = new[]
+            {
+                RingPoint(0.12f * Mathf.PI),
+                new Vector2(220f, 160f),
+                new Vector2(80f, 195f),
+                new Vector2(-90f, 185f),
+                new Vector2(-240f, 140f),
+                RingPoint(0.48f * Mathf.PI),
+            };
+            // Ветка 2 — огибает горный отрог (западнее кольца).
+            var mountain = new[]
+            {
+                RingPoint(0.58f * Mathf.PI),
+                new Vector2(-180f, -40f),
+                new Vector2(-340f, -90f),
+                new Vector2(-480f, -30f),
+                new Vector2(-520f, 90f),
+                new Vector2(-380f, 150f),
+                RingPoint(0.95f * Mathf.PI),
+            };
+
+            AddRailBranch(valley);
+            AddRailBranch(mountain);
+        }
+
+        Vector2 RingPoint(float angle)
+        {
+            float radius = RailShape(angle);
+            return new Vector2(35f + radius * Mathf.Cos(angle), 0.79f * radius * Mathf.Sin(angle));
+        }
+
+        void AddRailBranch(Vector2[] knots)
+        {
+            if (knots.Length < 2) return;
+            var samples = new List<Vector2>();
+            int last = knots.Length - 1;
+            for (int i = 0; i < last; i++)
+            {
+                Vector2 a = knots[Mathf.Max(0, i - 1)];
+                Vector2 b = knots[i];
+                Vector2 c = knots[i + 1];
+                Vector2 d = knots[Mathf.Min(last, i + 2)];
+                int steps = Mathf.Max(2, Mathf.CeilToInt(Vector2.Distance(b, c) / 6f));
+                for (int j = 0; j < steps; j++)
+                {
+                    float t = (float)j / steps;
+                    samples.Add(Catmull(a, b, c, d, t));
+                }
+            }
+            samples.Add(knots[last]);
+
+            float enter = ClosestRailDist(samples[0]);
+            float exit = ClosestRailDist(samples[^1]);
+            var cum = new float[samples.Count];
+            for (int i = 1; i < samples.Count; i++)
+                cum[i] = cum[i - 1] + Vector2.Distance(samples[i - 1], samples[i]);
+
+            _RailBranches.Add(new RailBranch
+            {
+                EnterDist = enter,
+                ExitDist = exit,
+                Points = samples.ToArray(),
+                CumDist = cum,
+                Length = cum[^1],
+            });
+
+            // Мосты ветки — тот же список, что у основного кольца (настил/опоры по одной траектории).
+            for (int i = 1; i < samples.Count; i++)
+                AddBridge(samples[i - 1], samples[i], 1.7f);
+        }
+
+        static Vector2 Catmull(Vector2 a, Vector2 b, Vector2 c, Vector2 d, float t) =>
+            0.5f * (2f * b + (c - a) * t
+                + (2f * a - 5f * b + 4f * c - d) * (t * t)
+                + (3f * b - a - 3f * c + d) * (t * t * t));
+
+        float ClosestRailDist(Vector2 point)
+        {
+            float best = float.MaxValue;
+            int bestI = 0;
+            for (int i = 0; i < RailSteps; i++)
+            {
+                float d = (RailPoint(i) - point).sqrMagnitude;
+                if (d < best) { best = d; bestI = i; }
+            }
+            float angle = bestI * (2f * Mathf.PI / RailSteps);
+            return RailDistanceAt(angle);
+        }
+
+        /// <summary>Точка ветки на дистанции branchDist от входа (для поезда на ветке).</summary>
+        public bool RailBranchPose(in RailBranch branch, float branchDist, out Vector2 point, out Vector2 tangent)
+        {
+            point = default;
+            tangent = Vector2.right;
+            if (branch.Points == null || branch.Points.Length < 2 || branch.Length <= 0f) return false;
+            float d = Mathf.Clamp(branchDist, 0f, branch.Length);
+            int lo = 0, hi = branch.CumDist.Length - 1;
+            while (hi - lo > 1)
+            {
+                int mid = (lo + hi) / 2;
+                if (branch.CumDist[mid] <= d) lo = mid; else hi = mid;
+            }
+            float span = branch.CumDist[hi] - branch.CumDist[lo];
+            float t = span > 1e-5f ? (d - branch.CumDist[lo]) / span : 0f;
+            point = Vector2.Lerp(branch.Points[lo], branch.Points[hi], t);
+            tangent = (branch.Points[hi] - branch.Points[lo]).normalized;
+            if (tangent.sqrMagnitude < 1e-6f) tangent = Vector2.right;
+            return true;
         }
 
         void IndexNaturalRoads()
@@ -68,8 +237,8 @@ namespace JunkRace
                     {
                         var cell = new Vector2Int(x, z);
                         if (!_RoadCells.TryGetValue(cell, out var segments))
-                            _RoadCells.Add(cell, segments = new List<(Vector2, Vector2)>());
-                        segments.Add((a, b));
+                            _RoadCells.Add(cell, segments = new List<(Vector2, Vector2, int, int)>());
+                        segments.Add((a, b, roadIndex, i - 1));
                     }
                     AddBridge(a, b, halfWidth);
 
@@ -239,16 +408,21 @@ namespace JunkRace
         static Vector2Int RoadCell(Vector2 point) =>
             new Vector2Int(Mathf.FloorToInt(point.x / RoadCellSize), Mathf.FloorToInt(point.y / RoadCellSize));
 
-        public float RoadDistance(Vector2 point, out Vector2 nearest)
+        public float RoadDistance(Vector2 point, out Vector2 nearest) =>
+            RoadDistance(point, out nearest, out _, out _);
+
+        public float RoadDistance(Vector2 point, out Vector2 nearest, out int roadIndex, out int segmentIndex)
         {
             nearest = point;
+            roadIndex = -1;
+            segmentIndex = -1;
             float radius = point.magnitude;
             if (!Natural)
                 return Mathf.Min(Mathf.Abs(radius - RoadRadius),
                     radius <= RegionalYardDistance ? Mathf.Min(Mathf.Abs(point.x), Mathf.Abs(point.y)) : float.PositiveInfinity);
             if (!_RoadCells.TryGetValue(RoadCell(point), out var segments)) return float.PositiveInfinity;
             float best = float.PositiveInfinity;
-            foreach (var (a, b) in segments)
+            foreach (var (a, b, r, seg) in segments)
             {
                 Vector2 delta = b - a;
                 Vector2 sample = a + delta * Mathf.Clamp01(Vector2.Dot(point - a, delta) / delta.sqrMagnitude);
@@ -256,14 +430,38 @@ namespace JunkRace
                 if (distance >= best) continue;
                 best = distance;
                 nearest = sample;
+                roadIndex = r;
+                segmentIndex = seg;
             }
             return Mathf.Sqrt(best);
         }
 
-        public float RoadHeight(Vector2 point)
+        float SampleRoadProfile(float[] profile, int segmentIndex, Vector2 nearest, int roadIndex)
         {
-            float height = RoadElevation(point.magnitude);
-            if (!Natural) return height;
+            if (profile == null || profile.Length == 0) return RoadElevation(nearest.magnitude);
+            if (roadIndex < 0 || roadIndex >= _Roads.Count) return profile[0];
+            var road = _Roads[roadIndex];
+            if (segmentIndex < 0 || segmentIndex + 1 >= road.Length || segmentIndex + 1 >= profile.Length)
+                return profile[profile.Length - 1];
+            Vector2 a = road[segmentIndex], b = road[segmentIndex + 1];
+            Vector2 delta = b - a;
+            float t = delta.sqrMagnitude > 1e-6f
+                ? Mathf.Clamp01(Vector2.Dot(nearest - a, delta) / delta.sqrMagnitude)
+                : 0f;
+            return Mathf.Lerp(profile[segmentIndex], profile[segmentIndex + 1], t);
+        }
+
+        /// <summary>Высота полотна в точке nearest без повторного поиска дороги.</summary>
+        float RoadHeightNear(Vector2 nearest, int roadIndex, int segmentIndex)
+        {
+            float height = RoadElevation(nearest.magnitude);
+            if (roadIndex >= 0 && _RoadProfiles.TryGetValue(roadIndex, out var profile))
+                height = SampleRoadProfile(profile, segmentIndex, nearest, roadIndex);
+            return ApplyYardRoadBlends(height, nearest);
+        }
+
+        float ApplyYardRoadBlends(float height, Vector2 point)
+        {
             // Два сближающихся полотна у съезда со свалки используют общий продольный профиль.
             float blend = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(48f, 78f, point.x))
                 * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(200f, 162f, point.x))
@@ -274,6 +472,19 @@ namespace JunkRace
                 height = Mathf.Lerp(MainYardHeight, height,
                     Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(70f, 118f, MainYardDistance(point))));
             return height;
+        }
+
+        public float RoadHeight(Vector2 point)
+        {
+            if (!Natural) return RoadElevation(point.magnitude);
+            float legacy = ApplyYardRoadBlends(RoadElevation(point.magnitude), point);
+            if (_RoadProfiles.Count == 0) return legacy;
+
+            float distance = RoadDistance(point, out var nearest, out int roadIndex, out int segmentIndex);
+            if (roadIndex < 0 || distance >= 56f || !_RoadProfiles.ContainsKey(roadIndex)) return legacy;
+            float profileH = RoadHeightNear(nearest, roadIndex, segmentIndex);
+            float weight = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(56f, 5f, distance));
+            return Mathf.Lerp(legacy, profileH, weight);
         }
 
         internal float RoadSurfaceHeight(Vector2 point, float crown)
@@ -402,6 +613,250 @@ namespace JunkRace
                 points[i] = new Vector3(point.x, RoadSurfaceHeight(point, 0.16f), point.y);
             }
             return points;
+        }
+
+        /// <summary>
+        /// Правило v7: серпантин по склону. Участок вдоль контура → широкие петли набора высоты →
+        /// полка. Высота и уклон задаются по всему маршруту (макс. уклон — чтобы тронуться на подъёме),
+        /// геометрия XZ — только новые точки; готовые дороги не перекраиваем.
+        /// </summary>
+        void BuildSwitchbackClimb()
+        {
+            const float maxGrade = 0.07f;
+            const float desiredRise = 40f;
+            var core = new Vector2(-790f, 155f);
+            var footSearch = core + new Vector2(250f, -230f);
+
+            // Старт — ближайший сэмпл уже существующей дороги (не трогаем её геометрию).
+            Vector2 start = default;
+            int bestRoad = -1;
+            float bestD = float.MaxValue;
+            for (int r = 0; r < _Roads.Count; r++)
+            {
+                var road = _Roads[r];
+                for (int i = 0; i < road.Length; i++)
+                {
+                    float d = Vector2.Distance(road[i], footSearch);
+                    if (d >= bestD) continue;
+                    bestD = d;
+                    start = road[i];
+                    bestRoad = r;
+                }
+            }
+            if (bestRoad < 0 || bestD > 560f) return;
+
+            Vector2 toward = core - start;
+            if (toward.sqrMagnitude < 1f) toward = Vector2.left;
+            toward.Normalize();
+            // Чуть вбок от ядра: полка смотрит в долину, не в пик.
+            Vector2 shelfDir = (toward + new Vector2(0.2f, -0.4f)).normalized;
+            float startH = RoadHeightNear(start, -1, -1);
+
+            // Цель: дальше в склон; длина маршрута даёт уклон ≤ maxGrade при нужном наборе высоты.
+            float straight = Mathf.Clamp(desiredRise / (maxGrade * 0.82f), 280f, 520f);
+            Vector2 end = start + shelfDir * straight;
+            if (!IsSwitchbackEndpoint(end, startH + desiredRise)) return;
+
+            var knots = BuildSerpentineKnots(start, end, bandHalf: 78f, alongSlope: 72f);
+            if (knots == null || knots.Length < 6) return;
+
+            var samples = SampleCatmullXZ(knots, step: 5f);
+            if (samples == null || samples.Length < 12) return;
+            if (!IsSwitchbackPathClear(samples)) return;
+
+            float endH = Mathf.Min(startH + desiredRise, startH + maxGrade * 0.9f * PathLength(samples));
+            var profile = BuildRoadProfile(samples, startH, endH, maxGrade);
+            if (profile == null) return;
+
+            _Roads.Add(samples);
+            _RoadProfiles[_Roads.Count - 1] = profile;
+        }
+
+        bool IsSwitchbackEndpoint(Vector2 end, float minHeight)
+        {
+            if (Mathf.Abs(end.x) > 1680f || Mathf.Abs(end.y) > 1680f) return false;
+            if (InRiver(end) && !IsFord(end)) return false;
+            if (WaterDepth(end) > 0.2f) return false;
+            if (RailClearance(end) < 48f) return false;
+            if (Vector2.Distance(end, LakeCenter) < 170f) return false;
+            if ((end - Quarry).sqrMagnitude < 150f * 150f) return false;
+            for (int i = 0; i < 4; i++)
+                if (Vector2.Distance(end, RegionalYard(i)) < 170f) return false;
+            if (MainYard != Vector2.zero && MainYardDistance(end) < 200f) return false;
+            // Полка выше стартовой отметки (набор высоты), но не «в облаках».
+            float natural = Height(end);
+            return minHeight > RoadElevation(end.magnitude) + 8f &&
+                   natural > SeaLevel + 12f;
+        }
+
+        /// <summary>Вдоль склона, затем петли в бок, выход к end. Без VaryLayoutPoint — геометрия серпантина.</summary>
+        static Vector2[] BuildSerpentineKnots(Vector2 start, Vector2 end, float bandHalf, float alongSlope)
+        {
+            Vector2 delta = end - start;
+            float straight = delta.magnitude;
+            if (straight < 80f) return null;
+            Vector2 fwd = delta / straight;
+            Vector2 side = new Vector2(-fwd.y, fwd.x);
+            // Направление «вдоль склона» — противоположное боку петель, с небольшим наклоном к набору.
+            Vector2 contour = (side * 0.85f + fwd * 0.25f).normalized;
+
+            var knots = new List<Vector2>(16) { start };
+            // 1) Участок вдоль склона (малый набор высоты).
+            Vector2 alongPoint = start + contour * alongSlope;
+            knots.Add(alongPoint);
+
+            // 2) Набор высоты широкими петлями.
+            int legs = Mathf.Clamp(Mathf.RoundToInt(straight / 95f), 4, 7);
+            for (int i = 0; i < legs; i++)
+            {
+                float t = 0.18f + 0.7f * (i + 1f) / legs;
+                float lateral = (i % 2 == 0 ? 1f : -1f) * bandHalf;
+                if (i >= legs - 1) lateral *= 0.35f;
+                Vector2 p = start + fwd * (straight * t) + side * lateral;
+                p.x = Mathf.Clamp(p.x, -1750f, 1750f);
+                p.y = Mathf.Clamp(p.y, -1750f, 1750f);
+                knots.Add(p);
+            }
+
+            // 3) Выход на полку.
+            knots.Add(end);
+            return knots.ToArray();
+        }
+
+        static Vector2[] SampleCatmullXZ(Vector2[] knots, float step)
+        {
+            if (knots == null || knots.Length < 2) return null;
+            var samples = new List<Vector2>(knots.Length * 8);
+            int last = knots.Length - 1;
+            for (int i = 0; i < last; i++)
+            {
+                Vector2 a = knots[Mathf.Max(0, i - 1)];
+                Vector2 b = knots[i];
+                Vector2 c = knots[i + 1];
+                Vector2 d = knots[Mathf.Min(last, i + 2)];
+                int steps = Mathf.Max(2, Mathf.CeilToInt(Vector2.Distance(b, c) / step));
+                for (int j = 0; j < steps; j++)
+                {
+                    float t = (float)j / steps;
+                    samples.Add(0.5f * (2f * b + (c - a) * t
+                        + (2f * a - 5f * b + 4f * c - d) * (t * t)
+                        + (3f * b - a - 3f * c + d) * (t * t * t)));
+                }
+            }
+            samples.Add(knots[last]);
+            return samples.ToArray();
+        }
+
+        bool IsSwitchbackPathClear(Vector2[] samples)
+        {
+            int bad = 0;
+            int railHits = 0;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                Vector2 p = samples[i];
+                if (Mathf.Abs(p.x) > 1780f || Mathf.Abs(p.y) > 1780f) return false;
+                if (WaterDepth(p) > 0.35f && !IsFord(p)) bad++;
+                if (RailClearance(p) < 14f) railHits++;
+                for (int y = 0; y < 4; y++)
+                    if (Vector2.Distance(p, RegionalYard(y)) < 70f) bad++;
+                if (MainYard != Vector2.zero && MainYardDistance(p) < 90f) bad++;
+                if ((p - Quarry).sqrMagnitude < 110f * 110f) bad++;
+            }
+            // Ж/д: короткий проход через переезд допустим (IndexNaturalRoads добавит crossing),
+            // длинная трасса вдоль рельс — нет.
+            if (railHits > samples.Length / 6) return false;
+            return bad <= samples.Length / 20;
+        }
+
+        static float PathLength(Vector2[] samples)
+        {
+            float total = 0f;
+            for (int i = 1; i < samples.Length; i++)
+                total += Vector2.Distance(samples[i - 1], samples[i]);
+            return total;
+        }
+
+        /// <summary>
+        /// Плавный продольный профиль: старт и финиш сглажены (машина трогается на подъёме),
+        /// уклон не выше maxGrade, вертикальные перегибы сняты скользящим средним.
+        /// </summary>
+        static float[] BuildRoadProfile(Vector2[] samples, float startH, float endH, float maxGrade)
+        {
+            int n = samples.Length;
+            if (n < 2) return null;
+            var cum = new float[n];
+            for (int i = 1; i < n; i++)
+                cum[i] = cum[i - 1] + Vector2.Distance(samples[i - 1], samples[i]);
+            float total = cum[n - 1];
+            if (total < 40f) return null;
+
+            // Достигаемый набор: уклон вдоль маршрута ≤ maxGrade.
+            float reachable = startH + maxGrade * 0.9f * total;
+            float targetEnd = Mathf.Min(endH, reachable);
+            if (targetEnd < startH + 4f) targetEnd = startH + Mathf.Min(6f, maxGrade * 0.5f * total);
+
+            var h = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = cum[i] / total;
+                // Мягкий старт/финиш, устойчивый серединный уклон.
+                float s = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((t - 0.05f) / 0.9f));
+                h[i] = Mathf.Lerp(startH, targetEnd, s);
+            }
+
+            for (int pass = 0; pass < 10; pass++)
+            {
+                for (int i = 1; i < n; i++)
+                {
+                    float run = cum[i] - cum[i - 1];
+                    if (run < 0.05f) continue;
+                    float dh = h[i] - h[i - 1];
+                    float maxDh = maxGrade * run;
+                    if (Mathf.Abs(dh) <= maxDh) continue;
+                    float excess = (Mathf.Abs(dh) - maxDh) * 0.5f * Mathf.Sign(dh);
+                    h[i] -= excess;
+                    h[i - 1] += excess * 0.35f;
+                }
+                h[0] = startH;
+                h[n - 1] = targetEnd;
+            }
+
+            var smoothed = new float[n];
+            smoothed[0] = startH;
+            smoothed[n - 1] = targetEnd;
+            for (int i = 1; i < n - 1; i++)
+                smoothed[i] = (h[i - 1] + 2f * h[i] + h[i + 1]) * 0.25f;
+            // Фиксируем края после сглаживания.
+            smoothed[0] = startH;
+            smoothed[1] = Mathf.Lerp(startH, smoothed[1], 0.5f);
+            smoothed[n - 1] = targetEnd;
+            smoothed[n - 2] = Mathf.Lerp(targetEnd, smoothed[n - 2], 0.5f);
+
+            // Контроль уклона после сглаживания.
+            for (int pass = 0; pass < 6; pass++)
+            {
+                bool ok = true;
+                for (int i = 1; i < n; i++)
+                {
+                    float run = cum[i] - cum[i - 1];
+                    if (run < 0.05f) continue;
+                    if (Mathf.Abs(smoothed[i] - smoothed[i - 1]) <= maxGrade * run + 0.02f) continue;
+                    ok = false;
+                    float mid = (smoothed[i] + smoothed[i - 1]) * 0.5f;
+                    float cap = maxGrade * run;
+                    float dh = smoothed[i] - smoothed[i - 1];
+                    if (Mathf.Abs(dh) > cap)
+                    {
+                        smoothed[i] = mid + Mathf.Sign(dh) * cap * 0.5f;
+                        smoothed[i - 1] = mid - Mathf.Sign(dh) * cap * 0.5f;
+                    }
+                }
+                smoothed[0] = startH;
+                smoothed[n - 1] = targetEnd;
+                if (ok) break;
+            }
+
+            return smoothed;
         }
     }
 }
