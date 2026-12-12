@@ -7,7 +7,7 @@ namespace JunkRace
     {
         // Build complete itineraries before the river and rail passes. Their indexes
         // must see the final road geometry when choosing crossings and bridges.
-        void BuildRoadCircuits()
+        IEnumerable<object> BuildRoadCircuits()
         {
             const int sectors = 32;
             bool hasSummit = _RoadProfiles.TryGetValue(8, out var climb);
@@ -34,6 +34,7 @@ namespace JunkRace
             for (int pass = 0; pass < 3; pass++)
             for (int i = 0; i < sectors; i++)
             {
+                yield return null;
                 Vector2 prev = ring[(i + sectors - 1) % sectors], next = ring[(i + 1) % sectors];
                 float best = float.PositiveInfinity;
                 for (float r = coast[i] - 110; r > 650; r -= 48)
@@ -69,10 +70,12 @@ namespace JunkRace
             // Reserve distinct junctions instead of collecting roads at one hub.
             for (int i = 0; i < sectors; i += 2)
             {
+                yield return null;
                 Vector2 end = ring[i];
                 var candidates = new List<(float score, Vector2 p)>();
                 for (int r = 1; r < original; r++)
                 {
+                    yield return null;
                     if (_RoadProfiles.ContainsKey(r)) continue;
                     var path = _Roads[r];
                     for (int k = 4; k < path.Length - 4; k += 8)
@@ -133,6 +136,7 @@ namespace JunkRace
                 // and connect both ends and the middle before publishing a loop.
                 for (int i = 0; i < sectors; i += 4)
                 {
+                    yield return null;
                     int mid = i + 2, end = (i + 4) % sectors;
                     if (!reached.Contains(ring[i]) || !reached.Contains(ring[mid]) ||
                         !reached.Contains(ring[end])) continue;
@@ -197,6 +201,7 @@ namespace JunkRace
                 float endHeight = 0, bestCost = float.PositiveInfinity;
                 for (int r = 1; r < _Roads.Count; r++)
                 {
+                    yield return null;
                     if (_RoadProfiles.ContainsKey(r)) continue;
                     var road = _Roads[r];
                     for (int k = 1; k < road.Length; k += 7)

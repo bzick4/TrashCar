@@ -7,7 +7,7 @@ namespace JunkRace
     {
         const int JunctionRing = 1;
 
-        void AddTurnoutLanes(Vector2[] center, float level, float halfSpacing)
+        IEnumerable<object> AddTurnoutLanes(Vector2[] center, float level, float halfSpacing)
         {
             var ring = _RailCircuits[JunctionRing].Points;
             for (int direction = 0; direction < 2; direction++)
@@ -21,8 +21,12 @@ namespace JunkRace
                     lane[i] = new Vector3(p.x, level, p.y);
                 }
 
-                Vector3[] entry = FindTurnout(ring, lane[0], (lane[1] - lane[0]).normalized, joiningRing: false, out int enter);
-                Vector3[] exit = FindTurnout(ring, lane[^1], (lane[^1] - lane[^2]).normalized, joiningRing: true, out int leave);
+                Vector3[] entry = null, exit = null;
+                int enter = 0, leave = 0;
+                foreach (var step in FindTurnout(ring, lane[0], (lane[1] - lane[0]).normalized,
+                    false, (path,index) => { entry = path; enter = index; })) yield return step;
+                foreach (var step in FindTurnout(ring, lane[^1], (lane[^1] - lane[^2]).normalized,
+                    true, (path,index) => { exit = path; leave = index; })) yield return step;
                 var points = new List<Vector3>(entry.Length + lane.Length + exit.Length);
                 for (int i = 0; i < entry.Length - 1; i++) points.Add(entry[i]);
                 points.AddRange(lane);
@@ -101,11 +105,11 @@ namespace JunkRace
             int OutsideIndex(int innerIndex) => (ringCount - innerIndex) % ringCount;
         }
 
-        Vector3[] FindTurnout(Vector3[] ring, Vector3 endpoint, Vector3 laneForward, bool joiningRing, out int ringIndex)
+        IEnumerable<object> FindTurnout(Vector3[] ring, Vector3 endpoint, Vector3 laneForward, bool joiningRing, System.Action<Vector3[],int> complete)
         {
             int count = ring.Length - 1;
             Vector3[] best = null;
-            ringIndex = 0;
+            int ringIndex = 0;
             double bestCost = double.PositiveInfinity;
             int closest = 0;
             for (int i = 1; i < count; i++)
@@ -127,6 +131,8 @@ namespace JunkRace
                     var last = to - toAxis * (distance * handleScale);
                     int samples = Mathf.Max(2, Mathf.CeilToInt((Vector3.Distance(from, first) +
                         Vector3.Distance(first, last) + Vector3.Distance(last, to)) / 4f));
+                    if (distance * 35 >= bestCost) continue;
+                    yield return null;
                     var curve = new Vector3[samples + 1];
                     double cost = distance * 35;
                     Vector3 backward = fromAxis;
@@ -140,15 +146,18 @@ namespace JunkRace
                         var heading = (p - curve[i - 1]).normalized;
                         float turn = Vector3.Angle(backward, heading);
                         backward = heading;
-                        float cover = Mathf.Max(0f, Height(at) - p.y - 8f);
+                        float ground = Height(at);
+                        float cover = Mathf.Max(0f, ground - p.y - 8f);
                         cost += turn * turn * 25f + cover * cover * 0.25f;
                         if (!RailAvoidsYards(at, 105f) || IsInRockPassBore(at, out _)) cost += 10000000f;
-                        if (Height(at) < SeaLevel + 4f && !InRiver(at)) cost += 30000f;
+                        if (ground < SeaLevel + 4f && !InRiver(at)) cost += 30000f;
                         // The first meters at the switch intentionally share the ring.
                         // Beyond them prefer curves that keep away from the outer track.
                         float onSwitch = joiningRing ? 1f - t : t;
                         if (onSwitch > 0.12f && TryRailCircuit(at, out float railDistance, out float elevation) &&
                             railDistance < 8f && Mathf.Abs(p.y - elevation) < 6f) cost += 15000f;
+                        // All remaining penalties are non-negative.
+                        if (cost >= bestCost) break;
                     }
                     if (cost >= bestCost) continue;
                     bestCost = cost;
@@ -156,7 +165,7 @@ namespace JunkRace
                     ringIndex = index;
                 }
             }
-            return best;
+            complete(best, ringIndex);
 
             static float PlanSqr(Vector3 p) => p.x * p.x + p.z * p.z;
         }

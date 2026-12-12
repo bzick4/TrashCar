@@ -52,7 +52,7 @@ namespace JunkRace
             }
         }
 
-        void BuildPerimeterRail()
+        IEnumerable<object> BuildPerimeterRail()
         {
             // Follow the seeded shoreline in its own coordinate system. Filter
             // the radial samples so the track never inherits sharp coastal noise.
@@ -60,6 +60,7 @@ namespace JunkRace
             var radii = new float[steps];
             for (int i = 0; i < steps; i++)
             {
+                if (i % 32 == 0) yield return null;
                 float angle = i * Mathf.PI * 2f / steps;
                 float coast = CoastRadius(angle);
                 float best = coast - 260f;
@@ -89,11 +90,11 @@ namespace JunkRace
                 shore[i] = CoastAt(i * Mathf.PI * 2f / steps, total / weights);
             }
 
-            AddCoastalTrack(shore, -5.5f, reverse: true);
-            AddCoastalTrack(shore, 5.5f, reverse: false);
+            foreach (var step in AddCoastalTrack(shore, -5.5f, reverse: true)) yield return step;
+            foreach (var step in AddCoastalTrack(shore, 5.5f, reverse: false)) yield return step;
 
-            AddCrossIslandTrack(Vector2.up, elevated: false);
-            AddCrossIslandTrack(Vector2.right, elevated: true);
+            foreach (var step in AddCrossIslandTrack(Vector2.up, elevated: false)) yield return step;
+            foreach (var step in AddCrossIslandTrack(Vector2.right, elevated: true)) yield return step;
             if (_Version >= 13) AddRingCrossovers();
             FindCircuitRoadCrossings();
 
@@ -101,8 +102,15 @@ namespace JunkRace
                 Vector2.Scale(_CoastScale, new Vector2(Mathf.Cos(angle), Mathf.Sin(angle))) * radius;
         }
 
-        void AddCoastalTrack(Vector2[] coast, float offset, bool reverse)
+        IEnumerable<object> AddCoastalTrack(Vector2[] coast, float offset, bool reverse)
         {
+            // The first track changes Height(), so cache only within one track.
+            var heights = new float[coast.Length];
+            for (int i = 0; i < heights.Length; i++)
+            {
+                if (i % 128 == 0) yield return null;
+                heights[i] = Height(coast[i]);
+            }
             var points = new Vector3[coast.Length + 1];
             for (int i = 0; i < coast.Length; i++)
             {
@@ -111,14 +119,14 @@ namespace JunkRace
                 var p = coast[at] + Vector2.Perpendicular(tangent) * offset;
                 float height = 44f;
                 for (int k = -16; k <= 16; k += 4)
-                    height += Mathf.Max(0f, Height(coast[(at + k + coast.Length) % coast.Length]) - 62f) / 12f;
+                    height += Mathf.Max(0f, heights[(at + k + coast.Length) % coast.Length] - 62f) / 12f;
                 points[i] = new Vector3(p.x, height, p.y);
             }
             points[^1] = points[0];
             AddRailCircuit(points);
         }
 
-        void AddCrossIslandTrack(Vector2 axis, bool elevated)
+        IEnumerable<object> AddCrossIslandTrack(Vector2 axis, bool elevated)
         {
             const int samples = 280;
             const int capSteps = 24;
@@ -129,11 +137,13 @@ namespace JunkRace
             foreach (float shift in new[] { -450f, -330f, -210f, 210f, 330f, 450f, -570f, 570f, 0f })
             foreach (float bend in new[] { -170f, 0f, 170f })
             {
+                yield return null;
                 var candidate = new Vector2[samples + 1];
                 double cost = 0;
                 float extent = 840f;
                 for (int i = 0; i <= samples; i++)
                 {
+                    if (cost >= bestCost) break;
                     float t = i / (float)samples;
                     var p = axis * Mathf.Lerp(-extent, extent, t) +
                         lateral * (shift + Mathf.Sin(t * Mathf.PI * 2f) * bend);
@@ -152,8 +162,8 @@ namespace JunkRace
 
             if (HasRailTurnouts)
             {
-                AddTurnoutLanes(best, elevated ? 52f : 34f, halfSpacing);
-                return;
+                foreach (var step in AddTurnoutLanes(best, elevated ? 52f : 34f, halfSpacing)) yield return step;
+                yield break;
             }
 
             var points = new List<Vector3>((samples + capSteps) * 2 + 1);
@@ -240,14 +250,15 @@ namespace JunkRace
                     var to = track[i];
                     Vector2 a = new(from.x, from.z), delta = new(to.x - from.x, to.z - from.z);
                     float length = Vector3.Distance(from, to);
-                    if (RoadDistance(a + delta * 0.5f, out _) <= delta.magnitude * 0.5f + 1f)
+                    if (_RoadCells.TryGetValue(RoadCell(a), out var nearby) &&
+                        RoadDistance(a + delta * 0.5f, out _) <= delta.magnitude * 0.5f + 1f)
                     {
-                        foreach (var road in _Roads)
-                        for (int j = 1; j < road.Length; j++)
+                        // Road cells include a 72 m margin, wider than the 32 m test below.
+                        foreach (var segment in nearby)
                         {
-                            var offset = road[j - 1] - a;
+                            var offset = segment.a - a;
                             if (offset.sqrMagnitude > 32f * 32f) continue;
-                            var direction = road[j] - road[j - 1];
+                            var direction = segment.b - segment.a;
                             float det = Cross(delta, direction);
                             if (Mathf.Abs(det) < 0.001f) continue;
                             float t = Cross(offset, direction) / det;

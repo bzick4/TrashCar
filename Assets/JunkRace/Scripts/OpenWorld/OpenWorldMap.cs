@@ -130,7 +130,7 @@ namespace JunkRace
         {
             _Dirty = true;
             Changed?.Invoke();
-            if (_Panel.gameObject.activeInHierarchy) Draw();
+            Draw();
         }
 
         public void ApplyState(List<int> cells, List<OpenWorldMapMarker> markers)
@@ -142,7 +142,7 @@ namespace JunkRace
             _World.DiscoveredCells = cells;
             _World.MapMarkers = markers ?? new List<OpenWorldMapMarker>();
             _Dirty = true;
-            if (_Panel.gameObject.activeInHierarchy) Draw();
+            Draw();
         }
 
         public bool AddMarker(OpenWorldMapMarker marker)
@@ -166,44 +166,113 @@ namespace JunkRace
         }
 
         Color32[] _DrawPixels;
-        byte[] _TransportPixels;
+        readonly List<(int pixel, int cell, bool road)> _Transport = new();
 
-        void BakeMap()
+        bool _Ready;
+        Texture2D _Arrow;
+
+        internal IEnumerator PrepareMap(OpenWorldIsland island)
+        {
+            var bake = BakeMap(island);
+            while (bake.MoveNext()) yield return bake.Current;
+            _Ready = true;
+            Draw();
+            var hud = Ui.Canvas("Миникарта", 4, transform);
+            var frame = Ui.Image("Рамка карты", hud, null, new Color(0.13f,0.10f,0.08f,0.95f));
+            frame.raycastTarget = false;
+            var rect = frame.rectTransform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.zero;
+            bool touch = Application.isMobilePlatform || UnityEngine.InputSystem.Touchscreen.current != null;
+            rect.sizeDelta = Vector2.one * (touch ? 184 : 244);
+            rect.anchoredPosition = new Vector2(26, touch ? 365 : 26);
+            var map = Ui.Raw("Местность", rect, _Texture);
+            map.raycastTarget = false;
+            Ui.Stretch(map.rectTransform,4,4,4,4);
+            _Arrow = new Texture2D(32,32,TextureFormat.RGBA32,false);
+            for (int y=0;y<32;y++)
+            for (int x=0;x<32;x++)
+            {
+                float edge = (31-y)*0.46f - Mathf.Abs(x-15.5f);
+                _Arrow.SetPixel(x,y,edge < 0 ? Color.clear : edge < 2 || y < 3 ? Color.black : Color.white);
+            }
+            _Arrow.Apply(false,true);
+            var arrow = Ui.Raw("Направление",map.transform,_Arrow);
+            arrow.raycastTarget = false;
+            arrow.rectTransform.sizeDelta = Vector2.one*22;
+            _MiniFrame = frame.gameObject;
+            _MiniMap = map;
+            _Pointer = arrow.rectTransform;
+            var camera = Camera.main;
+            if (camera != null) _Follow = camera.GetComponent<FollowCamera>();
+            if (_Follow != null) _Follow.ViewChanged += MovePointer;
+            SetHudVisible(!OpenWorldEntry.MenuOpen);
+        }
+
+        FollowCamera _Follow;
+        GameObject _MiniFrame;
+        UnityEngine.UI.RawImage _MiniMap;
+        RectTransform _Pointer;
+
+        internal void SetHudVisible(bool visible)
+        {
+            if (_MiniFrame == null) return;
+            _MiniFrame.SetActive(visible);
+            if (!visible || World.Local is not Component player) return;
+            Draw();
+            var camera = Camera.main;
+            MovePointer(player.transform.position, (camera ? camera.transform : player.transform).eulerAngles.y);
+        }
+
+        void MovePointer(Vector3 p, float heading)
+        {
+            if (!_MiniFrame.activeSelf) return;
+            const float span = 680f / (IslandLayout.HalfSize * 2f);
+            Vector2 uv = new Vector2(p.x,p.z)/(IslandLayout.HalfSize*2f) + Vector2.one*0.5f;
+            Vector2 origin = new(Mathf.Clamp(uv.x-span/2,0,1-span), Mathf.Clamp(uv.y-span/2,0,1-span));
+            if (_MiniMap.uvRect.position != origin || _MiniMap.uvRect.width != span)
+                _MiniMap.uvRect = new Rect(origin, Vector2.one*span);
+            Vector2 anchor = (uv-origin)/span;
+            if (_Pointer.anchorMin != anchor)
+            {
+                _Pointer.anchorMin = _Pointer.anchorMax = anchor;
+                _Pointer.anchoredPosition = Vector2.zero;
+            }
+            _Pointer.localRotation = Quaternion.Euler(0,0,-heading);
+        }
+
+        IEnumerator BakeMap(OpenWorldIsland island)
         {
             _BasePixels = new Color32[Resolution * Resolution];
             _DrawPixels = new Color32[_BasePixels.Length];
-            _TransportPixels = new byte[_BasePixels.Length];
+            _Transport.Clear();
             for (int y = 0; y < Resolution; y++)
             for (int x = 0; x < Resolution; x++)
             {
+                if (x == 0 && y % 8 == 0) yield return null;
                 Vector2 p = Point(x, y);
-                float height = _Layout.Height(p);
+                // Sample the finished terrain instead of rebuilding its height a second time.
+                float height = island.GroundPoint(p).y;
                 Color color = Biomes[(int)_Layout.Biome(p) - 1];
                 _BasePixels[y * Resolution + x] = IsWater(p, height)
                     ? new Color32(68, 117, 149, 255)
                     : (Color32)(color * Mathf.Lerp(0.82f, 1.21f, Mathf.InverseLerp(0, 170, height)));
                 int i = y * Resolution + x;
                 _BasePixels[i].a = 255;
-                if (_Layout.RoadDistance(p, out _) < 10f) _TransportPixels[i] = 2;
-                else if (_Layout.RailClearance(p) < 10f) _TransportPixels[i] = 1;
+                if (_Layout.RoadDistance(p, out _) < 10f) _Transport.Add((i, Cell(p), true));
+                else if (_Layout.RailClearance(p) < 10f) _Transport.Add((i, Cell(p), false));
             }
         }
 
         void Draw()
         {
             if (!_Dirty) return;
-            if (_BasePixels == null) BakeMap();
+            if (!_Ready) return;
             var pixels = _DrawPixels;
             Array.Copy(_BasePixels, pixels, pixels.Length);
-            for (int y = 0; y < Resolution; y++)
-            for (int x = 0; x < Resolution; x++)
-            {
-                Vector2 p = Point(x, y);
-                int i = y * Resolution + x;
-                if (_TransportPixels[i] == 0 || !_Discovered.Contains(Cell(p))) continue;
-                pixels[i] = _TransportPixels[i] == 2
-                    ? new Color32(238, 210, 156, 255) : new Color32(61, 58, 60, 255);
-            }
+            foreach (var item in _Transport)
+                if (_Discovered.Contains(item.cell))
+                    pixels[item.pixel] = item.road
+                        ? new Color32(238, 210, 156, 255) : new Color32(61, 58, 60, 255);
 
             Dot(pixels, _Layout.MainYard, new Color32(245, 163, 76, 255), 3);
             for (int i = 0; i < 4; i++) DrawDiscovered(pixels, _Layout.RegionalYard(i));
@@ -352,6 +421,8 @@ namespace JunkRace
 
         void OnDestroy()
         {
+            if (_Follow != null) _Follow.ViewChanged -= MovePointer;
+            if (_Arrow != null) Destroy(_Arrow);
             if (_Texture != null) Destroy(_Texture);
         }
     }

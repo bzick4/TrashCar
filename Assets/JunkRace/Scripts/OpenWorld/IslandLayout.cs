@@ -104,7 +104,7 @@ namespace JunkRace
         readonly float _RiverScale = 1f, _BiomeWarp = 420f;
         /// <summary>Версия, с которой построен этот экземпляр (для Height и дорог).</summary>
         readonly int _Version;
-        public Vector2 LakeCenter { get; }
+        public Vector2 LakeCenter { get; private set; }
         public Vector2 MainYard { get; private set; }
         public float MainYardHeight { get; private set; }
         internal Vector3 MainYardOrigin => new Vector3(MainYard.x, MainYardHeight, MainYard.y);
@@ -116,8 +116,21 @@ namespace JunkRace
 
         public static bool SupportsVersion(int version) => version >= LegacyVersion && (version <= Version || version == BenchmarkValleyVersion);
 
+        readonly int _Seed;
+        bool _Built;
+
         public IslandLayout(int seed, int version = Version)
+            : this(seed, version, deferBuild: false)
         {
+        }
+
+        /// <summary>
+        /// deferBuild=true — только инициализация; тяжёлые шаги через BuildSteps() (покадрово).
+        /// false — как раньше, всё сразу (валидатор/редактор).
+        /// </summary>
+        public IslandLayout(int seed, int version, bool deferBuild)
+        {
+            _Seed = seed;
             _Version = version;
             Natural = version >= FirstNaturalVersion;
             _Varied = version >= VariedVersion;
@@ -159,42 +172,73 @@ namespace JunkRace
                     _RegionalYardPositions[i] = VaryLayoutPoint(Yards[i]);
                 if (HasBenchmarkValley)
                     LakeCenter = BenchmarkValleyOrigin + new Vector2(-126f, 193f);
-                BuildNaturalLayout();
-                if (version >= BalancedVersion)
-                {
-                    BalanceBiomes();
-                    if (HasBenchmarkValley) InstallBenchmarkValley();
-                    else PlaceMainYard(seed);
-                }
-                if (HasRoadCircuits) BuildRoadCircuits();
-                else if (version >= LocalRoadVersion) BuildLocalRoadNetwork(seed);
-                if (HasRiverNetwork)
-                {
-                    BuildRiverNetwork();
-                    IndexNaturalRoads();
-                }
-                if (HasPerimeterRail) BuildPerimeterRail();
-                // После всех дорог: ложбины, которые полотно перекрывает — река + мост.
-                FindGorgeStreams();
-                if (RaisedLake)
-                {
-                    if (_Version >= LakesVersion)
-                    {
-                        SelectBiomeLakes();
-                        if (_lakes.Count > 0) (LakeCenter, LakeSurface) = _lakes[0];
-                    }
-                    else
-                    {
-                        LakeCenter = SelectLakeSite();
-                        _lakes.Add((LakeCenter,LakeSurface));
-                    }
-                    _lakeReady = _lakes.Count > 0;
-                    if (_Version >= RampSiteVersion) SelectRampSites();
-                }
+                if (!deferBuild) BuildNaturalWorld();
             }
             else
                 for (int i = 0; i < _RegionalYardPositions.Length; i++)
                     _RegionalYardPositions[i] = Axis(i) * RegionalYardDistance;
+        }
+
+        /// <summary>Полная сборка разметки (синхронно) — для валидатора и редактора.</summary>
+        void BuildNaturalWorld()
+        {
+            var steps = BuildSteps();
+            while (steps.MoveNext()) { }
+        }
+
+        public System.Collections.IEnumerator BuildSteps()
+        {
+            if (_Built) yield break;
+            if (!Natural)
+            {
+                _Built = true;
+                yield break;
+            }
+
+            _Built = true; // не даём пересечься с синхронным BuildNaturalWorld
+            BuildNaturalLayout();
+            yield return null;
+
+            if (_Version >= BalancedVersion)
+            {
+                BalanceBiomes();
+                if (HasBenchmarkValley) InstallBenchmarkValley();
+                else PlaceMainYard(_Seed);
+            }
+            yield return null;
+
+            if (HasRoadCircuits)
+                foreach (var step in BuildRoadCircuits()) yield return step;
+            else if (_Version >= LocalRoadVersion) BuildLocalRoadNetwork(_Seed);
+            yield return null;
+
+            if (HasRiverNetwork)
+            {
+                foreach (var step in BuildRiverNetwork()) yield return step;
+                IndexNaturalRoads();
+            }
+            yield return null;
+
+            if (HasPerimeterRail)
+                foreach (var step in BuildPerimeterRail()) yield return step;
+            yield return null;
+            FindGorgeStreams();
+            if (RaisedLake)
+            {
+                if (_Version >= LakesVersion)
+                {
+                    foreach (var step in SelectBiomeLakes()) yield return step;
+                    yield return null;
+                    if (_lakes.Count > 0) (LakeCenter, LakeSurface) = _lakes[0];
+                }
+                else
+                {
+                    LakeCenter = SelectLakeSite();
+                    _lakes.Add((LakeCenter, LakeSurface));
+                }
+                _lakeReady = _lakes.Count > 0;
+                if (_Version >= RampSiteVersion) SelectRampSites();
+            }
         }
 
         // Sample the completed landscape before carving. Keep the lake clear of
@@ -238,12 +282,13 @@ namespace JunkRace
 
         // Search the completed transport network. A shared scale preserves the
         // shoreline profile while doubling its horizontal area.
-        void SelectBiomeLakes()
+        IEnumerable<object> SelectBiomeLakes()
         {
             var candidates = new List<(float score, Vector2 p, float level, RaceBiome biome)>();
             for (int x = -1840; x <= 1840; x += 24)
             for (int z = -1840; z <= 1840; z += 24)
             {
+                if (z == -1840) yield return null;
                 Vector2 p = new(x,z);
                 var biome = Biome(p);
                 if (biome != RaceBiome.Forest && biome != RaceBiome.Desert) continue;
@@ -271,8 +316,10 @@ namespace JunkRace
                 foreach (float margin in new[]{32f, -13f})
                 {
                     if (_lakes.Count > before) break;
+                    int examined = 0;
                     foreach (var candidate in candidates)
                     {
+                        if (++examined % 16 == 0) yield return null;
                         if (candidate.biome != biome) continue;
                         var p = candidate.p;
                         if (_lakes.Exists(l => (p-l.center).sqrMagnitude < 320*320) ||

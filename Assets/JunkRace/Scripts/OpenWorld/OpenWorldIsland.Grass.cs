@@ -13,9 +13,9 @@ namespace JunkRace
         readonly List<long> _DenseGrassToRemove = new();
         readonly Dictionary<long, MeshFilter> _GrassChunks = new();
 
-        void StreamGrass(Vector2 center)
+        IEnumerable<object> StreamGrass(Vector2 center)
         {
-            StreamDenseGrass(center);
+            foreach (var step in StreamDenseGrass(center)) yield return step;
             foreach (var (key, root) in _SceneryChunks)
             {
                 Unpack(key, out int cx, out int cz);
@@ -23,10 +23,11 @@ namespace JunkRace
                 if (!_GrassChunks.ContainsKey(key) && distance < 475f * 475f)
                     _GrassChunks.Add(key, PlaceBiomeGrass(root.transform, cx, cz, SceneryChunkSize, 144, dense: false));
                 else if (distance > 530f * 530f) RemoveGrass(key);
+                yield return null;
             }
         }
 
-        void StreamDenseGrass(Vector2 center)
+        IEnumerable<object> StreamDenseGrass(Vector2 center)
         {
             float load = TouchControls.TouchMode ? 75f : 94f;
             float unload = load + 16f;
@@ -40,6 +41,7 @@ namespace JunkRace
                 long key = ChunkKey(x, z);
                 if (_DenseGrassChunks.ContainsKey(key) || DistanceSquared(x, z) > load * load) continue;
                 _DenseGrassChunks.Add(key, PlaceBiomeGrass(transform, x, z, DenseGrassTileSize, 58, dense: true));
+                yield return null;
             }
 
             _DenseGrassToRemove.Clear();

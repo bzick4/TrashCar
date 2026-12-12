@@ -78,7 +78,16 @@ namespace JunkRace
         IEnumerator AnnounceReady()
         {
             yield return null;
-            if (!Connected) yield break;
+            var retry = new WaitForSecondsRealtime(1.5f);
+            while (Connected && !_InitialSnapshot)
+            {
+                SendReady();
+                yield return retry;
+            }
+        }
+
+        void SendReady()
+        {
             using var w = new FastBufferWriter(64, Allocator.Temp);
             w.WriteValueSafe((byte)Request.Ready);
             w.WriteValueSafe(new FixedString64Bytes(OpenWorldIdentity.LocalPlayerId));

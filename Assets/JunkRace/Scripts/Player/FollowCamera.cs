@@ -188,6 +188,10 @@ namespace JunkRace
             nitroBlur.intensity.Override(Mathf.Clamp01(bonus * 1.2f));
         }
 
+        internal event System.Action<Vector3, float> ViewChanged;
+        Vector3 _LastMapPosition;
+        float _LastMapHeading;
+
         void LateUpdate()
         {
             DrawCrosshair();
@@ -259,6 +263,18 @@ namespace JunkRace
 
             PlaceHoldPoint();
             PlaceCamera();
+            if (ViewChanged != null)
+            {
+                var position = player.transform.position;
+                float heading = transform.eulerAngles.y;
+                if ((position - _LastMapPosition).sqrMagnitude >= 1f ||
+                    Mathf.Abs(Mathf.DeltaAngle(_LastMapHeading, heading)) >= 1f)
+                {
+                    _LastMapPosition = position;
+                    _LastMapHeading = heading;
+                    ViewChanged(position, heading);
+                }
+            }
         }
 
         void PlaceCamera()

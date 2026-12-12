@@ -91,8 +91,12 @@ namespace JunkRace
             if (!GameSession.TutorialDone && !GameSession.TutorialAutoStarted && string.IsNullOrEmpty(GameSession.PendingMessage))
             {
                 GameSession.TutorialAutoStarted = true;
-                GameSession.StartTutorial();
-                return;
+                if (Application.CanStreamedLevelBeLoaded(GameSession.TrackScene))
+                {
+                    GameSession.StartTutorial();
+                    return;
+                }
+                GameSession.PendingMessage = "Обучение недоступно в этой сборке.";
             }
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;

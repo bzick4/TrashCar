@@ -77,16 +77,10 @@ namespace JunkRace
                 }
             }
 
-            try
-            {
-                BuildWorld(network);
-            }
-            catch (System.Exception error)
-            {
-                Debug.LogException(error);
-                GameSession.ReturnToMenu("Свободный мир не удалось загрузить.");
-                yield break;
-            }
+            // Run both builders here so errors in scenery also leave the loading screen.
+            var build = GuardLoading(BuildWorldRoutine(network));
+            while (build.MoveNext()) yield return build.Current;
+            if (_Leaving) yield break;
             if (joining)
             {
                 float deadline = Time.realtimeSinceStartup + 25f;
@@ -101,19 +95,23 @@ namespace JunkRace
             }
 
             // В URP первый кадр сцены рисуется под непрозрачным окном и прогревает видимые материалы.
-            GetComponent<OpenWorldIsland>().PrepareSpawnScenery();
-            Physics.SyncTransforms();
-            _LoadingCamera = Camera.main;
-            if (OpenWorldVisualPreview.Enabled && _LoadingCamera != null)
-                OpenWorldVisualPreview.EnablePostProcessing(_LoadingCamera);
+            var spawn = GuardLoading(PrepareSpawn());
+            while (spawn.MoveNext()) yield return spawn.Current;
+            if (_Leaving) yield break;
             if (_LoadingCamera != null && _LoadingCamera.isActiveAndEnabled)
             {
                 _WorldFrameRendered = false;
                 RenderPipelineManager.endCameraRendering += OnLoadingCameraRendered;
-                yield return new WaitUntil(() => _WorldFrameRendered || _LoadingCamera == null ||
-                    !_LoadingCamera.isActiveAndEnabled);
+                float renderDeadline = Time.realtimeSinceStartup + 10f;
+                while (!_WorldFrameRendered && _LoadingCamera != null && _LoadingCamera.isActiveAndEnabled &&
+                       Time.realtimeSinceStartup < renderDeadline) yield return null;
                 RenderPipelineManager.endCameraRendering -= OnLoadingCameraRendered;
                 _LoadingCamera = null;
+                if (!_WorldFrameRendered)
+                {
+                    GameSession.ReturnToMenu("Камера мира не отрисовала кадр. Попробуйте снова.");
+                    yield break;
+                }
             }
             yield return null;
             Time.timeScale = 1f;
@@ -124,12 +122,16 @@ namespace JunkRace
             if (Authority.IsAuthority) StartCoroutine(AutoSave());
         }
 
-        void BuildWorld(NetworkManager network)
+        System.Collections.IEnumerator BuildWorldRoutine(NetworkManager network)
         {
             _World = GameSession.OpenWorld ?? OpenWorldSave.Create("Тестовый остров");
             GameSession.Mode = GameMode.OpenWorld;
             var island = gameObject.AddComponent<OpenWorldIsland>();
-            island.Build(_World);
+            var islandBuild = island.BuildAsync(_World);
+            while (islandBuild.MoveNext())
+                yield return islandBuild.Current;
+
+            yield return null;
             var atmosphere = gameObject.AddComponent<StylizedAtmosphere>();
             island.ApplySceneryCulling(Camera.main, atmosphere);
             Weather.BeginIsland(transform, island.Layout, _World.Seed);
@@ -161,6 +163,7 @@ namespace JunkRace
                 _Yard.Build(island, _World, root.transform);
             }
 
+            yield return null;
             _Railway = gameObject.AddComponent<OpenWorldRailway>();
             _Railway.Build(island, _World);
             _Activities = gameObject.AddComponent<OpenWorldActivities>();
@@ -178,6 +181,44 @@ namespace JunkRace
             _MapInput.AddBinding("<Gamepad>/dpad/up");
             _MapInput.performed += _ => { if (!GameLoading.Active) ToggleMap(); };
             _MapInput.Enable();
+        }
+
+        IEnumerator GuardLoading(IEnumerator work)
+        {
+            while (true)
+            {
+                bool moved;
+                try { moved = work.MoveNext(); }
+                catch (System.Exception error)
+                {
+                    Debug.LogException(error);
+                    _Leaving = true;
+                    GameSession.ReturnToMenu("Свободный мир не удалось загрузить.");
+                    yield break;
+                }
+                if (!moved) yield break;
+                yield return work.Current;
+            }
+        }
+
+        IEnumerator PrepareSpawn()
+        {
+            var island = GetComponent<OpenWorldIsland>();
+            var scenery = island.PrepareSpawnScenery();
+            var map = _Map.PrepareMap(island);
+            // Advance both jobs under the same error guard, without a second loading phase.
+            bool sceneryPending = true, mapPending = true;
+            while (sceneryPending || mapPending)
+            {
+                if (sceneryPending) sceneryPending = scenery.MoveNext();
+                if (mapPending) mapPending = map.MoveNext();
+                if (sceneryPending || mapPending) yield return null;
+            }
+            Physics.SyncTransforms();
+            _LoadingCamera = Camera.main;
+            if (_LoadingCamera == null || !_LoadingCamera.isActiveAndEnabled)
+                throw new System.InvalidOperationException("Нет активной камеры мира.");
+            if (OpenWorldVisualPreview.Enabled) OpenWorldVisualPreview.EnablePostProcessing(_LoadingCamera);
         }
 
         bool InitialNetworkStateApplied() => _Sync.InitialStateApplied && _Net != null && _Net.InitialStateApplied;
@@ -334,6 +375,7 @@ namespace JunkRace
             }
             if (open) ShowPage(_MainPage);
             MenuOpen = open;
+            _Map.SetHudVisible(!open);
             _Menu.gameObject.SetActive(open);
             Cursor.lockState = open ? CursorLockMode.None : TouchControls.GameLock;
             Cursor.visible = open || TouchControls.TouchMode;

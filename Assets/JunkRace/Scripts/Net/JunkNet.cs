@@ -112,10 +112,8 @@ namespace JunkRace
                 foreach (var p in parts)
                     if (p.TryGetComponent(out Rigidbody rb)) MakeClientBody(rb);
 
-                using var w = new FastBufferWriter(64, Allocator.Temp, 256);
-                w.WriteValueSafe(SafeName(GameSession.PlayerName));
-                w.WriteValueSafe(Wardrobe.Local);
-                Msg.SendNamedMessage(MsgHello, NetworkManager.ServerClientId, w, NetworkDelivery.ReliableSequenced);
+                SendHello();
+                if (GameSession.Mode == GameMode.OpenWorld) StartCoroutine(RetryWorldHello());
             }
 
             // Разводим игроков по разным точкам старта.
@@ -319,8 +317,28 @@ namespace JunkRace
 
         // ============================ Хост: приём ============================
 
+        void SendHello()
+        {
+            using var w = new FastBufferWriter(64, Allocator.Temp, 256);
+            w.WriteValueSafe(SafeName(GameSession.PlayerName));
+            w.WriteValueSafe(Wardrobe.Local);
+            Msg.SendNamedMessage(MsgHello, NetworkManager.ServerClientId, w, NetworkDelivery.ReliableSequenced);
+        }
+
+        System.Collections.IEnumerator RetryWorldHello()
+        {
+            var retry = new WaitForSecondsRealtime(1.5f);
+            while (true)
+            {
+                yield return retry;
+                if (InitialStateApplied || nm == null || !nm.IsListening || Msg == null) yield break;
+                SendHello();
+            }
+        }
+
         void OnHello(ulong sender, FastBufferReader r)
         {
+            if (GameSession.Mode == GameMode.OpenWorld && readyClients.Contains(sender)) return;
             r.ReadValueSafe(out string playerName);
             r.ReadValueSafe(out ushort outfit);
             var profile = (Name: SafeName(playerName), Outfit: Wardrobe.Sanitize(outfit));

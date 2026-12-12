@@ -17,10 +17,29 @@ namespace JunkRace
         Texture2D _MatteGroundMask;
         public IslandLayout Layout { get; private set; }
 
-        public void Build(OpenWorldSave world)
+        // A checkpoint is cheap. Only give up a frame when the time slice is spent.
+        static System.Collections.IEnumerator InSlices(System.Collections.IEnumerator work, double seconds)
         {
-            Active = this;
-            Layout = new IslandLayout(world.Seed, world.GeneratorVersion);
+            double deadline = Time.realtimeSinceStartupAsDouble + seconds;
+            while (work.MoveNext())
+            {
+                if (Time.realtimeSinceStartupAsDouble < deadline) continue;
+                yield return null;
+                deadline = Time.realtimeSinceStartupAsDouble + seconds;
+            }
+        }
+
+        /// <summary>
+        /// Покадровая сборка: разметка по шагам, heightmap полосами —
+        /// WebGL не висит одним длинным вызовом на экране загрузки.
+        /// </summary>
+        public System.Collections.IEnumerator BuildAsync(OpenWorldSave world)
+        {
+            Layout = new IslandLayout(world.Seed, world.GeneratorVersion, deferBuild: true);
+            var steps = InSlices(Layout.BuildSteps(), 0.012);
+            while (steps.MoveNext())
+                yield return steps.Current;
+
             _Art = Resources.Load<OpenWorldLandscapeArt>("Environment/OpenWorldLandscapeArt");
             if (OpenWorldVisualPreview.Enabled && _Art != null && _Art.BenchmarkRoadShader != null)
             {
@@ -37,9 +56,13 @@ namespace JunkRace
 
             var heights = new float[HeightResolution, HeightResolution];
             for (int z = 0; z < HeightResolution; z++)
-            for (int x = 0; x < HeightResolution; x++)
-                heights[z, x] = (Layout.TerrainHeight(GridPoint(x, z, HeightResolution)) - HeightOrigin) / VerticalSize;
+            {
+                for (int x = 0; x < HeightResolution; x++)
+                    heights[z, x] = (Layout.TerrainHeight(GridPoint(x, z, HeightResolution)) - HeightOrigin) / VerticalSize;
+                if ((z & 7) == 7) yield return null;
+            }
             data.SetHeights(0, 0, heights);
+            yield return null;
 
             // URP Terrain читает гладкость из альфа-канала цветовой текстуры, если нет маски.
             _MatteGroundMask = Own(new Texture2D(1, 1, TextureFormat.RGBA32, false, true));
@@ -58,6 +81,7 @@ namespace JunkRace
             for (int z = 0; z < ColorResolution; z++)
             for (int x = 0; x < ColorResolution; x++)
             {
+                if (x == 0 && (z & 15) == 15) yield return null;
                 Vector2 p = GridPoint(x, z, ColorResolution);
                 float yardDistance = Layout.MainYardDistance(p);
                 float yardWeight = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(49f, 73f, yardDistance));
@@ -124,13 +148,17 @@ namespace JunkRace
                 _Terrain.materialTemplate = terrainMaterial;
             }
 
-            BuildRoads();
+            yield return null;
+            var roads = InSlices(BuildRoads(), 0.012);
+            while (roads.MoveNext()) yield return null;
+            yield return null;
             if (Layout.HasBenchmarkValley) BuildBenchmarkScenery();
             // Сначала скальные проезды (порталы/тоннели v7) — регистрируют _RoadTunnels,
             // затем общие тоннели не лезут в эти же секции.
             BuildRockPassArt();
             BuildRoadTunnels();
             BuildWater();
+            yield return null;
             BuildYardFence();
             PlaceYards(world);
             PlaceYardHangar();
@@ -138,7 +166,9 @@ namespace JunkRace
             _FreeJumpRamps.Add(Layout.QuarryLip);
             foreach (var site in Layout.StuntSites()) _FreeJumpRamps.Add(site.at);
             if (Layout.HasMountainRanges) BuildMountainRanges(world.Seed);
-            PlaceScenery(world.Seed);
+            yield return null;
+            _ScenerySeed = world.Seed;
+            Active = this;
             RouteAirTraffic.BuildOpenWorld(this, world.Seed);
         }
 
@@ -195,7 +225,7 @@ namespace JunkRace
         const float MainYardBack = 62.6f;
         const float RegionalYardHalfSize = 14f;
 
-        void BuildRoads()
+        System.Collections.IEnumerator BuildRoads()
         {
             var roads = new Material[4];
             Shader roadShader = OpenWorldVisualPreview.Enabled && _Art != null ? _Art.BenchmarkRoadShader : null;
@@ -249,6 +279,7 @@ namespace JunkRace
                 // Publish the main strip first so side roads meet its edges.
                 for (int order = 0; order < Layout.Roads.Count; order++)
                 {
+                    yield return null;
                     int i = junctions != null && order < 2 ? 1 - order : order;
                     var road = Layout.Roads[i];
                     var points = new List<Vector3>(road.Length);
@@ -271,7 +302,11 @@ namespace JunkRace
                     BuildRoundedJunctions(approaches, roads, junctions);
                     junctions.ClearGroundUnderPavement(_Terrain.terrainData, Layout);
                 }
-                foreach (var buildShoulders in shoulderJobs) buildShoulders();
+                foreach (var buildShoulders in shoulderJobs)
+                {
+                    yield return null;
+                    buildShoulders();
+                }
             }
             else
             {
@@ -806,14 +841,6 @@ namespace JunkRace
             return position;
         }
 
-        void PlaceScenery(int seed)
-        {
-            // Деревья и камни — тяжёлые объекты: не строим все сразу, а грузим чанками
-            // вокруг игроков. Размещение в чанке детерминировано (seed + его координаты).
-            _ScenerySeed = seed;
-            StartCoroutine(SceneryStream());
-        }
-
         // ---------------- Потоковая загрузка декораций ----------------
 
         /// <summary>Размер чанка декораций, м. Крупные объекты редкие — чанк крупный.</summary>
@@ -835,7 +862,8 @@ namespace JunkRace
             while (true)
             {
                 yield return wait;
-                StreamScenery();
+                var work = InSlices(StreamScenery(), 0.004);
+                while (work.MoveNext()) yield return null;
             }
         }
 
@@ -850,12 +878,17 @@ namespace JunkRace
             if (_SmallDecorLayer >= 0) distances[_SmallDecorLayer] = atmosphere.SmallCullDistance * scale;
             if (_TreeDecorLayer >= 0) distances[_TreeDecorLayer] = (Layout.HasSlopeGroves ? Mathf.Max(440f, atmosphere.TreeCullDistance) : atmosphere.TreeCullDistance) * scale;
             camera.layerCullDistances = distances;
-            camera.layerCullSpherical = true;
         }
 
-        internal void PrepareSpawnScenery() => StreamScenery(force: true);
+        internal System.Collections.IEnumerator PrepareSpawnScenery()
+        {
+            var work = InSlices(StreamScenery(force: true), 0.012);
+            while (work.MoveNext()) yield return null;
+            // Keep a single writer for the chunk dictionaries.
+            StartCoroutine(SceneryStream());
+        }
 
-        void StreamScenery(bool force = false)
+        System.Collections.IEnumerator StreamScenery(bool force = false)
         {
             // У потокового декора коллайдеры выключены. Каждый клиент загружает только своё окружение.
             Vector2 center = Layout.MainYard;
@@ -866,7 +899,7 @@ namespace JunkRace
             }
 
             const float moveThresholdSquared = 16f * 16f;
-            if (!force && _SceneryCentered && (center - _LastSceneryCenter).sqrMagnitude < moveThresholdSquared) return;
+            if (!force && _SceneryCentered && (center - _LastSceneryCenter).sqrMagnitude < moveThresholdSquared) yield break;
             _SceneryCentered = true;
             _LastSceneryCenter = center;
 
@@ -883,6 +916,7 @@ namespace JunkRace
                 if (_SceneryChunks.ContainsKey(key) ||
                     (ChunkCenter(cx, cz) - center).sqrMagnitude > loadSquared) continue;
                 LoadSceneryChunk(cx, cz, key);
+                yield return null;
             }
 
             _SceneryToRemove.Clear();
@@ -899,7 +933,7 @@ namespace JunkRace
                 Destroy(_SceneryChunks[key]);
                 _SceneryChunks.Remove(key);
             }
-            StreamGrass(center);
+            foreach (var step in StreamGrass(center)) yield return step;
         }
 
         void LoadSceneryChunk(int cx, int cz, long key)

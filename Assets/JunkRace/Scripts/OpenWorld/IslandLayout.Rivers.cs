@@ -31,7 +31,7 @@ namespace JunkRace
 
         // Route upstream from a low coastal outlet. The second and third searches
         // start on the trunk, so their last point is an exact shared junction.
-        void BuildRiverNetwork()
+        IEnumerable<object> BuildRiverNetwork()
         {
             bool inlandRoutes = _Version >= CoastalVersion;
             const int step = 40, n = 99, count = n * n;
@@ -50,6 +50,7 @@ namespace JunkRace
             var roadGap = new float[count];
             for (int i = 0; i < count; i++)
             {
+                if (i % 256 == 0) yield return null;
                 Vector2 p = Point(i);
                 if (p.magnitude < (inlandRoutes ? 335 : 675) || MainYardDistance(p) < 160 || Vector2.Distance(p, LakeCenter) < 145 ||
                     Vector2.Distance(p, Quarry) < 165) continue;
@@ -86,13 +87,14 @@ namespace JunkRace
             {
                 if (cost[candidate.id] == 0) continue;
                 if (++attempts > 16) break;
-                if (TryBasin(candidate.id)) return;
+                foreach (var checkpoint in TryBasin(candidate.id)) yield return checkpoint;
+                if (_Rivers.Count == 3) yield break;
                 _Rivers.Clear();
                 _RiverCells.Clear();
             }
             Debug.LogWarning("No connected river basin found for this island.");
 
-            bool TryBasin(int outlet)
+            IEnumerable<object> TryBasin(int outlet)
             {
                 var trunk = new List<int>();
                 var occupied = new List<Vector2>();
@@ -121,8 +123,10 @@ namespace JunkRace
                     }
                     int source = -1;
                     float best = 0;
+                    int visited = 0;
                     while (queue.Count > 0)
                     {
+                        if (++visited % 256 == 0) yield return null;
                         var item = queue.Min;
                         queue.Remove(item);
                         int i = item.id;
@@ -166,17 +170,19 @@ namespace JunkRace
                             queue.Add((d, j));
                         }
                     }
-                    if (source < 0 || best < (branch == 0 ? 550 : 100)) return false;
+                    if (source < 0 || best < (branch == 0 ? 550 : 100)) yield break;
                     var knots = new List<Vector2>();
                     for (int i = source; i >= 0; i = parent[i])
                     {
                         knots.Add(Point(i));
                         if (branch == 0) trunk.Add(i);
                     }
+                    if (knots.Count < 2) yield break;
                     occupied.AddRange(knots);
                     Vector2 end = knots[knots.Count - 1];
                     if (branch > 0) joins.Add(end);
                     var path = SampleCatmullXZ(knots.ToArray(), 7f);
+                    if (path == null || path.Length < 2) yield break;
                     var water = new float[path.Length];
                     // Check the spline between routing nodes as well, including both banks.
                     for (int i = 1; i < path.Length; i++)
@@ -192,7 +198,7 @@ namespace JunkRace
                             int z = Mathf.RoundToInt(p.y / step) + n / 2;
                             int blocked = Mathf.Clamp(z * n + x, 0, count - 1);
                             cost[blocked] = 0;
-                            return false;
+                            yield break;
                         }
                     }
                     int last = path.Length - 1;
@@ -211,7 +217,7 @@ namespace JunkRace
                             reach = Mathf.Min(reach, remaining - 8);
                             break;
                         }
-                        if (reach < drop / 0.30f) return false;
+                        if (reach < drop / 0.30f) yield break;
                     }
                     remaining = 0;
                     for (int i = last - 1; i >= 0; i--)
@@ -227,7 +233,7 @@ namespace JunkRace
                         for (int i = 0; i < last; i++)
                         {
                             ceiling = Mathf.Min(ceiling, RoadElevation(path[i].magnitude - 30) - 1.9f);
-                            if (ceiling < water[last] - 0.01f) return false;
+                            if (ceiling < water[last] - 0.01f) yield break;
                             water[i] = branch == 0 ? Mathf.Min(water[i],ceiling) :
                                 Mathf.Min(ceiling, water[last] + Vector2.Distance(path[i],end)*0.04f);
                             ceiling = water[i];
@@ -247,7 +253,6 @@ namespace JunkRace
                         }
                     }
                 }
-                return true;
             }
         }
 

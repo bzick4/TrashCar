@@ -101,11 +101,14 @@ namespace JunkRace
             if (TryGetComponent(out Rigidbody rb))
             {
                 rb.interpolation = RigidbodyInterpolation.None;
-                rb.isKinematic = true;
+                if (!rb.isKinematic)
+                {
+                    rb.linearVelocity = Vector3.zero;
+                    rb.angularVelocity = Vector3.zero;
+                    rb.isKinematic = true;
+                }
                 rb.detectCollisions = false;
                 rb.position = parkPosition;
-                rb.linearVelocity = Vector3.zero;
-                rb.angularVelocity = Vector3.zero;
             }
             transform.position = parkPosition;
             Physics.SyncTransforms();

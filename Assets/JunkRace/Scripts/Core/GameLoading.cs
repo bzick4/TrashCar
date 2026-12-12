@@ -89,20 +89,41 @@ namespace JunkRace
             if (request != revision) yield break;
             try
             {
-                SceneManager.LoadSceneAsync(scene);
+                if (!Application.CanStreamedLevelBeLoaded(scene) || SceneManager.LoadSceneAsync(scene) == null)
+                    LoadFailed(scene);
             }
             catch (System.Exception error)
             {
                 Debug.LogException(error);
-                Hide(scene);
+                LoadFailed(scene);
             }
+        }
+
+        static void LoadFailed(string scene)
+        {
+            string message = $"Не удалось открыть сцену {scene}. Проверьте состав сборки.";
+            Debug.LogError(message);
+            Hide(scene);
+            if (scene != GameSession.MenuScene && Application.CanStreamedLevelBeLoaded(GameSession.MenuScene))
+                GameSession.ReturnToMenu(message);
         }
 
         internal static SceneEventProgressStatus LoadNetwork(NetworkSceneManager scenes, string scene)
         {
+            if (!Application.CanStreamedLevelBeLoaded(scene))
+            {
+                Hide(scene);
+                return SceneEventProgressStatus.InvalidSceneName;
+            }
             bool alreadyLoading = screen != null && screen.destination == scene;
             Show(scene);
-            var status = scenes.LoadScene(scene, LoadSceneMode.Single);
+            SceneEventProgressStatus status;
+            try { status = scenes.LoadScene(scene, LoadSceneMode.Single); }
+            catch
+            {
+                if (!alreadyLoading) Hide(scene);
+                throw;
+            }
             if (status != SceneEventProgressStatus.Started && !alreadyLoading) Hide(scene);
             return status;
         }
