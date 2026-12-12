@@ -89,9 +89,10 @@
           request();
         }
         try { if (v("6.2")) tg.enableClosingConfirmation(); } catch (e) { }
+        var locked = false;
         var lock = function () {
-          if (!v("8.0") || window.innerWidth <= window.innerHeight) return;
-          try { tg.lockOrientation(); } catch (e) { }
+          if (locked || !v("8.0") || window.innerWidth <= window.innerHeight) return;
+          try { locked = true; tg.lockOrientation(); } catch (e) { locked = false; }
         };
         lock();
         window.addEventListener("resize", lock);
@@ -106,7 +107,8 @@
           document.removeEventListener("touchend", goLandscape);
           var el = document.documentElement;
           var fs = el.requestFullscreen || el.webkitRequestFullscreen;
-          var lock = function () { try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(function () { }); } catch (e) { } };
+          var locked = false;
+        var lock = function () { try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(function () { }); } catch (e) { } };
           try { if (fs) { var p = fs.call(el); if (p && p.then) p.then(lock, lock); else lock(); } else lock(); } catch (e) { lock(); }
         };
         document.addEventListener("touchend", goLandscape);
@@ -168,6 +170,19 @@
       })();
 
       var mobile = /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
+      var telegramIOS = inTelegram && mobile && /iPhone|iPad|iPod|Macintosh/i.test(navigator.userAgent);
+      if (telegramIOS) {
+        var lossKey = "jrWebGLContextLost";
+        try {
+          var lost = sessionStorage.getItem(lossKey);
+          if (lost) console.warn("JunkRace: previous WebGL context lost", lost);
+          sessionStorage.removeItem(lossKey);
+        } catch (e) {}
+        document.querySelector("#unity-canvas").addEventListener("webglcontextlost", function () {
+          try { sessionStorage.setItem(lossKey, new Date().toISOString()); } catch (e) {}
+          console.warn("JunkRace: WebGL context lost");
+        });
+      }
       var script = document.createElement("script");
       script.src = "Build/{{{ LOADER_FILENAME }}}";
       function showLoadError(message) {
@@ -196,7 +211,7 @@
           companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
           productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
           productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
-          devicePixelRatio: mobile ? Math.min(window.devicePixelRatio || 1, 1.5) : window.devicePixelRatio,
+          devicePixelRatio: telegramIOS ? 1 : mobile ? Math.min(window.devicePixelRatio || 1, 1.5) : window.devicePixelRatio,
         }, function (progress) {
           document.getElementById("loading-bar").style.width = (100 * progress) + "%";
         }); }).then(function () {
