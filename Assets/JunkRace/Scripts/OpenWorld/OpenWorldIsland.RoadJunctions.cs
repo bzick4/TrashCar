@@ -53,7 +53,7 @@ namespace JunkRace
             foreach (var center in nodes)
             {
                 // Keep special transitions in the existing railway, water and yard geometry.
-                if (Layout.RailClearance(center) < 21f || Layout.InRiver(center)) continue;
+                if (Layout.RailAtRoadLevel(center, Layout.RoadSurfaceHeight(center, 0.16f), 14f) || Layout.InRiver(center)) continue;
                 if (Layout.MainYardDistance(center) < 95f || NearRockPass(center)) continue;
                 bool atYard = false;
                 for (int i = 0; i < 4; i++)
@@ -107,9 +107,9 @@ namespace JunkRace
         void AddJunctionFillet(Vector2 center, RoadArm a, RoadArm b, Material[] materials, RoadSurfaceUnion surface)
         {
             float angle = Cross(a.Direction, b.Direction);
-            if (angle < 0.24f) return;
-            var edgeA = center + Vector2.Perpendicular(a.Direction) * (a.HalfWidth - 0.75f);
-            var edgeB = center - Vector2.Perpendicular(b.Direction) * (b.HalfWidth - 0.75f);
+            if (angle < 0.16f) return;
+            var edgeA = center + Vector2.Perpendicular(a.Direction) * (a.HalfWidth);
+            var edgeB = center - Vector2.Perpendicular(b.Direction) * (b.HalfWidth);
             var corner = edgeA + a.Direction * (Cross(edgeB - edgeA, b.Direction) / angle);
             if ((corner - center).sqrMagnitude > 16f * 16f) return;
 
@@ -145,7 +145,7 @@ namespace JunkRace
             void SetVertex(int index, Vector2 p)
             {
                 vertices[index] = new Vector3(p.x, Layout.RoadSurfaceHeight(p, 0.16f), p.y);
-                uv[index] = new Vector2(0.5f + Vector2.Dot(p - corner, Vector2.Perpendicular(a.Direction)) / 36f,
+                uv[index] = new Vector2(0.5f + Vector2.Dot(p - corner, Vector2.Perpendicular(a.Direction)) / 110f,
                     Vector2.Dot(p, a.Direction) / 9f);
             }
         }

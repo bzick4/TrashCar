@@ -53,9 +53,35 @@ namespace JunkRace.EditorTools
             }
 
             Report("v5 old-seed", oldV5);
-            Report("v6 old-seed", newV6);
-            Report("v6 seed 12001", seedA);
-            Report("v6 seed 987654", seedB);
+            Report($"v{IslandLayout.Version} old-seed", newV6);
+            Report($"v{IslandLayout.Version} seed 12001", seedA);
+            Report($"v{IslandLayout.Version} seed 987654", seedB);
+
+            foreach (var (seed, layout) in new[] { (OldSeed, newV6), (12001, seedA), (987654, seedB) })
+            {
+                if (layout.Rivers.Count < 3)
+                    Debug.LogError($"[IslandLayout] {seed}: нет основного русла с двумя притоками.");
+                for (int r = 0; r < layout.Rivers.Count; r++)
+                {
+                    var channel = layout.Rivers[r];
+                    int end = channel.Path.Length - 1;
+                    if (r == 0 && channel.SurfaceY[end] > IslandLayout.SeaLevel)
+                        Debug.LogError($"[IslandLayout] {seed}: устье выше моря.");
+                    if (r > 0)
+                    {
+                        var main = layout.Rivers[0];
+                        int join = System.Array.IndexOf(main.Path, channel.Path[end]);
+                        if (join < 0 || Mathf.Abs(main.SurfaceY[join] - channel.SurfaceY[end]) > 0.01f)
+                            Debug.LogError($"[IslandLayout] {seed}: нет стыка притока {r}.");
+                    }
+                    for (int i = 1; i <= end; i++)
+                    {
+                        if (channel.SurfaceY[i] <= channel.SurfaceY[i - 1] && layout.WaterDepth(channel.Path[i]) > 0) continue;
+                        Debug.LogError($"[IslandLayout] {seed}: подъём или сухое русло у {channel.Path[i]}.");
+                        break;
+                    }
+                }
+            }
 
             // 5. Проезд: вдоль каждой региональной дороги высота конечна, уклон не бездна.
             foreach (var layout in new[] { seedA, seedB })
@@ -215,7 +241,7 @@ namespace JunkRace.EditorTools
                     if (layout.InRiver(p) && !layout.IsFord(p)) continue;
                     forestLand++;
                     // Мягкий склон / берег — здесь трава по правилу (плотность пятнами, не сплошняком).
-                    float river = Mathf.Abs(p.y - layout.RiverZ(p.x));
+                    float river = layout.RiverDistance(p);
                     if (river < 50f || layout.Height(p) < 80f) forestSoft++;
                 }
                 Debug.Log($"[IslandLayout] Сид {name}: лесная суша={forestLand} мягких/береговых={forestSoft}");

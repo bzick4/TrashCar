@@ -104,6 +104,8 @@ namespace JunkRace
             GetComponent<OpenWorldIsland>().PrepareSpawnScenery();
             Physics.SyncTransforms();
             _LoadingCamera = Camera.main;
+            if (OpenWorldVisualPreview.Enabled && _LoadingCamera != null)
+                OpenWorldVisualPreview.EnablePostProcessing(_LoadingCamera);
             if (_LoadingCamera != null && _LoadingCamera.isActiveAndEnabled)
             {
                 _WorldFrameRendered = false;
@@ -137,6 +139,8 @@ namespace JunkRace
             var bloom = _LookOverride.Add<UnityEngine.Rendering.Universal.Bloom>();
             bloom.intensity.Override(0.18f);
             bloom.threshold.Override(1.2f);
+            if (OpenWorldVisualPreview.Enabled)
+                OpenWorldVisualPreview.Apply(atmosphere, _DayNight, _LookOverride, bloom);
             var look = gameObject.AddComponent<Volume>();
             look.isGlobal = true;
             look.priority = 100f;

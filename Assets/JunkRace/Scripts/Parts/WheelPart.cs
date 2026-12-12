@@ -82,7 +82,7 @@ namespace JunkRace
             // LateUpdate выключен вместе с деталью: шину — на место, без подвески и поворота.
             if (visual != null) { visual.localPosition = Vector3.zero; visual.localRotation = Quaternion.identity; }
             if (frameSpindle != null) frameSpindle.gameObject.SetActive(false);
-            hasLastPos = false;
+            ResetWheelFx();
             WheelTracks.Break(trail);
         }
 
@@ -117,7 +117,7 @@ namespace JunkRace
                     visual.localPosition = travel + InsetTowardHull();
                 KickDust(grounded, hit);
             }
-            else { visual.localPosition = Vector3.zero; hasLastPos = false; WheelTracks.Break(trail); }
+            else { visual.localPosition = Vector3.zero; ResetWheelFx(); WheelTracks.Break(trail); }
         }
 
         void SeatOnFrame(ChassisFrame frame, Vector3 travel)
@@ -174,9 +174,15 @@ namespace JunkRace
             return lastGroundIsWater;
         }
 
+        void ResetWheelFx()
+        {
+            hasLastPos = hasFxPos = false;
+            dustDebt = dustAccel = lastSpeed = wheelDriveSlip = 0f;
+        }
+
         Vector3 lastPos;
         bool hasLastPos;
-        float dustDebt, lastSpeed, dustAccel;
+        float dustDebt, lastSpeed, dustAccel, fxElapsed;
         /// <summary>Пыль и следы — не каждый кадр: раз в 2–3 кадра или по пройденному расстоянию.</summary>
         int dustFrame;
         Vector3 lastFxPos;
@@ -196,17 +202,27 @@ namespace JunkRace
             // Воду всё-таки проверяем каждый кадр — брызги должны появляться сразу.
             bool due = ++dustFrame % 3 == 0 || !hasFxPos || (p - lastFxPos).sqrMagnitude > 0.25f * 0.25f;
 
-            // Колесо в воде (низ колеса под поверхностью) — брызги, даже если оно не касается дна.
-            Vector3 wheelBottom = p - Vector3.up * radius * 0.6f;
-            if (due && WaterZone.TryGetDepth(wheelBottom, out float waterDepth))
-                WaterFx.WheelSpray(wheelBottom + Vector3.up * waterDepth, vel, radius, dt);
+            bool world = GameSession.Mode == GameMode.OpenWorld;
+            if (!hasFxPos || dt <= 0f) fxElapsed = 0f;
+            fxElapsed += dt;
+            if (!due || dt <= 0f) return;
 
-            if (!due) return;
+            Vector3 wheelBottom = p - Vector3.up * radius * 0.6f;
+            bool wet = WaterZone.TryGetDepth(wheelBottom, out float waterDepth);
+            if (wet) WaterFx.WheelSpray(wheelBottom + Vector3.up * waterDepth, vel, radius, dt);
+
+            // Integrate over the entire sampling interval, even at high frame rates.
+            if (world && hasFxPos && fxElapsed > 0.0001f)
+            {
+                vel = (p - lastFxPos) / fxElapsed;
+                dt = Mathf.Min(fxElapsed, 0.1f);
+            }
+            fxElapsed = 0f;
             lastFxPos = p;
             hasFxPos = true;
 
             float speed = vel.magnitude;
-            if (!grounded || hit.collider == null || IsWater(hit.collider) || speed > 80f ||
+            if (!grounded || (world && wet) || hit.collider == null || IsWater(hit.collider) || speed > 80f ||
                 (hit.collider.name.StartsWith("Дорога_", System.StringComparison.Ordinal) &&
                  RouteGenerator.Instance != null &&
                  RouteGenerator.Instance.ActiveRailway?.IsWoodenCrossing(hit.point) == true))
@@ -237,17 +253,32 @@ namespace JunkRace
             float slide = Mathf.InverseLerp(1.1f, 5.5f, slideSpeed);
             float brake = braking ? Mathf.InverseLerp(1f, 8f, speed) : 0f;
             float action = WheelAction(dustAccel, slide, brake);
-            if (speed < 0.55f) { dustDebt = 0f; return; }
+            float spinSlip = world && Vehicle.HasDriver && Mathf.Abs(throttle) > 0.05f ? wheelDriveSlip : 0f;
+            action = Mathf.Max(action, spinSlip);
+            if (speed < 0.55f && spinSlip < 0.1f) { dustDebt = 0f; return; }
 
             Color surface = WheelDust.SurfaceColor(hit);
+            if (world && hit.collider is TerrainCollider && OpenWorldIsland.Active != null)
+            {
+                var biome = OpenWorldIsland.Active.Layout.Biome(new Vector2(hit.point.x, hit.point.z));
+                surface = biome switch
+                {
+                    RaceBiome.Forest => new Color(0.51f, 0.57f, 0.32f),
+                    RaceBiome.Snow => new Color(0.81f, 0.87f, 0.94f),
+                    RaceBiome.Desert => new Color(0.84f, 0.63f, 0.38f),
+                    _ => surface
+                };
+            }
             WheelTracks.Touch(trail, hit.point, hit.normal, flat, halfWidth > 0f ? halfWidth : radius * 0.4f, surface, action);
             float size = Mathf.Clamp(radius / 0.4f, 0.6f, 1.6f);
             bool grass = surface.g > surface.r * 1.1f && surface.g > surface.b;
             float cruise = Mathf.Clamp(speed - 3f, 0f, 18f) * 0.22f;
-            dustDebt += (cruise + action * 19f) * size * (grass ? 0.35f : 1f) * dt;
+            if (world) cruise = Mathf.InverseLerp(0.55f, 13f, speed) * 8f;
+            dustDebt += (cruise + action * (world ? 24f : 19f)) * size * (grass ? 0.35f : 1f) * dt;
             int count = Mathf.Min(6, Mathf.FloorToInt(dustDebt));
             if (count <= 0) return;
             dustDebt -= count;
+            if (world) dustDebt = Mathf.Min(1f, dustDebt);
             bool stones = !grass && action > 0.5f && surface.r > surface.g * 1.12f;
             WheelDust.Emit(hit.point, flat, hit.normal, surface, count, stones, action);
         }

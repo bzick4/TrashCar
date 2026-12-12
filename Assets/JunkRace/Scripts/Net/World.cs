@@ -47,8 +47,16 @@ namespace JunkRace
         public static ulong LocalId => Net != null ? Net.LocalClientId : 0UL;
         static bool IsRemoteClient => Net != null && !Net.IsServer;
 
-        public static void RegisterRemote(IAvatar a) => remotes[a.ClientId] = a;
-        public static void UnregisterRemote(ulong id) => remotes.Remove(id);
+        internal static event System.Action OccupantsChanged;
+        public static void RegisterRemote(IAvatar a)
+        {
+            remotes[a.ClientId] = a;
+            OccupantsChanged?.Invoke();
+        }
+        public static void UnregisterRemote(ulong id)
+        {
+            if (remotes.Remove(id)) OccupantsChanged?.Invoke();
+        }
         public static void ClearRemotes() => remotes.Clear();
 
         public static IAvatar Get(ulong id)
@@ -341,6 +349,7 @@ namespace JunkRace
             if (a == null || seat == null || seat.Occupant != null || a.Seat != null) return;
             seat.Occupant = a;
             a.SetSeat(seat, Vector3.zero);
+            OccupantsChanged?.Invoke();
         }
 
         /// <summary>Встать с кресла (сам вышел — fling = 0; сорвало кресло — выбрасывает с этой скоростью).</summary>
@@ -349,6 +358,7 @@ namespace JunkRace
             if (a == null || a.Seat == null) return;
             a.Seat.Occupant = null;
             a.SetSeat(null, fling);
+            OccupantsChanged?.Invoke();
         }
 
         public static void ServerFlip(ulong id)
@@ -458,6 +468,7 @@ namespace JunkRace
         {
             vehicle.SetDriver(a.DriveInput);
             a.SetDriving(vehicle);
+            OccupantsChanged?.Invoke();
         }
 
         public static void ApplyExit(IAvatar a)
@@ -466,6 +477,7 @@ namespace JunkRace
             if (vehicle == null) return;
             vehicle.SetDriver(null);
             a.SetDriving(null);
+            OccupantsChanged?.Invoke();
         }
 
         public static void ApplyExitVehicle(Vehicle vehicle)

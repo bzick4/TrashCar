@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace JunkRace
@@ -154,14 +155,14 @@ namespace JunkRace
                     var sample = at + forward * z + side * x;
                     clear = Mathf.Abs(HeightAt(sample) - ground) <= 0.75f &&
                         Layout.RoadDistance(sample, out _) > 18f && Layout.RailClearance(sample) > 22f &&
-                        Mathf.Abs(sample.y - Layout.RiverZ(sample.x)) > 36f &&
-                        (sample - Layout.LakeCenter).sqrMagnitude > 110f * 110f;
+                        (Layout.HasRiverNetwork ? Layout.RiverDistance(sample) : Mathf.Abs(sample.y - Layout.RiverZ(sample.x))) > 36f &&
+                        Layout.LakeDistance(sample) > 110f;
                 }
                 if (!clear) continue;
                 var end = at + forward * length;
-                var entry = new Vector3(at.x, ground + 0.10f, at.y);
+                var entry = new Vector3(at.x, ground, at.y);
                 var lip = new Vector3(end.x, HeightAt(end) + 2.2f, end.y);
-                if (PlaceJumpRamp(entry, lip, width)) _FreeJumpRamps.Add(at);
+                if (PlaceJumpRamp(entry, lip, width, Layout.Biome(at) == RaceBiome.Desert)) _FreeJumpRamps.Add(at);
             }
         }
 
@@ -182,7 +183,7 @@ namespace JunkRace
                 point.y = surface;
                 if (!Layout.Natural || rail) return point;
                 if (Layout.RoadDistance(new Vector2(point.x, point.z), out var road) > 30f) return point;
-                return new Vector3(road.x, IslandLayout.RoadElevation(road.magnitude) - 0.05f, road.y);
+                return new Vector3(road.x, (Layout.HasRiverNetwork ? Layout.RoadSurfaceHeight(road, 0.16f) : IslandLayout.RoadElevation(road.magnitude)) - 0.05f, road.y);
             }
 
             Vector3 start = Abutment(-end);
@@ -225,6 +226,20 @@ namespace JunkRace
         void PlaceRiverStones(Transform parent, int cx, int cz)
         {
             if (_Art == null) return;
+            if (Layout.HasRiverNetwork)
+            {
+                foreach (var river in Layout.Rivers)
+                for (int i = 9; i < river.Path.Length; i += 18)
+                {
+                    var normal = Vector2.Perpendicular((river.Path[i] - river.Path[i - 1]).normalized);
+                    var p = river.Path[i] + normal * (i % 4 == 1 ? 20 : -20);
+                    if (Mathf.FloorToInt(p.x / SceneryChunkSize) != cx || Mathf.FloorToInt(p.y / SceneryChunkSize) != cz ||
+                        Layout.InRiver(p) || Layout.RoadDistance(p, out _) < 20 || Layout.RailClearance(p) < 15) continue;
+                    var stone = Layout.Biome(p) == RaceBiome.Snow ? _Art.WinterRiverStones : _Art.RiverStones;
+                    PlaceEnvironmentProp(stone, parent, GroundPoint(p), i * 13f, 0.7f, _SmallDecorLayer, rockCollision: true);
+                }
+                return;
+            }
             float x = (cx + 0.37f) * SceneryChunkSize;
             for (int bank = -1; bank <= 1; bank += 2)
             {
@@ -244,8 +259,18 @@ namespace JunkRace
         {
             if (_Art == null || _Art.Forest == null || _Art.Forest.Length == 0) return;
             int seed = _ScenerySeed ^ (cx * 374761393) ^ (cz * 668265263);
+            var vertices = new List<Vector3>();
+            var indices = new List<int>();
+            var colors = new List<Color>();
+            var foliage = new System.Random(seed ^ 7531);
             PlaceTrees(12, seed, forestOnly: false);
-            PlaceTrees(17, seed ^ 0x5a613, forestOnly: true);
+            PlaceTrees(Layout.HasSlopeGroves ? 30 : 17, seed ^ 0x5a613, forestOnly: true);
+
+            if (vertices.Count > 0)
+            {
+                var grove = ChunkLandscape(parent, VisualBenchmark.BuildMesh(vertices, indices, colors), "Хвойная роща");
+                if (_TreeDecorLayer >= 0) grove.layer = _TreeDecorLayer;
+            }
 
             void PlaceTrees(int cells, int passSeed, bool forestOnly)
             {
@@ -254,23 +279,53 @@ namespace JunkRace
                 {
                     var p = new Vector2((cx + (i % cells + (float)random.NextDouble()) / cells) * SceneryChunkSize,
                         (cz + (i / cells + (float)random.NextDouble()) / cells) * SceneryChunkSize);
+                    // One jittered grid keeps the new groves spaced even across chunk seams.
+                    bool grovePass = Layout.HasSlopeGroves && forestOnly;
+                    if (grovePass)
+                    {
+                        var center = new Vector2(cx + (i % cells + 0.5f) / cells,
+                            cz + (i / cells + 0.5f) / cells) * SceneryChunkSize;
+                        p = Vector2.Lerp(center, p, 0.65f);
+                    }
                     var biome = Layout.Biome(p);
-                    if (forestOnly && biome != RaceBiome.Forest) continue;
+                    if (Layout.HasSlopeGroves && !forestOnly && biome != RaceBiome.Snow) continue;
+                    bool alpine = grovePass && biome == RaceBiome.Mountains && MeadowCover(p) > 0.24f;
+                    if (UnderMassif(p) || Layout.InBenchmarkValley(p) || forestOnly && biome != RaceBiome.Forest && !alpine) continue;
                     var trees = biome == RaceBiome.Snow ? _Art.Snow : _Art.Forest;
-                    if ((biome != RaceBiome.Forest && biome != RaceBiome.Snow) || trees == null || trees.Length == 0 ||
+                    if ((biome != RaceBiome.Forest && biome != RaceBiome.Snow && !alpine) || trees == null || trees.Length == 0 ||
                         Layout.MainYardDistance(p) < (Layout.RevisedCorridors ? 90f : 145f) || NearRoadTunnel(p, 30f) ||
-                        Layout.RoadDistance(p, out _) < 26f || Layout.RailClearance(p) < 26f ||
-                        Mathf.Abs(p.y - Layout.RiverZ(p.x)) < 38f ||
-                        (p - Layout.LakeCenter).sqrMagnitude < 115f * 115f ||
+                        Layout.RoadDistance(p, out _) < (grovePass ? 15f : 26f) || Layout.RailClearance(p) < 26f ||
+                        (Layout.HasRiverNetwork ? Layout.RiverDistance(p) : Mathf.Abs(p.y - Layout.RiverZ(p.x))) < 38f ||
+                        Layout.LakeDistance(p) < 115f ||
                         NearRegionalYard(p) ||
                         _FreeJumpRamps.Exists(at => (p - at).sqrMagnitude < 48f * 48f)) continue;
                     var position = GroundPoint(p);
                     var uv = (p + Vector2.one * IslandLayout.HalfSize) / (IslandLayout.HalfSize * 2f);
                     float slope = _Terrain.terrainData.GetSteepness(uv.x, uv.y);
                     float grove = Mathf.PerlinNoise(p.x * 0.012f + (_ScenerySeed & 1023), p.y * 0.012f);
-                    if (position.y < IslandLayout.LakeLevel + 2f || slope > 43f || grove < (Layout.RevisedCorridors ? 0.42f : 0.28f)) continue;
-                    PlaceEnvironmentProp(trees[random.Next(trees.Length)], parent, position,
-                        random.Next(360), Mathf.Lerp(4.5f, 10f, (float)random.NextDouble()), _TreeDecorLayer, treeCollision: true);
+                    float threshold = Layout.RevisedCorridors ? 0.42f : 0.28f;
+                    if (grovePass)
+                    {
+                        threshold = alpine ? 0.49f : 0.40f;
+                        // Leave the valley floor open and gather firs in bands on the hillsides.
+                        threshold += 0.10f - 0.17f * Mathf.InverseLerp(3f, 19f, slope);
+                        if (Layout.TryGorgeWater(p, out _) || slope > (alpine ? 29f : 38f)) continue;
+                    }
+                    if (position.y < IslandLayout.LakeLevel + 2f || slope > 43f || grove < threshold) continue;
+                    var model = trees[random.Next(trees.Length)];
+                    float yaw = random.Next(360);
+                    float height = Mathf.Lerp(4.5f, 10f, (float)random.NextDouble());
+                    if (grovePass) height *= Mathf.Lerp(0.92f, 1.42f, Mathf.InverseLerp(0.34f, 0.72f, grove));
+                    if (_LandscapeMatte != null && (biome == RaceBiome.Forest || alpine))
+                    {
+                        VisualBenchmark.AddFir(vertices, indices, colors, position - Vector3.up * 0.32f,
+                            height, yaw * Mathf.Deg2Rad, foliage, trunk: true);
+                        var trunk = parent.gameObject.AddComponent<CapsuleCollider>();
+                        trunk.center = position + Vector3.up * height * 0.36f;
+                        trunk.height = height * 0.76f;
+                        trunk.radius = height * 0.037f;
+                    }
+                    else PlaceEnvironmentProp(model, parent, position, yaw, height, _TreeDecorLayer, treeCollision: true);
                 }
             }
         }
@@ -368,6 +423,7 @@ namespace JunkRace
             var prop = PlaceModel(model, parent, position, Quaternion.Euler(0f, angle, 0f), Vector3.one);
             var renderers = prop.GetComponentsInChildren<Renderer>();
             if (renderers.Length == 0) { Destroy(prop); return; }
+            TintBenchmarkProp(model, renderers);
             foreach (var renderer in renderers)
                 if (renderLayer >= 0) renderer.gameObject.layer = renderLayer;
             Bounds bounds = renderers[0].bounds;

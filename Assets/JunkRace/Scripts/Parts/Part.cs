@@ -212,7 +212,7 @@ namespace JunkRace
         /// <summary>Доля тяги, которую деталь в слоте колеса даёт в воде, гребя как лопасть.</summary>
         public virtual float AsWheelPaddle => 0.5f;
 
-        protected float wheelSpin, wheelSteerAngle;
+        protected float wheelSpin, wheelSteerAngle, wheelDriveSlip;
 
         /// <summary>
         /// Кэш луча подвески из TickAsWheel (FixedUpdate, только авторитет).
@@ -375,6 +375,11 @@ namespace JunkRace
             // тоже держится (не ползёт). На скорости без газа катится по инерции.
             bool noThrottle = Mathf.Abs(vehicle.Input.Throttle) < 0.05f;
             bool brake = !vehicle.HasDriver || (noThrottle && Mathf.Abs(fwdSpeed) < 1.5f);
+            // Visual only: demand beyond the contact's longitudinal grip.
+            float load = trial == null ? springForce : springForce * Mathf.Clamp01(Vector3.Dot(hit.normal, up));
+            float available = Mathf.Min(traction, load * TireFriction * surfaceGrip);
+            wheelDriveSlip = !vehicle.HasDriver || noThrottle || handbrake || fwdSpeed * drive < -1f
+                ? 0f : Mathf.Clamp01(1f - available / Mathf.Max(1f, Mathf.Abs(vehicle.WheelDriveForce)));
             if (trial != null)
             {
                 float normalLoad = springForce * Mathf.Clamp01(Vector3.Dot(hit.normal, up));
@@ -552,7 +557,7 @@ namespace JunkRace
             for (int i = 0; i < n; i++)
             {
                 var h = hitBuffer[i];
-                if (Vehicle != null && h.rigidbody == Vehicle.Body) continue;
+                if (Vehicle != null && (h.rigidbody == Vehicle.Body || OpenWorldRaceContacts.IgnoreWheelHit(Vehicle.Body, h.rigidbody))) continue;
                 // Игрок — это CharacterController: проверка типа вместо поиска компонента вверх по иерархии
                 // (луч колеса бьётся несколько раз за кадр на каждом колесе).
                 if (h.collider is CharacterController) continue;

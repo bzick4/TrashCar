@@ -31,7 +31,7 @@ namespace JunkRace
             if (path == null || path.Length < 4) return;
             _RoadTunnels.Add((pass.Enter, pass.Exit));
 
-            float halfWidth = pass.HalfWidth > 0f ? pass.HalfWidth : 3.4f;
+            float halfWidth = pass.HalfWidth > 0f ? pass.HalfWidth : IslandLayout.RoadHalfWidth(false);
             // Проём: заметно шире полотна, чтобы машине и камере было свободно.
             float openHalf = halfWidth + 1.15f;
             float clearance = Mathf.Max(5.2f, halfWidth + 2.8f);
@@ -157,7 +157,15 @@ namespace JunkRace
             if (groundIndex < 0) groundIndex = 0;
             Texture2D groundTex = _Art != null && _Art.Grounds != null && groundIndex < _Art.Grounds.Length
                 ? _Art.Grounds[groundIndex] : null;
-            var rockMat = LandscapeMaterial(groundTex, new Color(0.42f, 0.40f, 0.37f));
+            if (_LandscapeMatte != null)
+            {
+                var colors = new Color32[vertices.Count];
+                Color stone = CliffTint(biome);
+                for (int i = 0; i < colors.Length; i++)
+                    colors[i] = stone * Mathf.Lerp(0.71f, 1.24f, Mathf.PerlinNoise(vertices[i].x * 0.2f, vertices[i].z * 0.2f));
+                rockMesh.colors32 = colors;
+            }
+            var rockMat = _LandscapeMatte != null ? _LandscapeMatte : LandscapeMaterial(groundTex, new Color(0.42f, 0.40f, 0.37f));
             var liningMat = MaterialFor(new Color(0.26f, 0.25f, 0.24f));
 
             var rockGo = new GameObject(rockMesh.name);
@@ -185,7 +193,7 @@ namespace JunkRace
             float bridgeHalf = bridge.HalfWidth;
             if (bridgePath == null || bridgePath.Length < 2) return;
 
-            float halfWidth = bridgeHalf > 0f ? bridgeHalf : 3.4f;
+            float halfWidth = bridgeHalf > 0f ? bridgeHalf : IslandLayout.RoadHalfWidth(false);
             var points = new List<Vector3>(bridgePath.Length);
             for (int i = 0; i < bridgePath.Length; i++)
             {

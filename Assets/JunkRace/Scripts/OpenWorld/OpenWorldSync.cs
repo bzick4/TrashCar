@@ -25,6 +25,7 @@ namespace JunkRace
             public List<OpenWorldResult> Results;
             public List<string> Stored, Cargo;
             public string Message;
+            public List<ulong> Participants;
         }
 
         readonly Dictionary<ulong, string> _Peers = new();
@@ -200,6 +201,7 @@ namespace JunkRace
             {
                 state.Results = _World.Results;
                 state.Message = _Activities.Message;
+                state.Participants = _Activities.Participants;
             }
             if ((included & Section.Cargo) != 0 && _Yard != null)
                 _Yard.CopyCargo(out state.Stored, out state.Cargo);
@@ -224,6 +226,7 @@ namespace JunkRace
             if ((sections & Section.Activities) != 0)
             {
                 _World.Results = state.Results;
+                _Activities.ApplyParticipants(state.Participants);
                 _Activities.ApplyMessage(state.Message);
             }
             if ((sections & Section.Cargo) != 0) _Yard?.ApplyCargo(state.Stored, state.Cargo);

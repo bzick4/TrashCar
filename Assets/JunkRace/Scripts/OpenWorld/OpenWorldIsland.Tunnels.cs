@@ -42,8 +42,8 @@ namespace JunkRace
                         grade = Mathf.Max(grade, Mathf.Max(GroundPoint(point + right * 31f).y,
                             GroundPoint(point - right * 31f).y) - surface);
                         valid = bend < 2.3f && Layout.MainYardDistance(point) > 155f &&
-                            Layout.RailClearance(point) > 60f && Mathf.Abs(point.y - Layout.RiverZ(point.x)) > 66f &&
-                            (point - Layout.LakeCenter).sqrMagnitude > 155f * 155f &&
+                            Layout.RailClearance(point) > 60f && (Layout.HasRiverNetwork ? Layout.RiverDistance(point) : Mathf.Abs(point.y - Layout.RiverZ(point.x))) > 66f &&
+                            Layout.LakeDistance(point) > 155f &&
                             !NearRegionalYard(point) && GroundPoint(point).y < surface + 0.12f;
                     }
                     if (valid)
@@ -62,7 +62,7 @@ namespace JunkRace
                             }
                         }
                     }
-                    if (valid) sites.Add((road, first, last, r == 1 ? 4.5f : 3.4f, grade, bend));
+                    if (valid) sites.Add((road, first, last, IslandLayout.RoadHalfWidth(r == 1), grade, bend));
                 }
             }
 

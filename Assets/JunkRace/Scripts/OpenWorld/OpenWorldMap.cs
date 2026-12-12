@@ -207,7 +207,7 @@ namespace JunkRace
 
             Dot(pixels, _Layout.MainYard, new Color32(245, 163, 76, 255), 3);
             for (int i = 0; i < 4; i++) DrawDiscovered(pixels, _Layout.RegionalYard(i));
-            DrawDiscovered(pixels, IslandLayout.Quarry);
+            DrawDiscovered(pixels, _Layout.QuarryLip);
             // Встроенные точки: мосты, станции, старты — только после открытия.
             foreach (var (position, kind) in _Pois)
                 if (_Discovered.Contains(Cell(position))) Dot(pixels, position, PoiColor(kind), 2);
@@ -246,7 +246,7 @@ namespace JunkRace
                     Vector3 start = layout.NaturalRace(i)[0];
                     _Pois.Add((new Vector2(start.x, start.z), Poi.RaceStart));
                 }
-                _Pois.Add((IslandLayout.Quarry, Poi.RaceStart));
+                _Pois.Add((layout.QuarryLip, Poi.RaceStart));
             }
             else
             {
@@ -266,7 +266,7 @@ namespace JunkRace
                 _Pois.Add((new Vector2(380f, 0f), Poi.RaceStart));
                 _Pois.Add((new Vector2(0f, -40f), Poi.RaceStart));
                 _Pois.Add((new Vector2(-650f, 0f), Poi.RaceStart));
-                _Pois.Add((IslandLayout.Quarry, Poi.RaceStart));
+                _Pois.Add((layout.QuarryLip, Poi.RaceStart));
 
             }
             // Площадки трамплинов по биомам — те же точки, где строятся прыжки.
@@ -329,8 +329,8 @@ namespace JunkRace
         };
 
         bool IsWater(Vector2 p, float h) =>
-            h < IslandLayout.SeaLevel || h < IslandLayout.RiverLevel && (_Layout.Natural ? _Layout.InRiver(p) : Mathf.Abs(p.y - _Layout.RiverZ(p.x)) < 12f) ||
-            h < IslandLayout.LakeLevel && Vector2.Distance(p, _Layout.LakeCenter) < 78f;
+            h < IslandLayout.SeaLevel || (_Layout.Natural ? _Layout.InRiver(p) && h < _Layout.RiverSurfaceNear(p) : h < IslandLayout.RiverLevel && Mathf.Abs(p.y - _Layout.RiverZ(p.x)) < 12f) ||
+            h < _Layout.LakeHeightAt(p) && (_Layout.RaisedLake ? _Layout.InLake(p) : Vector2.Distance(p, _Layout.LakeCenter) < 78f);
 
         static void Dot(Color32[] pixels, Vector2 p, Color32 color, int radius)
         {

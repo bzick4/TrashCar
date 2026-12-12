@@ -269,7 +269,7 @@ namespace JunkRace
                         Exit = exit,
                         Path = path,
                         Heights = heights,
-                        HalfWidth = r == 1 ? 4.5f : 3.4f,
+                        HalfWidth = RoadHalfWidth(r == 1),
                         RoadIndex = r,
                         First = first,
                         Last = last,
@@ -404,7 +404,7 @@ namespace JunkRace
                 Exit = passPath[^1],
                 Path = passPath,
                 Heights = passHeights,
-                HalfWidth = 3.4f,
+                HalfWidth = RoadHalfWidth(false),
                 RoadIndex = branchIndex,
                 First = enterI,
                 Last = exitI,
@@ -432,7 +432,7 @@ namespace JunkRace
                     HeightB = bH[^1],
                     Path = bPath,
                     Heights = bH,
-                    HalfWidth = 3.4f,
+                    HalfWidth = RoadHalfWidth(false),
                 });
             }
         }

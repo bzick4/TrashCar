@@ -245,6 +245,17 @@ namespace JunkRace
             }
         }
 
+        internal void ApplyBenchmarkHaze()
+        {
+            startDistance = 115f;
+            halfDistance = 980f;
+            maxOpacity = 0.67f;
+            baseHeight = 12f;
+            heightFalloff = 0.0017f;
+            heightStrength = 0.32f;
+            PushGlobals();
+        }
+
         void ApplyCamera()
         {
             var cam = Camera.main;

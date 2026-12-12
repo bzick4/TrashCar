@@ -29,6 +29,9 @@ namespace JunkRace
         readonly Dictionary<Vehicle, Jump> _Jumps = new();
         OpenWorldSave _World;
         UiText _Hud;
+        readonly OpenWorldRaceContacts _Contacts = new();
+        internal List<ulong> Participants => new(_Progress.Keys);
+        internal void ApplyParticipants(List<ulong> ids) => _Contacts.SetParticipants(ids);
         int _Race = -1;
         int _RaceToken;
         double _Start;
@@ -76,9 +79,9 @@ namespace JunkRace
                 BuildRoute(2, new[] { Road(0, -40), Road(0, -650) }, gateMaterial, island);
                 BuildRoute(3, new[] { Road(-650, 0), Ground(-720, -80), Ground(-815, -150), Ground(-900, -245), Ground(-980, -260) }, gateMaterial, island);
             }
-            BuildJump(island, gateMaterial);
+            BuildStuntRamp(island, "Трамплин карьера", island.Layout.QuarryLip, Vector2.up, quarry: true);
             foreach (var (at, dir, name) in island.Layout.StuntSites())
-                BuildStuntRamp(island, gateMaterial, name, at, dir);
+                BuildStuntRamp(island, name, at, dir);
             Vehicle.GroundedChanged += GroundedChanged;
             var canvas = Ui.Canvas("События открытого мира", 5, transform);
             var hud = Ui.Node("Результат", canvas);
@@ -115,64 +118,26 @@ namespace JunkRace
             _Routes[route] = gates;
         }
 
-        void BuildJump(OpenWorldIsland island, Material material)
+        void BuildStuntRamp(OpenWorldIsland island, string name, Vector2 at, Vector2 dir, bool quarry = false)
         {
-            Vector2 q = IslandLayout.Quarry;
-            var run = new List<Vector3>
+            float width = quarry ? 10f : 9f;
+            bool desert = island.Layout.Biome(at) == RaceBiome.Desert;
+            Vector3 entry = island.GroundPoint(at - dir * 11f);
+            Vector3 takeoff = island.GroundPoint(at) + Vector3.up * (quarry ? 3.5f : 2.6f);
+            if (!island.PlaceJumpRamp(entry, takeoff, width, desert))
             {
-                new(q.x, IslandLayout.QuarryFloor + 0.10f, q.y - 20f),
-                new(q.x, IslandLayout.QuarryFloor + 0.15f, q.y - 9f),
-                new(q.x, IslandLayout.QuarryFloor + 3.5f, q.y + 1f),
-            };
-            island.MakeStrip("Трамплин карьера", run, 5f, material);
-            var lip = new GameObject("Вылет с трамплина");
-            lip.transform.SetParent(transform, false);
-            lip.transform.position = run[^1] + Vector3.up * 1.35f;
-            var trigger = lip.AddComponent<BoxCollider>();
-            trigger.isTrigger = true;
-            trigger.size = new Vector3(10f, 5f, 3f);
-            lip.AddComponent<OpenWorldGate>().Initialize(this, -1, 0);
-        }
-
-        /// <summary>
-        /// Трамплин по шаблону карьера: пологий разгон, трамплин, зона приземления и выезд.
-        /// at — точка вылета, dir — направление прыжка (по нему считается дальность).
-        /// Высота берётся из рельефа острова, чтобы площадка лежала на местности.
-        /// </summary>
-        void BuildStuntRamp(OpenWorldIsland island, Material material, string name, Vector2 at, Vector2 dir)
-        {
-            if (dir.sqrMagnitude < 1e-4f) dir = Vector2.up;
-            dir.Normalize();
-            float ground = island.Layout.Height(at);
-            // Разгон против направления прыжка, трамплин — в точке at.
-            var run = new List<Vector3>
-            {
-                new(at.x - dir.x * 22f, island.Layout.Height(at - dir * 22f) + 0.10f, at.y - dir.y * 22f),
-                new(at.x - dir.x * 11f, island.Layout.Height(at - dir * 11f) + 0.15f, at.y - dir.y * 11f),
-                new(at.x, ground + 2.6f, at.y),
-            };
-            Vector3 takeoff = run[^1];
-            bool authoredRamp = name == "Пустынный каньон" && island.PlaceJumpRamp(run[1], takeoff, 9f, desert: true);
-            if (authoredRamp) run.RemoveAt(run.Count - 1);
-            island.MakeStrip($"{name} · разгон", run, 4.5f, material);
+                Debug.LogWarning($"Не удалось установить модель трамплина: {name}");
+                return;
+            }
 
             var lip = new GameObject($"{name} · вылет");
             lip.transform.SetParent(transform, false);
             lip.transform.position = takeoff + Vector3.up * 1.2f;
-            if (authoredRamp) lip.transform.rotation = Quaternion.LookRotation(new Vector3(dir.x, 0f, dir.y));
+            lip.transform.rotation = Quaternion.LookRotation(new Vector3(dir.x, 0f, dir.y));
             var trigger = lip.AddComponent<BoxCollider>();
             trigger.isTrigger = true;
-            trigger.size = new Vector3(9f, 5f, 3f);
+            trigger.size = new Vector3(width, 5f, 3f);
             lip.AddComponent<OpenWorldGate>().Initialize(this, -1, 0);
-
-            // Зона приземления и выезд — ровная полоса по направлению прыжка.
-            var landing = new List<Vector3>
-            {
-                new(at.x + dir.x * 6f, island.Layout.Height(at + dir * 6f) + 0.12f, at.y + dir.y * 6f),
-                new(at.x + dir.x * 18f, island.Layout.Height(at + dir * 18f) + 0.12f, at.y + dir.y * 18f),
-                new(at.x + dir.x * 34f, island.Layout.Height(at + dir * 34f) + 0.12f, at.y + dir.y * 34f),
-            };
-            island.MakeStrip($"{name} · приземление", landing, 4.5f, material);
         }
 
         public bool RequestRace(int route, IAvatar caller)
@@ -189,6 +154,7 @@ namespace JunkRace
                     _ActivityAt[avatar.ClientId] = joinedAt;
                 }
             _Race = route;
+            _Contacts.SetParticipants(_Progress.Keys);
             StartCoroutine(RaceClock(++_RaceToken));
             return true;
         }
@@ -226,6 +192,11 @@ namespace JunkRace
                 }
                 if (dropped != null)
                     foreach (ulong id in dropped) { _Progress.Remove(id); _ActivityAt.Remove(id); }
+                if (dropped != null)
+                {
+                    _Contacts.SetParticipants(_Progress.Keys);
+                    Changed?.Invoke();
+                }
                 if (_Progress.Count == 0) EndRace("Заезд завершён");
             }
         }
@@ -256,6 +227,7 @@ namespace JunkRace
             float seconds = (float)(Time.timeAsDouble - _Start);
             Record(new OpenWorldResult { Event = Names[route], Player = driver.DisplayName, Seconds = seconds });
             _Progress.Remove(driver.ClientId);
+            _Contacts.SetParticipants(_Progress.Keys);
             string result = $"{driver.DisplayName} · {Names[route]} · {seconds:F1} с";
             if (_Progress.Count == 0) EndRace(result);
             else SetMessage(result);
@@ -265,6 +237,7 @@ namespace JunkRace
         {
             _Racing = false;
             _Race = -1;
+            _Contacts.SetParticipants(null);
             _Progress.Clear();
             _ActivityAt.Clear();
             SetMessage(message);
@@ -335,6 +308,10 @@ namespace JunkRace
             Changed?.Invoke();
         }
 
-        void OnDestroy() => Vehicle.GroundedChanged -= GroundedChanged;
+        void OnDestroy()
+        {
+            Vehicle.GroundedChanged -= GroundedChanged;
+            _Contacts.SetParticipants(null);
+        }
     }
 }

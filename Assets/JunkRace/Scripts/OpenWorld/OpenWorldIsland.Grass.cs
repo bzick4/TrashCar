@@ -93,6 +93,8 @@ namespace JunkRace
             var colors = new List<Color32>(1536);
             var uv0 = new List<Vector2>(1536);
 
+            var tile = new Rect(x0 - 14, z0 - 14, tileSize + 28, tileSize + 28);
+            var ramps = _FreeJumpRamps.FindAll(at => tile.Contains(at));
             for (int gz = 0; gz < cells; gz++)
             for (int gx = 0; gx < cells; gx++)
             {
@@ -100,7 +102,17 @@ namespace JunkRace
                 float pz = z0 + (gz + (float)random.NextDouble()) * cell;
                 var p = new Vector2(px, pz);
 
-                if (Layout.Biome(p) != RaceBiome.Forest) continue;
+                bool nearRamp = false;
+                foreach (var at in ramps)
+                    if ((at - p).sqrMagnitude < 14 * 14) { nearRamp = true; break; }
+                if (nearRamp) continue;
+                var biome = Layout.Biome(p);
+                if (biome != RaceBiome.Forest && (!Layout.HasFoothills || biome != RaceBiome.Mountains)) continue;
+                if (_MeadowCover != null)
+                {
+                    float cover = MeadowCover(p);
+                    if (cover < 0.18f || cover < 0.93f && random.NextDouble() > cover) continue;
+                }
 
                 // Крупные природные пятна (~300 м) + мелкая вариация — не ровный ковёр.
                 float patch = Mathf.PerlinNoise(px * 0.0035f + (_ScenerySeed & 1023) * 0.07f,
@@ -109,8 +121,10 @@ namespace JunkRace
                 float patchWeight = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.25f, 0.72f, patch));
                 float density = Mathf.Lerp(0.40f, 0.92f, patchWeight) * Mathf.Lerp(0.80f, 1f, fine);
 
-                float roadDist = Layout.RoadDistance(p, out _);
-                float riverDist = Mathf.Abs(p.y - Layout.RiverZ(p.x));
+                float roadDist = Layout.RoadDistance(p, out _, out int roadIndex, out _);
+                float verge = roadDist - IslandLayout.RoadHalfWidth(roadIndex == 1);
+                float fringe = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(1f, 5f, verge));
+                float riverDist = (Layout.HasRiverNetwork ? Layout.RiverDistance(p) : Mathf.Abs(p.y - Layout.RiverZ(p.x)));
 
                 // Плотнее у обочин и берегов, но не на колеях/полотне.
                 if (roadDist > 5f && roadDist < 32f) density = Mathf.Min(1f, density + 0.22f);
@@ -120,7 +134,12 @@ namespace JunkRace
                 if (dense && random.NextDouble() > density) continue;
 
                 // Не на дороге (колеи/асфальт-грунт), не на рельсе, не на свалке, не в тоннеле.
-                if (roadDist < (dense ? 8f : 5.1f)) continue;
+                if (verge < (dense ? 0.42f : 1.05f)) continue;
+                if (fringe > 0)
+                {
+                    float clump = Mathf.PerlinNoise(px * 0.54f + 22f, pz * 0.54f + 31f);
+                    if (verge < 0.48f + 1.5f * (1 - clump)) continue;
+                }
                 if (Layout.RailClearance(p) < 7f) continue;
                 if (Layout.MainYardDistance(p) < 72f) continue;
                 if (NearRoadTunnel(p, 14f)) continue;
@@ -131,9 +150,9 @@ namespace JunkRace
 
                 float groundY = _Terrain.SampleHeight(new Vector3(px, 0f, pz)) + HeightOrigin;
                 if (groundY < IslandLayout.SeaLevel + 0.35f) continue;
-                Vector2 fromLake = p - Layout.LakeCenter;
+                Vector2 fromLake = (p - Layout.NearestLake(p, out float lakeY)) / Layout.LakeScale;
                 if (Mathf.Abs(fromLake.x) <= 78f && Mathf.Abs(fromLake.y) <= 78f &&
-                    groundY < IslandLayout.LakeLevel + 0.35f) continue;
+                    groundY < lakeY + 0.35f) continue;
                 if (riverDist < 10f && groundY < IslandLayout.RiverLevel + 0.4f) continue;
 
                 // Голые скалы: крутой склон — без травы.
@@ -145,12 +164,15 @@ namespace JunkRace
                 float scale = Mathf.Lerp(0.75f, 1.35f, (float)random.NextDouble());
                 // Чуть ниже у скал, полнее на полянах.
                 float heightScale = Mathf.Lerp(0.55f, 1f, 1f - Mathf.Clamp01(steepness / 48f)) * scale;
+                heightScale *= Mathf.Lerp(1f, dense ? 1.24f : 0.85f, fringe);
                 uint choice = unchecked((uint)(gx * 73856093 ^ gz * 19349663 ^ cx * 83492791 ^ cz * 297121507 ^ _ScenerySeed));
                 choice ^= choice >> 16;
                 uint roll = choice % 100;
                 int variant = roll < 46 ? 0 : roll < 85 ? 1 : roll < 95 ? 2 : 3;
+                float gold = _LandscapeMatte == null ? 0 : Mathf.Max(patchWeight * 0.7f,
+                    1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(7f, 29f, roadDist)));
                 AddGrassTuft(vertices, triangles, colors, uv0,
-                    new Vector3(px, groundY - 0.015f, pz), yaw, heightScale, density, variant, dense);
+                    new Vector3(px, groundY - 0.015f, pz), yaw, heightScale, density, variant, dense, gold);
             }
 
             if (triangles.Count == 0) return null;
@@ -181,10 +203,10 @@ namespace JunkRace
         }
 
         static void AddGrassTuft(List<Vector3> vertices, List<int> triangles, List<Color32> colors, List<Vector2> uv,
-            Vector3 foot, float yaw, float scale, float density, int variant, bool dense)
+            Vector3 foot, float yaw, float scale, float density, int variant, bool dense, float gold)
         {
             float tintValue = Mathf.Lerp(1f, 0.86f, density);
-            Color32 tint = new Color(tintValue, tintValue, tintValue, variant / 3f);
+            Color32 tint = new Color(tintValue, gold, 0, variant / 3f);
             int planes = dense ? 3 : 2;
             for (int plane = 0; plane < planes; plane++)
             {

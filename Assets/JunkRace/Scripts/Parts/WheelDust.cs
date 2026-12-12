@@ -101,8 +101,9 @@ namespace JunkRace
 
             float speed = velocity.magnitude;
             Vector3 back = speed > 0.1f ? -velocity / speed : Vector3.zero;
+            bool world = GameSession.Mode == GameMode.OpenWorld;
             Color dustColor = Color.Lerp(color, Color.white, 0.15f);
-            dustColor.a = Mathf.Lerp(0.55f, 0.93f, intensity);
+            dustColor.a = world ? Mathf.Lerp(0.68f, 1f, intensity) : Mathf.Lerp(0.55f, 0.93f, intensity);
             for (int i = 0; i < count; i++)
             {
                 var p = new ParticleSystem.EmitParams
@@ -114,6 +115,14 @@ namespace JunkRace
                     startColor = dustColor,
                     rotation = Random.Range(0f, 360f),
                 };
+                if (world)
+                {
+                    // Broad soft puffs at the contact patch. More lift during slides.
+                    p.startSize *= Mathf.Lerp(1.65f, 1.9f, intensity);
+                    p.startLifetime *= 1.25f;
+                    p.position += up * 0.07f;
+                    p.velocity += up * (0.18f + intensity * 0.45f);
+                }
                 dust.Emit(p, 1);
             }
             if (!stones) return;

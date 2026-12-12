@@ -55,6 +55,21 @@ namespace JunkRace
                     new Vector2(-910, -140),
                     new Vector2(-870, 45),
                     Yards[2]);
+                // Both mountain alternatives share the same final driveway and gate.
+                if (HasRoadCircuits)
+                {
+                    var lower = _Roads[4];
+                    int join = lower.Length-1;
+                    while (join > 1 && (lower[join]-RegionalYard(2)).sqrMagnitude < 100*100) join--;
+                    var upper = _Roads[6];
+                    int cut = upper.Length-1;
+                    while (cut > 1 && (upper[cut]-RegionalYard(2)).sqrMagnitude < 123*123) cut--;
+                    var merge = SampleLocalRoad(upper[cut], lower[join], 0);
+                    var route = new List<Vector2>(upper[..cut]);
+                    route.AddRange(merge);
+                    route[^1] = lower[join];
+                    _Roads[6] = route.ToArray();
+                }
                 // Нижняя дорога вдоль реки/сухого русла: уходит с петли у (610,398),
                 // возвращается в другой точке у (-387,172) — другой вид, не параллель копия.
                 AddRoad(false,
@@ -80,9 +95,10 @@ namespace JunkRace
             for (int i = 1; i <= RailSteps; i++)
                 _RailLengths[i] = _RailLengths[i - 1] + Vector2.Distance(RailPoint(i - 1), RailPoint(i));
 
+
             // Сначала индексация колец (сбрасывает мосты), потом ветки ж/д — их мосты не теряются.
             IndexNaturalRoads();
-            if (_Version >= RoadsV6Version)
+            if (_Version >= RoadsV6Version && !HasPerimeterRail)
                 BuildRailBranches();
         }
 
@@ -273,7 +289,7 @@ namespace JunkRace
             for (int roadIndex = 0; roadIndex < _Roads.Count; roadIndex++)
             {
                 var road = _Roads[roadIndex];
-                float halfWidth = roadIndex == 1 ? 4.5f : 3.4f;
+                float halfWidth = RoadHalfWidth(roadIndex == 1);
                 for (int i = 1; i < road.Length; i++)
                 {
                     Vector2 a = road[i - 1], b = road[i];
@@ -287,7 +303,7 @@ namespace JunkRace
                             _RoadCells.Add(cell, segments = new List<(Vector2, Vector2, int, int)>());
                         segments.Add((a, b, roadIndex, i - 1));
                     }
-                    AddBridge(a, b, halfWidth);
+                    if (!HasRiverNetwork) AddBridge(a, b, halfWidth);
 
                     float from = RailOffset(a), to = RailOffset(b);
                     if ((from < 0f) == (to < 0f)) continue;
@@ -298,7 +314,9 @@ namespace JunkRace
                         _RailCrossings.Add(distance);
                 }
             }
-            for (int i = 1; i <= RailSteps; i++) AddBridge(RailPoint(i - 1), RailPoint(i), 1.7f);
+            if (HasRiverNetwork && _Rivers.Count > 0) AddBridgesOverRiverNetwork();
+            if (!HasPerimeterRail)
+                for (int i = 1; i <= RailSteps; i++) AddBridge(RailPoint(i - 1), RailPoint(i), 1.7f);
         }
 
         void PlaceMainYard(int seed)
@@ -436,6 +454,8 @@ namespace JunkRace
 
         public bool InRiver(Vector2 point)
         {
+            if (HasRiverNetwork)
+                return RiverDistance(point) <= RiverNetworkHalfWidth;
             float slope = (RiverZ(point.x + 1f) - RiverZ(point.x - 1f)) * 0.5f;
             return Mathf.Abs(point.x) < HalfSize &&
                 Mathf.Abs(point.y - RiverZ(point.x)) <= 13f * Mathf.Sqrt(1f + slope * slope);
@@ -450,6 +470,146 @@ namespace JunkRace
             float slope = (RiverZ(point.x + 1f) - RiverZ(point.x - 1f)) * 0.5f;
             float crossing = Mathf.Abs(direction.y - slope * direction.x);
             _Bridges.Add((point, direction, Mathf.Min(135f, 52f / Mathf.Max(0.25f, crossing)), halfWidth));
+        }
+
+        /// <summary>Мосты там, где уже построенные дороги/рельсы пересекают сеть рек.</summary>
+        void AddBridgesOverRiverNetwork()
+        {
+            // One continuous deck between dry banks, including oblique crossings.
+            for (int r = 0; r < _Roads.Count; r++)
+            {
+                var road = _Roads[r];
+                float width = RoadHalfWidth(r == 1);
+                int start = -1;
+                for (int i = 0; i < road.Length; i++)
+                {
+                    bool wet = RiverDistance(road[i]) < RiverNetworkHalfWidth + width + 4;
+                    if (wet && start < 0) start = Mathf.Max(0, i - 1);
+                    if (start < 0 || wet && i < road.Length - 1) continue;
+                    Vector2 delta = road[i] - road[start];
+                    if (delta.magnitude > 1)
+                        _Bridges.Add(((road[start] + road[i]) * 0.5f, delta.normalized, delta.magnitude, width));
+                    start = -1;
+                }
+            }
+        }
+
+        /// <summary>Мелкая река в ложбине ущелья, которую перекрывает дорога (мост).</summary>
+        public struct GorgeStream
+        {
+            public Vector2[] Path;
+            public float BedY;
+            public float WaterY;
+            public float HalfWidth;
+        }
+
+        readonly List<GorgeStream> _GorgeStreams = new();
+        public IReadOnlyList<GorgeStream> GorgeStreams => _GorgeStreams;
+
+        /// <summary>
+        /// Где полотно перекрывает ложбину ( ReliefOnly ≪ RoadSurface ): дно — под воду,
+        /// в _Bridges — мост. Вызывать после индексации всех дорог.
+        /// </summary>
+        void FindGorgeStreams()
+        {
+            _GorgeStreams.Clear();
+            if (!Natural || _Roads.Count == 0) return;
+
+            for (int r = 0; r < _Roads.Count; r++)
+            {
+                var road = _Roads[r];
+                if (road == null || road.Length < 3) continue;
+                float halfWidth = RoadHalfWidth(r == 1);
+                for (int i = 2; i < road.Length; i += 3)
+                {
+                    Vector2 a = road[i - 2], b = road[i];
+                    Vector2 mid = (a + b) * 0.5f;
+                    Vector2 along = b - a;
+                    if (along.sqrMagnitude < 1f) continue;
+                    along.Normalize();
+                    Vector2 flow = new Vector2(-along.y, along.x);
+
+                    float roadH = RoadSurfaceHeight(mid, 0.16f);
+                    float natural = ReliefOnly(mid);
+                    // Дорога перекрывает ложбину: рельеф под полотном заметно ниже.
+                    if (roadH - natural < 6f) continue;
+
+                    // A long shore embankment isn't a series of transverse gullies.
+                    // Only span depressions with land rising on both approaches.
+                    if (_Version >= CoastalVersion &&
+                        (ReliefOnly(mid - along * 35) < natural + 2 ||
+                         ReliefOnly(mid + along * 35) < natural + 2)) continue;
+
+                    float bed = natural;
+                    for (float d = 5f; d <= 34f; d += 5f)
+                    {
+                        bed = Mathf.Min(bed, ReliefOnly(mid + flow * d));
+                        bed = Mathf.Min(bed, ReliefOnly(mid - flow * d));
+                    }
+                    if (roadH - bed < 5f) continue;
+
+                    // Уже есть ручей/река рядом — не дублируем.
+                    bool nearExisting = false;
+                    foreach (var g in _GorgeStreams)
+                    {
+                        if (g.Path == null || g.Path.Length == 0) continue;
+                        if ((g.Path[g.Path.Length / 2] - mid).sqrMagnitude < 55f * 55f)
+                        {
+                            nearExisting = true;
+                            break;
+                        }
+                    }
+                    if (nearExisting) continue;
+                    // Не поверх главной реки — там уже мост и вода.
+                    if (HasRiverNetwork ? RiverDistance(mid) < 94f : Mathf.Abs(mid.y - RiverZ(mid.x)) < 24f) continue;
+
+                    var path = new Vector2[9];
+                    for (int k = 0; k < path.Length; k++)
+                        path[k] = mid + flow * ((k - 4) * 6.5f);
+
+                    _GorgeStreams.Add(new GorgeStream
+                    {
+                        Path = path,
+                        BedY = bed,
+                        WaterY = bed + 0.45f, // мелкая, не сточный колодец
+                        HalfWidth = 6.5f,
+                    });
+
+                    // Мост: дорога поперёк русла.
+                    _Bridges.Add((mid, along, Mathf.Min(42f, halfWidth * 3.5f + 16f), halfWidth));
+                }
+            }
+        }
+
+        /// <summary>Не засыпать ложбину под полотном — иначе реке негде течь, мост ни на чём.</summary>
+        void ApplyGorgeChannel(Vector2 point, float roadDistance, ref float height)
+        {
+            float bed = float.PositiveInfinity;
+            float best = float.PositiveInfinity;
+            foreach (var g in _GorgeStreams)
+            {
+                if (g.Path == null || g.Path.Length < 2) continue;
+                for (int i = 1; i < g.Path.Length; i++)
+                {
+                    Vector2 a = g.Path[i - 1], b = g.Path[i];
+                    Vector2 delta = b - a;
+                    float t = delta.sqrMagnitude > 1e-6f
+                        ? Mathf.Clamp01(Vector2.Dot(point - a, delta) / delta.sqrMagnitude)
+                        : 0f;
+                    Vector2 s = a + delta * t;
+                    float d = (point - s).sqrMagnitude;
+                    if (d >= best) continue;
+                    best = d;
+                    bed = g.BedY;
+                }
+            }
+            if (float.IsPositiveInfinity(best)) return;
+            float lateral = Mathf.Sqrt(best);
+            float reach = 7f;
+            if (lateral > reach) return;
+            float channel = bed + 0.15f;
+            float keep = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(reach, 2.5f, lateral));
+            height = Mathf.Lerp(height, Mathf.Min(height, channel), keep);
         }
 
         static Vector2Int RoadCell(Vector2 point) =>
@@ -504,6 +664,7 @@ namespace JunkRace
             float height = RoadElevation(nearest.magnitude);
             if (roadIndex >= 0 && _RoadProfiles.TryGetValue(roadIndex, out var profile))
                 height = SampleRoadProfile(profile, segmentIndex, nearest, roadIndex);
+            if (HasBenchmarkValley && roadIndex == 0) return height;
             return ApplyYardRoadBlends(height, nearest);
         }
 
@@ -534,8 +695,16 @@ namespace JunkRace
             return Mathf.Lerp(legacy, profileH, weight);
         }
 
+        internal bool RailAtRoadLevel(Vector2 point, float roadHeight, float clearance)
+        {
+            if (!HasPerimeterRail) return RailClearance(point) < clearance;
+            return TryRailCircuit(point, out float distance, out float height) &&
+                distance < clearance && Mathf.Abs(height - roadHeight) < 2.5f;
+        }
+
         internal float RoadSurfaceHeight(Vector2 point, float crown)
         {
+            if (HasPerimeterRail) return GradeRoadAtCircuit(point, RoadHeight(point) + crown);
             float clearance = RailClearance(point);
             float approach = Mathf.SmoothStep(0f, 1f,
                 Mathf.InverseLerp(RevisedCorridors ? 8f : 3f, RevisedCorridors ? 23f : 16f, clearance));
@@ -567,6 +736,8 @@ namespace JunkRace
 
         public float RailClearance(Vector2 point)
         {
+            if (HasPerimeterRail)
+                return TryRailCircuit(point, out float distance, out _) ? distance : float.PositiveInfinity;
             float main = MainRailClearance(point);
             if (!RevisedCorridors || !_BranchCells.TryGetValue(RoadCell(point), out var segments)) return main;
             float best = main * main;

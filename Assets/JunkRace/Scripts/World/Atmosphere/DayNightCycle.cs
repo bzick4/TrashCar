@@ -28,6 +28,8 @@ namespace JunkRace
         [Tooltip("Сейчас, часы (только показ).")]
         [SerializeField] float nowHour;
 
+        internal bool VisualBenchmarkPreview { get; set; }
+
         float startHour, azimuth, localStart;
         bool islandClock;
         float islandSecondsPerHour;
@@ -147,7 +149,9 @@ namespace JunkRace
             float nightK = Ramp(0f, -10f, elev);   // 0 — сумерки ещё светлые, 1 — ночь
 
             // Небо и дымка: день → закат → ночь.
-            var pal = StylizedAtmosphere.Palette.Lerp(Golden, Day, day);
+            var daylightPalette = Day;
+            if (VisualBenchmarkPreview) daylightPalette = OpenWorldVisualPreview.Daylight;
+            var pal = StylizedAtmosphere.Palette.Lerp(Golden, daylightPalette, day);
             pal = StylizedAtmosphere.Palette.Lerp(pal, Night, nightK);
             if (StylizedAtmosphere.Instance != null) StylizedAtmosphere.Instance.SetTimeOfDay(pal, Ramp(-2f, -12f, elev));
 
@@ -175,6 +179,9 @@ namespace JunkRace
                 color = Moon;
                 sun.shadowStrength = sunShadows * 0.6f;
             }
+
+            if (VisualBenchmarkPreview && elev >= 0f)
+                color = Color.Lerp(color, OpenWorldVisualPreview.DaylightSun, day);
 
             // Погода сверху: тучи приглушают и холодят свет.
             sun.intensity = intensity * (1f - Weather.SunDim);

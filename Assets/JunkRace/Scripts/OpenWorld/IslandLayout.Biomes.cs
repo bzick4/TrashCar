@@ -17,6 +17,13 @@ namespace JunkRace
         float BiomeRelief(Vector2 point)
         {
             Vector4 s = BiomeScores(point) + _BiomeBias;
+            if (HasBenchmarkValley || HasRiverNetwork)
+            {
+                // Biases may push a score below zero. Shift the common origin
+                // before taking reciprocals so the weighted relief stays bounded.
+                float minimum = Mathf.Min(Mathf.Min(s.x, s.y), Mathf.Min(s.z, s.w));
+                if (minimum < 0f) s -= Vector4.one * minimum;
+            }
             const float eps = 0.03f;
             float fi = 1f / (s.x + eps);
             float di = 1f / (s.y + eps);

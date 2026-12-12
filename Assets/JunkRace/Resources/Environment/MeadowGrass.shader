@@ -59,7 +59,11 @@ Shader "JunkRace/Meadow Grass"
                 Light sun = GetMainLight();
                 half3 light = max(half3(0.12, 0.14, 0.17), SampleSH(half3(0, 1, 0)));
                 light += sun.color * saturate(sun.direction.y) * half3(0.52, 0.45, 0.30);
-                return half4(MixFog(tuft.rgb * input.tint.rgb * lerp(0.74, 1.1, input.uv.y) * light, input.fadeFog.y), 1);
+                // Keep the atlas silhouette and vehicle bend. The verge takes the
+                // benchmark grass palette while shaded parts retain the blade texture.
+                half3 gold = lerp(half3(0.64, 0.46, 0.13), half3(0.94, 0.61, 0.17), input.uv.y);
+                half3 blade = lerp(tuft.rgb, gold * (0.42 + tuft.g), input.tint.g);
+                return half4(MixFog(blade * input.tint.r * lerp(0.74, 1.1, input.uv.y) * light, input.fadeFog.y), 1);
             }
             ENDHLSL
         }
