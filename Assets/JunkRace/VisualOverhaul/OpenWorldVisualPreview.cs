@@ -67,6 +67,8 @@ namespace JunkRace
                 // Terrain/Lit receives sky irradiance in addition to direct sunlight.
                 // Bake its correction into the shared map so shoulders match the field.
                 tint *= new Color(0.48f, 0.58f, 0.25f);
+                // Terrain/Lit reads diffuse alpha as smoothness without the mask variant.
+                tint.a = 0f;
                 pixels[z * n + x] = tint;
             }
             var map = new Texture2D(n, n, TextureFormat.RGBA32, true, true)
@@ -94,7 +96,9 @@ namespace JunkRace
                 float folds = Mathf.Sin(2*u + 3*v + Mathf.Sin(4*v)) + 0.6f * Mathf.Sin(5*u - 2*v)
                     + 0.28f * Mathf.Cos(11*u + 7*v);
                 float band = Mathf.Round(folds * 3) / 3;
-                pixels[z*n + x] = Color.Lerp(low, high, 0.5f + band * 0.26f);
+                var tint = Color.Lerp(low, high, 0.5f + band * 0.26f);
+                tint.a = 0f;
+                pixels[z*n + x] = tint;
             }
             var map = new Texture2D(n, n, TextureFormat.RGBA32, true, true)
                 { name = "Benchmark Granite", filterMode = FilterMode.Trilinear };

@@ -182,9 +182,7 @@ namespace JunkRace
             frame.raycastTarget = false;
             var rect = frame.rectTransform;
             rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.zero;
-            bool touch = Application.isMobilePlatform || UnityEngine.InputSystem.Touchscreen.current != null;
-            rect.sizeDelta = Vector2.one * (touch ? 184 : 244);
-            rect.anchoredPosition = new Vector2(26, touch ? 365 : 26);
+            LayoutMiniMap(rect);
             var map = Ui.Raw("Местность", rect, _Texture);
             map.raycastTarget = false;
             Ui.Stretch(map.rectTransform,4,4,4,4);
@@ -213,6 +211,16 @@ namespace JunkRace
         UnityEngine.UI.RawImage _MiniMap;
         RectTransform _Pointer;
 
+        bool _TouchLayout;
+
+        void LayoutMiniMap(RectTransform rect)
+        {
+            // WebGL can expose a Touchscreen even when the joystick is hidden.
+            bool touch = _TouchLayout = TouchControls.TouchMode;
+            rect.sizeDelta = Vector2.one * (touch ? 184 : 244);
+            rect.anchoredPosition = new Vector2(26, touch ? 365 : 26);
+        }
+
         internal void SetHudVisible(bool visible)
         {
             if (_MiniFrame == null) return;
@@ -226,6 +234,8 @@ namespace JunkRace
         void MovePointer(Vector3 p, float heading)
         {
             if (!_MiniFrame.activeSelf) return;
+            if (_TouchLayout != TouchControls.TouchMode)
+                LayoutMiniMap((RectTransform)_MiniFrame.transform);
             const float span = 680f / (IslandLayout.HalfSize * 2f);
             Vector2 uv = new Vector2(p.x,p.z)/(IslandLayout.HalfSize*2f) + Vector2.one*0.5f;
             Vector2 origin = new(Mathf.Clamp(uv.x-span/2,0,1-span), Mathf.Clamp(uv.y-span/2,0,1-span));
