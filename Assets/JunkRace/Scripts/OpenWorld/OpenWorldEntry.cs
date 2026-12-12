@@ -7,7 +7,7 @@ using UnityEngine.SceneManagement;
 
 namespace JunkRace
 {
-    sealed class OpenWorldEntry : MonoBehaviour
+    sealed partial class OpenWorldEntry : MonoBehaviour
     {
         public static bool MenuOpen { get; private set; }
 
@@ -259,11 +259,12 @@ namespace JunkRace
                 int route = i;
                 Ui.Button(races, OpenWorldActivities.Names[i], null, Ui.Small, () =>
                 {
+                    if (route < 2 && _Activities.Courses.Stops.Count > 0) { OpenPit(route); return; }
                     SetMenu(false);
                     _Sync.RequestRace(route);
                 }, 230f);
             }
-            Ui.Hint(_MainPage, "Заезды запускаются на собранной машине возле старта.");
+            Ui.Hint(_MainPage, "Спринт и кольцо — на пит-стопах. Бирюзовые точки на карте.");
             Ui.Button(_MainPage, _MenuViewModel.ExitLabel, "back", Ui.Big, ExitWorld, 420f);
             _Status = Ui.Hint(_MainPage, _MenuViewModel.Status);
             _MenuViewModel.StatusChanged += RefreshMenuStatus;
@@ -287,7 +288,9 @@ namespace JunkRace
             }, 420f);
 
             _Map = gameObject.AddComponent<OpenWorldMap>();
+            _Map.Pits = _Activities.Courses;
             _Map.Build(_World, layout, _MapPage);
+            BuildPitUi(panel);
             Ui.Button(_MapPage, "Назад", "back", Ui.Small, () => ShowPage(_MainPage), 420f);
             ShowPage(_MainPage);
             _Menu.gameObject.SetActive(false);
@@ -302,6 +305,7 @@ namespace JunkRace
 
         void ShowPage(RectTransform page)
         {
+            pitPage.gameObject.SetActive(page == pitPage);
             _MainPage.gameObject.SetActive(page == _MainPage);
             _SettingsPage.gameObject.SetActive(page == _SettingsPage);
             _MapPage.gameObject.SetActive(page == _MapPage);
@@ -396,6 +400,7 @@ namespace JunkRace
                 GameLoading.Hide(GameSession.OpenWorldScene);
             }
             if (_LookOverride != null) Destroy(_LookOverride);
+            foreach (var action in pitKeys) action.Dispose();
             _MenuInput?.Dispose();
             _MapInput?.Dispose();
             MenuOpen = false;

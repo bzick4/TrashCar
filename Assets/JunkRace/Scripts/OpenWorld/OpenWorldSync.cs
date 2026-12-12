@@ -12,7 +12,7 @@ namespace JunkRace
     {
         const string RequestKey = "ow.request.v1", StateKey = "ow.state.v1", PoseKey = "ow.pose.v1", SpawnKey = "ow.spawn.v1";
         const ulong Server = NetworkManager.ServerClientId;
-        enum Request : byte { Ready, Marker, Race, Yard }
+        enum Request : byte { Ready, Marker, Race, Yard, Pit }
         [Flags]
         enum Section : byte { Map = 1, Activities = 2, Cargo = 4, All = Map | Activities | Cargo }
 
@@ -26,6 +26,7 @@ namespace JunkRace
             public List<string> Stored, Cargo;
             public string Message;
             public List<ulong> Participants;
+            public PitRace Lobby, ResultsBoard;
         }
 
         readonly Dictionary<ulong, string> _Peers = new();
@@ -109,6 +110,24 @@ namespace JunkRace
             SendRequest(w);
         }
 
+        internal void Pit(PitCommand op, int token, int stop = 0, int option = 0, ulong target = 0)
+        {
+            if (Authority.IsAuthority)
+            {
+                _Activities.Command(op, token, stop, option, target, World.Local);
+                return;
+            }
+            if (!Connected) return;
+            using var w = new FastBufferWriter(32, Allocator.Temp);
+            w.WriteValueSafe((byte)Request.Pit);
+            w.WriteValueSafe((byte)op);
+            w.WriteValueSafe(token);
+            w.WriteValueSafe(stop);
+            w.WriteValueSafe(option);
+            w.WriteValueSafe(target);
+            SendRequest(w);
+        }
+
         void SendMarker(OpenWorldMapMarker marker)
         {
             if (!Connected) return;
@@ -167,6 +186,13 @@ namespace JunkRace
                     r.ReadValue(out Vector2 position);
                     _Map.AddMarker(new OpenWorldMapMarker { Kind = argument, Position = position });
                     break;
+                case Request.Pit when argument <= (byte)PitCommand.Leave && r.TryBeginRead(20):
+                    r.ReadValue(out int token);
+                    r.ReadValue(out int stop);
+                    r.ReadValue(out int option);
+                    r.ReadValue(out ulong target);
+                    _Activities.Command((PitCommand)argument, token, stop, option, target, avatar);
+                    break;
                 case Request.Race:
                     _Activities.RequestRace(argument, avatar);
                     break;
@@ -211,6 +237,8 @@ namespace JunkRace
                 state.Results = _World.Results;
                 state.Message = _Activities.Message;
                 state.Participants = _Activities.Participants;
+                state.Lobby = _Activities.Lobby;
+                state.ResultsBoard = _Activities.ResultsBoard;
             }
             if ((included & Section.Cargo) != 0 && _Yard != null)
                 _Yard.CopyCargo(out state.Stored, out state.Cargo);
@@ -235,6 +263,8 @@ namespace JunkRace
             if ((sections & Section.Activities) != 0)
             {
                 _World.Results = state.Results;
+                _Activities.Lobby = state.Lobby;
+                _Activities.ResultsBoard = state.ResultsBoard;
                 _Activities.ApplyParticipants(state.Participants);
                 _Activities.ApplyMessage(state.Message);
             }

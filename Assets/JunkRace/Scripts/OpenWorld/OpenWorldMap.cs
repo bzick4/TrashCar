@@ -66,7 +66,7 @@ namespace JunkRace
                 _MarkerLabel.text = $"Метка: {MarkerNames[_MarkerKind]}";
             }, 500f);
             _MarkerLabel = marker.Text;
-            Ui.Hint(_Panel, "Нажмите на карту, чтобы поставить общую метку.");
+            Ui.Hint(_Panel, "Нажмите на бирюзовую точку для выбора гонки. В другом месте — общая метка.");
             _Panel.gameObject.SetActive(false);
             StartCoroutine(Observe());
         }
@@ -156,11 +156,20 @@ namespace JunkRace
             return true;
         }
 
+        internal Action<int> PitSelected;
+
         public void OnPointerClick(PointerEventData e)
         {
             if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(_Image, e.position, e.pressEventCamera, out var local)) return;
             Vector2 uv = Rect.PointToNormalized(_Image.rect, local);
             var marker = new OpenWorldMapMarker { Kind = _MarkerKind, Position = (uv * 2f - Vector2.one) * IslandLayout.HalfSize };
+            if (PitSelected != null)
+                for (int i = 0; i < Pits.Stops.Count; i++)
+                    if (Vector2.Distance(PitCourses.XZ(Pits.Stops[i].Position), marker.Position) < IslandLayout.HalfSize * .04f)
+                    {
+                        PitSelected(i);
+                        return;
+                    }
             if (Authority.IsAuthority) AddMarker(marker);
             else MarkerRequested?.Invoke(marker);
         }
@@ -273,6 +282,45 @@ namespace JunkRace
             }
         }
 
+        internal PitCourses Pits;
+        internal Texture Preview => _Texture;
+        PitCourses.Course _Course;
+        int _Next, _Pit = -1;
+
+        internal void Guide(int pit, PitCourses.Course course = null, int next = 0)
+        {
+            if (_Pit == pit && _Course == course && _Next == next) return;
+            _Pit = pit;
+            _Course = course;
+            _Next = next;
+            _Dirty = true;
+            Draw();
+        }
+
+        void DrawPits(Color32[] pixels)
+        {
+            if (Pits == null) return;
+            for (int i = 0; i < Pits.Stops.Count; i++)
+            {
+                var p = PitCourses.XZ(Pits.Stops[i].Position);
+                Dot(pixels, p, new Color32(18, 28, 38, 255), i == _Pit ? 4 : 2);
+                Dot(pixels, p, i == _Pit ? new Color32(255, 212, 48, 255) : new Color32(50, 245, 232, 255), i == _Pit ? 3 : 1);
+            }
+            if (_Course == null) return;
+            var path = _Course.Path;
+            int k = _Course.Gates[_Next];
+            for (int i = 1; i < path.Length; i++)
+            {
+                var color = i <= k ? new Color32(255, 209, 34, 255) : new Color32(255, 248, 173, 255);
+                int steps = 1 + (int)((_Course.Distance[i] - _Course.Distance[i - 1]) * Resolution / IslandLayout.HalfSize);
+                for (int j = 1; j <= steps; j++)
+                    Dot(pixels, PitCourses.XZ(Vector3.Lerp(path[i - 1], path[i], (float)j / steps)), color, 0);
+            }
+            Dot(pixels, PitCourses.XZ(path[^1]), Color.black, 3);
+            Dot(pixels, PitCourses.XZ(path[^1]), Color.white, 2);
+            Dot(pixels, PitCourses.XZ(path[k]), new Color32(255, 93, 27, 255), 1);
+        }
+
         void Draw()
         {
             if (!_Dirty) return;
@@ -292,6 +340,7 @@ namespace JunkRace
                 if (_Discovered.Contains(Cell(position))) Dot(pixels, position, PoiColor(kind), 2);
             foreach (var marker in _World.MapMarkers)
                 if (marker != null) Dot(pixels, marker.Position, MarkerColor(marker.Kind), 2);
+            DrawPits(pixels);
             _Texture.SetPixels32(pixels);
             _Texture.Apply(false);
             _Dirty = false;
@@ -320,7 +369,7 @@ namespace JunkRace
                     float distance = layout.RailDistanceAt((0.25f + i) * Mathf.PI);
                     _Pois.Add((layout.RailPosition(distance), Poi.Station));
                 }
-                for (int i = 0; i < 4; i++)
+                for (int i = Pits?.Stops.Count > 0 ? 2 : 0; i < 4; i++)
                 {
                     Vector3 start = layout.NaturalRace(i)[0];
                     _Pois.Add((new Vector2(start.x, start.z), Poi.RaceStart));

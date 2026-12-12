@@ -14,7 +14,7 @@ namespace JunkRace
         public float Meters;
     }
 
-    sealed class OpenWorldActivities : MonoBehaviour
+    sealed partial class OpenWorldActivities : MonoBehaviour
     {
         public static readonly string[] Names = { "Спринт", "Кольцо", "Свободный маршрут", "Кросс-кантри" };
         const int LapCount = 2;
@@ -61,6 +61,8 @@ namespace JunkRace
 
         public void Build(OpenWorldIsland island, OpenWorldSave world)
         {
+            this.island = island;
+            Courses = new PitCourses(island.Layout);
             _World = world;
             _World.Results ??= new List<OpenWorldResult>();
             var gateMaterial = island.MaterialFor(new Color(0.82f, 0.53f, 0.18f));
@@ -69,7 +71,7 @@ namespace JunkRace
             Vector3 Ground(float x, float z) => new Vector3(x, layout.Height(new Vector2(x, z)), z);
             if (layout.Natural)
             {
-                for (int i = 0; i < _Routes.Length; i++)
+                for (int i = Courses.Stops.Count > 0 ? 2 : 0; i < _Routes.Length; i++)
                     BuildRoute(i, layout.NaturalRace(i), gateMaterial, island);
             }
             else
@@ -142,7 +144,7 @@ namespace JunkRace
 
         public bool RequestRace(int route, IAvatar caller)
         {
-            if (!Authority.IsAuthority || route < 0 || route >= _Routes.Length || _Race >= 0 ||
+            if (!Authority.IsAuthority || Lobby != null || route < 0 || route >= _Routes.Length || _Routes[route] == null || _Race >= 0 ||
                 caller?.Driving == null || !NearStart(caller.Driving, route)) return false;
             _Progress.Clear();
             _ActivityAt.Clear();
@@ -166,18 +168,23 @@ namespace JunkRace
         {
             for (int i = 3; i > 0; i--)
             {
-                SetMessage($"{Names[_Race]} · старт через {i}");
+                if (Lobby != null) { Lobby.Countdown = i; Changed?.Invoke(); }
+                else SetMessage($"{Names[_Race]} · старт через {i}");
                 yield return new WaitForSecondsRealtime(1f);
+                if (token != _RaceToken || _Race < 0) yield break;
             }
+            if (token != _RaceToken || _Race < 0) yield break;
+            ReleaseGrid();
+            if (Lobby != null) Lobby.Countdown = 0;
             _Start = Time.timeAsDouble;
             _Racing = true;
-            SetMessage($"{Names[_Race]} · старт!");
+            if (Lobby == null) SetMessage($"{Names[_Race]} · старт!"); else Changed?.Invoke();
             var wait = new WaitForSecondsRealtime(5f);
             while (_Racing && token == _RaceToken)
             {
                 yield return wait;
                 if (!_Racing || token != _RaceToken) break;
-                if (Time.timeAsDouble - _Start >= 600d)
+                if (Time.timeAsDouble - _Start >= (Lobby == null ? 600d : 1800d))
                 {
                     EndRace("Время заезда истекло");
                     break;
@@ -191,7 +198,7 @@ namespace JunkRace
                         (dropped ??= new List<ulong>()).Add(entry.Key);
                 }
                 if (dropped != null)
-                    foreach (ulong id in dropped) { _Progress.Remove(id); _ActivityAt.Remove(id); }
+                    foreach (ulong id in dropped) { if (Lobby != null) Lobby.Find(id).Out = true; _Progress.Remove(id); _ActivityAt.Remove(id); }
                 if (dropped != null)
                 {
                     _Contacts.SetParticipants(_Progress.Keys);
@@ -216,25 +223,49 @@ namespace JunkRace
             if (!_Racing || _Race != route || !_Progress.TryGetValue(driver.ClientId, out int expected)) return;
             int gatesPerLap = _Routes[route].Count - 1;
             if ((expected - 1) % gatesPerLap + 1 != gate) return;
-            int total = gatesPerLap * (route == 1 ? LapCount : 1);
+            int total = gatesPerLap * (Lobby?.Laps ?? (route == 1 ? LapCount : 1));
+            if (Lobby != null)
+            {
+                var d = Lobby.Find(driver.ClientId);
+                d.Next = expected + 1;
+                if (gate == gatesPerLap)
+                {
+                    float elapsed = (float)(Time.timeAsDouble - _Start);
+                    float lap = elapsed - d.LastLapAt;
+                    if (d.Best == 0 || lap < d.Best) d.Best = lap;
+                    d.LastLapAt = elapsed;
+                    if (expected == total) d.Time = elapsed;
+                }
+            }
             if (expected < total)
             {
                 _Progress[driver.ClientId] = expected + 1;
                 _ActivityAt[driver.ClientId] = Time.timeAsDouble;
-                SetMessage($"{driver.DisplayName} · {Names[route]} · {expected}/{total}");
+                if (Lobby == null) SetMessage($"{driver.DisplayName} · {Names[route]} · {expected}/{total}"); else Changed?.Invoke();
                 return;
             }
             float seconds = (float)(Time.timeAsDouble - _Start);
-            Record(new OpenWorldResult { Event = Names[route], Player = driver.DisplayName, Seconds = seconds });
+            Record(new OpenWorldResult { Event = Lobby == null ? Names[route] : $"{Names[route]} · №{Lobby.Stop + 1} · {Lobby.Option % 3 + 1}", Player = driver.DisplayName, Seconds = seconds });
             _Progress.Remove(driver.ClientId);
             _Contacts.SetParticipants(_Progress.Keys);
             string result = $"{driver.DisplayName} · {Names[route]} · {seconds:F1} с";
             if (_Progress.Count == 0) EndRace(result);
-            else SetMessage(result);
+            else if (Lobby == null) SetMessage(result); else Changed?.Invoke();
         }
 
         void EndRace(string message)
         {
+            if (Lobby != null)
+            {
+                foreach (var g in _Routes[_Race]) Destroy(g.gameObject);
+                _Routes[_Race] = null;
+                ReleaseGrid();
+                foreach (var d in Lobby.Drivers) if (d.Time <= 0) d.Out = true;
+                Lobby.Drivers.Sort((a, b) => a.Out != b.Out ? a.Out.CompareTo(b.Out) : a.Time.CompareTo(b.Time));
+                ResultsBoard = Lobby;
+                Lobby = null;
+                message = null;
+            }
             _Racing = false;
             _Race = -1;
             _Contacts.SetParticipants(null);
@@ -310,6 +341,7 @@ namespace JunkRace
 
         void OnDestroy()
         {
+            ReleaseGrid();
             Vehicle.GroundedChanged -= GroundedChanged;
             _Contacts.SetParticipants(null);
         }
