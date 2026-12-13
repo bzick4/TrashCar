@@ -10,7 +10,7 @@ namespace JunkRace
     {
         public enum Channel { Master, Music, Engine, Effects }
 
-        public static readonly string[] Names = { "Общая", "Музыка", "Двигатель", "Эффекты" };
+        public static readonly string[] Names = { "Общая громкость", "Музыка", "Двигатель", "Эффекты" };
         static readonly float[] Defaults = { 1f, 0.6f, 0.8f, 0.9f };
         static readonly float[] volume = (float[])Defaults.Clone();
         static bool loaded, dirty;

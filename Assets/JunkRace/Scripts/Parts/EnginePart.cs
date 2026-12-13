@@ -15,7 +15,7 @@ namespace JunkRace
 
         public float Power => power;
         public override SlotType NativeSlot => SlotType.Engine;
-        public override float AsEnginePower => power;
+        public override float AsEnginePower => power * VehicleStats.PowerScale;
 
         Vector3 shakerBase;
 

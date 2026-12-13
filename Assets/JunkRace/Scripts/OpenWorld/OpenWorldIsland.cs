@@ -40,6 +40,7 @@ namespace JunkRace
             while (steps.MoveNext())
                 yield return steps.Current;
 
+            GameLoading.WorldProgress(.25f);
             _Art = Resources.Load<OpenWorldLandscapeArt>("Environment/OpenWorldLandscapeArt");
             if (_Art != null && _Art.BenchmarkRoadShader != null)
             {
@@ -59,7 +60,11 @@ namespace JunkRace
             {
                 for (int x = 0; x < HeightResolution; x++)
                     heights[z, x] = (Layout.TerrainHeight(GridPoint(x, z, HeightResolution)) - HeightOrigin) / VerticalSize;
-                if ((z & 7) == 7) yield return null;
+                if ((z & 7) == 7)
+                {
+                    GameLoading.WorldProgress(.25f + .25f * z / HeightResolution);
+                    yield return null;
+                }
             }
             data.SetHeights(0, 0, heights);
             if (_LandscapeMatte != null)
@@ -86,7 +91,11 @@ namespace JunkRace
             for (int z = 0; z < ColorResolution; z++)
             for (int x = 0; x < ColorResolution; x++)
             {
-                if (x == 0 && (z & 15) == 15) yield return null;
+                if (x == 0 && (z & 15) == 15)
+                {
+                    GameLoading.WorldProgress(.5f + .12f * z / ColorResolution);
+                    yield return null;
+                }
                 Vector2 p = GridPoint(x, z, ColorResolution);
                 float yardDistance = Layout.MainYardDistance(p);
                 float yardWeight = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(49f, 73f, yardDistance));
@@ -153,8 +162,10 @@ namespace JunkRace
             }
 
             yield return null;
+            GameLoading.WorldProgress(.64f);
             var roads = InSlices(BuildRoads(), 0.012);
             while (roads.MoveNext()) yield return null;
+            GameLoading.WorldProgress(.72f);
             yield return null;
             if (Layout.HasBenchmarkValley) BuildBenchmarkScenery();
             // Сначала скальные проезды (порталы/тоннели v7) — регистрируют _RoadTunnels,
@@ -162,6 +173,7 @@ namespace JunkRace
             BuildRockPassArt();
             BuildRoadTunnels();
             BuildWater();
+            GameLoading.WorldProgress(.78f);
             yield return null;
             BuildYardFence();
             PlaceYards(world);

@@ -22,7 +22,7 @@ namespace JunkRace
             bendPath = null;
             bendContacts.Clear();
             Shader.SetGlobalVector(ForestBendViewId, Vector4.zero);
-            if (!dressFirstForestBend || BaseBiome != Biome.Forest || GameSession.IsTutorial) return;
+            if (!dressFirstForestBend || BaseBiome != Biome.Forest) return;
 
             foreach (var path in map.Paths)
             {

@@ -36,7 +36,7 @@ namespace JunkRace
     sealed class PitGuide
     {
         readonly Transform root, finish;
-        readonly LineRenderer[] arrows = new LineRenderer[15];
+        readonly LineRenderer arrow;
         readonly LineRenderer gate;
         AudioSource signal;
         readonly OpenWorldIsland island;
@@ -90,8 +90,7 @@ namespace JunkRace
             root.SetParent(island.transform, false);
             finish = island.RaceArch(root);
             gate = Line(root, cyan, .32f, new(-6, 0, 0), new(-6, 5, 0), new(6, 5, 0), new(6, 0, 0));
-            for (int i = 0; i < arrows.Length; i++)
-                arrows[i] = Line(root, gold, .38f, new(-1.45f, 0, -1), new(0, 0, 1), new(1.45f, 0, -1));
+            arrow = Line(root, gold, .38f, new(0, 0, -3), new(0, 0, 3), new(-1.7f, 0, .8f), new(0, 0, 3), new(1.7f, 0, .8f));
             Hide();
         }
 
@@ -131,22 +130,28 @@ namespace JunkRace
             gate.sharedMaterial = line ? gold : cyan;
             finish.gameObject.SetActive(last && (path[^1] - path[0]).sqrMagnitude > 25 && (path[^1] - pos).sqrMagnitude < 250 * 250);
             finish.SetPositionAndRotation(path[^1], Quaternion.LookRotation(path[^1] - path[^2]));
-            int used = 0;
-            float spacing = dist[at] + 4;
             string turn = "";
-            for (int i = at + 1; i < path.Length - 1 && dist[i] - dist[at] < 145 && used < arrows.Length; i++)
+            bool visible = false;
+            foreach (int i in c.Junctions)
             {
-                var a = path[i] - path[i - 1];
-                var b = path[i + 1] - path[i];
-                float bend = Vector3.SignedAngle(a, b, Vector3.up);
-                if (Mathf.Abs(bend) > 24 && turn == "") turn = $" · {(bend > 0 ? "направо" : "налево")} через {dist[i] - dist[at]:F0} м";
-                if (dist[i] < spacing && Mathf.Abs(bend) < 24) continue;
-                var arrow = arrows[used++];
-                arrow.gameObject.SetActive(true);
-                arrow.transform.SetPositionAndRotation(path[i] + Vector3.up * .42f, Quaternion.LookRotation(b));
-                spacing = dist[i] + (Mathf.Abs(bend) > 8 ? 6 : 14);
+                if (i < at) continue;
+                if (dist[i] - dist[at] > 145) break;
+                int before = i - 1, after = i + 1;
+                while (before > 0 && dist[i] - dist[before] < 12) before--;
+                while (after < path.Length - 1 && dist[after] - dist[i] < 12) after++;
+                var incoming = path[i] - path[before];
+                var outgoing = path[after] - path[i];
+                float ahead = Vector3.Dot(path[i] - pos, incoming.normalized);
+                if (i == at && (ahead < -3 || Vector3.Dot(pos - path[i], outgoing.normalized) > 4)) continue;
+                float bend = Vector3.SignedAngle(Vector3.ProjectOnPlane(incoming, Vector3.up),
+                    Vector3.ProjectOnPlane(outgoing, Vector3.up), Vector3.up);
+                string direction = Mathf.Abs(bend) < 22 ? "прямо" : bend > 0 ? "направо" : "налево";
+                turn = $" · {direction} через {Vector3.Distance(pos, path[i]):F0} м";
+                arrow.transform.SetPositionAndRotation(path[i] + Vector3.up * .55f, Quaternion.LookRotation(outgoing));
+                visible = true;
+                break;
             }
-            for (int i = used; i < arrows.Length; i++) arrows[i].gameObject.SetActive(false);
+            arrow.gameObject.SetActive(visible);
             if (car == null) return "Вернитесь за руль";
             var dir = path[Mathf.Min(at + 1, to)] - path[Mathf.Max(from, at - 1)];
             if (nearest > 18 * 18 || (pos - target).sqrMagnitude < 20 * 20 && Vector3.Dot(pos - target, dir.normalized) > 5)

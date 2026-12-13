@@ -56,6 +56,13 @@ namespace JunkRace
             EnsureLayer();
         }
 
+        // Для постоянного экрана загрузки, который переживает смену сцены.
+        internal UiPainter(string name, RectTransform parent)
+        {
+            this.name = name;
+            layer = Ui.Stretch(Ui.Node(name, parent));
+        }
+
         /// <summary>Холст HUD — свой у каждой сцены: после смены сцены слой создаётся заново (пул — тоже).</summary>
         void EnsureLayer()
         {

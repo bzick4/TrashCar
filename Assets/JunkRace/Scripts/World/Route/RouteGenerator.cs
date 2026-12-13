@@ -223,6 +223,7 @@ namespace JunkRace
 
         void OnDestroy()
         {
+            foreach (var asset in tutorialAssets) Destroy(asset);
             foreach (var material in landscapeMaterials.Values) Destroy(material);
             yardNavigationInstance.Remove();
             if (yardNavigation != null) Destroy(yardNavigation);
@@ -257,6 +258,7 @@ namespace JunkRace
             Seed = seed;
             Players = Mathf.Clamp(players, 1, 4);
             Shader.SetGlobalFloat(LandscapeLookId, 1f);
+            if (GameSession.IsTutorial) PrepareTutorialArt();
             BuildSurroundings();
             YardShuffle.Apply(seed, transform.position, Players);
             YardReady = true;
@@ -287,6 +289,41 @@ namespace JunkRace
         /// Земля вокруг свалки (по бокам и сзади — там стоят крупные декорации) и, до постройки трассы,
         /// заглушка впереди: полоса земли и шлагбаум на выезде — чтобы не уехать в пустоту раньше старта.
         /// </summary>
+        readonly List<Object> tutorialAssets = new();
+        Material tutorialYard;
+
+        void PrepareTutorialArt()
+        {
+            var art = Resources.Load<OpenWorldLandscapeArt>("Environment/OpenWorldLandscapeArt");
+            if (!art || !art.SurfaceShader) return;
+            var grain = VisualBenchmark.SurfaceGrain();
+            tutorialAssets.Add(grain);
+            OpenWorldIsland.DressParts(FindObjectsByType<Part>(FindObjectsInactive.Include, FindObjectsSortMode.None),
+                art, grain, tutorialAssets);
+
+            if (art.BenchmarkRoadShader)
+            {
+                roadForest = new Material(art.BenchmarkRoadShader) { name = "Tutorial road" };
+                roadForest.SetColor("_BaseColor", OpenWorldGraphics.RoadColor(0));
+                roadForest.SetFloat("_Road", 1f);
+                tutorialAssets.Add(roadForest);
+            }
+
+            if (art.Yard) tutorialYard = Ground(art.Yard, new Vector2(
+                YardShuffle.YardHalf * 2f, YardShuffle.YardDepth) / GroundTile);
+            if (art.Grounds != null && art.Grounds.Length > 0 && art.Grounds[0])
+                groundGrass = Ground(art.Grounds[0], Vector2.one);
+
+            Material Ground(Texture2D texture, Vector2 scale)
+            {
+                var mat = new Material(art.SurfaceShader) { mainTexture = texture, mainTextureScale = scale };
+                mat.SetFloat("_SpecStrength", 0f);
+                mat.SetFloat("_RimStrength", 0f);
+                tutorialAssets.Add(mat);
+                return mat;
+            }
+        }
+
         void BuildSurroundings()
         {
             PreparePrimitives();
@@ -303,8 +340,15 @@ namespace JunkRace
             GroundPiece("Земля_Зад", new Vector3(g.x, GroundY - 1f, g.z - yardDepth - backLen / 2f), new Vector3(yardHalf * 2f, 2f, backLen), BaseBiome);
             // Пол самой свалки: без него найденные в кучах детали проваливаются в пустоту
             // (GroundIn начинается от ворот в +z, земля «по бокам и сзади» — не под кучами).
-            GroundPiece("Земля_свалки", new Vector3(g.x, GroundY - 1f, g.z - yardDepth * 0.5f),
+            var yardFloor = GroundPiece("Земля_свалки", new Vector3(g.x, GroundY - 1f, g.z - yardDepth * 0.5f),
                 new Vector3(yardHalf * 2f, 2f, yardDepth), BaseBiome);
+
+            if (tutorialYard)
+            {
+                var floor = yardFloor.GetComponent<MeshRenderer>();
+                floor.sharedMaterial = tutorialYard;
+                floor.SetPropertyBlock(null, 0);
+            }
 
             Gate(g, 0f, 14f, new Color(0.74f, 0.53f, 0.26f), yardExit: true);
 
@@ -493,8 +537,7 @@ namespace JunkRace
                     float left = target - routeLength;
                     bool fork = rng.NextDouble() < 0.6 || forks == 0 && left < 700f;   // хотя бы одна развилка
                     int chunks = fixedSections > 0 ? 2 + rng.Next(2) : Mathf.Clamp(Mathf.RoundToInt((left - SectionOverhead(b)) / 90f), 1, 3);
-                    if (tutorial) { TutorialForest(); yield return null; continue; }
-                    BuildSection(b, chunks, fork);
+                    BuildSection(b, tutorial ? 3 : chunks, !tutorial && fork);
                     yield return null;
                 }
 
@@ -1132,7 +1175,9 @@ namespace JunkRace
                 if (Must(ForestWidth)) continue;
                 // Река — не чаще одной на участок и не больше двух на трассу.
                 int kinds = CanRiver ? 7 : 6;
-                switch (rng.Next(kinds))
+                // Teach steering on a clear bend before introducing small obstacles.
+                if (GameSession.IsTutorial && i == 0) { ForestSweep(); continue; }
+                switch (rng.Next(GameSession.IsTutorial ? 5 : kinds))
                 {
                     case 0: ForestRoadChunk(); break;
                     case 1: ForestSlalom(); break;
@@ -1178,18 +1223,6 @@ namespace JunkRace
             }
             // Спуск к равнине.
             while (pos.y > 3f) Run(main, 60f, RandRange(-20f, 20f), -Mathf.Min(pos.y - 1f, RandRange(8f, 12f)));
-        }
-
-        /// <summary>Короткий учебный заезд: один лес, слалом, брёвна и горки.</summary>
-        void TutorialForest()
-        {
-            riverInSection = true;
-            Run(main, 20f, RandRange(-12f, 12f), -Mathf.Min(pos.y, 1f), ForestWidth);
-            Run(main, 45f, 0f, 0f, ForestWidth);
-            ForestSlalom();
-            ForestLogs();
-            Run(main, 42f, RandRange(-25f, 25f), 0f, ForestWidth + 2f);
-            ForestHills();
         }
 
         // ---------------- Куски леса ----------------

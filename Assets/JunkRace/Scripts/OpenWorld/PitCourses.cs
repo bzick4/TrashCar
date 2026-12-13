@@ -9,7 +9,7 @@ namespace JunkRace
         internal sealed class Course
         {
             internal Vector3[] Path;
-            internal int[] Gates;
+            internal int[] Gates, Junctions;
             internal float[] Distance;
             internal float Length => Distance[^1];
         }
@@ -166,16 +166,18 @@ namespace JunkRace
             var path = new Vector3[nodes.Count];
             var dist = new float[path.Length];
             var gates = new List<int> { 0 };
+            var junctions = new List<int>();
             for (int i = 0; i < path.Length; i++)
             {
                 path[i] = Road(nodes[i].Point);
                 if (i == 0) continue;
+                if (i < nodes.Count - 1 && nodes[i].Links.Count >= 3) junctions.Add(i);
                 dist[i] = dist[i - 1] + Vector3.Distance(path[i], path[i - 1]);
                 if (dist[i] - dist[gates[^1]] >= 95) gates.Add(i);
             }
             if (dist[^1] - dist[gates[^1]] < 35) gates.RemoveAt(gates.Count - 1);
             gates.Add(path.Length - 1);
-            return new Course { Path = path, Distance = dist, Gates = gates.ToArray() };
+            return new Course { Path = path, Distance = dist, Gates = gates.ToArray(), Junctions = junctions.ToArray() };
         }
     }
 }

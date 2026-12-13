@@ -17,7 +17,9 @@ namespace JunkRace
         const int CircuitVersion = 21;
         const int CoastalVersion = 22;
         const int LakesVersion = 23;
-        public const int Version = LakesVersion;
+        const int PairedSwitchVersion = 24;
+        public const int Version = PairedSwitchVersion;
+        internal bool PairedSwitches => _Version >= PairedSwitchVersion;
         internal float LakeScale => _Version >= LakesVersion ? 1.41421356f : 1f;
         readonly List<(Vector2 center, float level)> _lakes = new(3);
         public IReadOnlyList<(Vector2 center, float level)> Lakes => _lakes;

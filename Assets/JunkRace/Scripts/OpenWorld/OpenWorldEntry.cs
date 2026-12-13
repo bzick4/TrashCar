@@ -81,6 +81,7 @@ namespace JunkRace
             var build = GuardLoading(BuildWorldRoutine(network));
             while (build.MoveNext()) yield return build.Current;
             if (_Leaving) yield break;
+            GameLoading.WorldProgress(.9f);
             if (joining)
             {
                 float deadline = Time.realtimeSinceStartup + 25f;
@@ -95,6 +96,7 @@ namespace JunkRace
             }
 
             // В URP первый кадр сцены рисуется под непрозрачным окном и прогревает видимые материалы.
+            GameLoading.WorldProgress(.94f);
             var spawn = GuardLoading(PrepareSpawn());
             while (spawn.MoveNext()) yield return spawn.Current;
             if (_Leaving) yield break;
@@ -113,6 +115,7 @@ namespace JunkRace
                     yield break;
                 }
             }
+            GameLoading.WorldProgress(1f);
             yield return null;
             Time.timeScale = 1f;
             yield return new WaitForFixedUpdate();
@@ -130,6 +133,7 @@ namespace JunkRace
             var islandBuild = island.BuildAsync(_World);
             while (islandBuild.MoveNext())
                 yield return islandBuild.Current;
+            GameLoading.WorldProgress(.84f);
 
             yield return null;
             var atmosphere = gameObject.AddComponent<StylizedAtmosphere>();
@@ -250,19 +254,6 @@ namespace JunkRace
             if (_MenuViewModel.MaySave)
                 Ui.Button(_MainPage, "Сохранить мир", null, Ui.Small, () => SaveWorld(), 420f);
             Ui.Button(_MainPage, "Настройки", null, Ui.Small, () => ShowPage(_SettingsPage), 420f);
-            Ui.Button(_MainPage, "Карта · M", null, Ui.Small, () => ShowPage(_MapPage), 420f);
-            var races = Ui.Node("Заезды", _MainPage);
-            Ui.Row(races, 6f);
-            for (int i = 0; i < OpenWorldActivities.Names.Length; i++)
-            {
-                int route = i;
-                Ui.Button(races, OpenWorldActivities.Names[i], null, Ui.Small, () =>
-                {
-                    if (route < 2 && _Activities.Courses.Stops.Count > 0) { OpenPit(route); return; }
-                    SetMenu(false);
-                    _Sync.RequestRace(route);
-                }, 230f);
-            }
             Ui.Hint(_MainPage, "Спринт и кольцо — на пит-стопах. Бирюзовые точки на карте.");
             Ui.Button(_MainPage, _MenuViewModel.ExitLabel, "back", Ui.Big, ExitWorld, 420f);
             _Status = Ui.Hint(_MainPage, _MenuViewModel.Status);
@@ -391,6 +382,7 @@ namespace JunkRace
 
         void OnDestroy()
         {
+            pitHud?.Destroy();
             if (_MenuViewModel != null) _MenuViewModel.StatusChanged -= RefreshMenuStatus;
             RenderPipelineManager.endCameraRendering -= OnLoadingCameraRendered;
             if (_Building)

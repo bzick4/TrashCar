@@ -18,7 +18,7 @@ namespace JunkRace
         public float Thrust => thrust;
 
         public override bool WorksInBody => true;
-        public override float AsEnginePower => thrust * 0.8f;
+        public override float AsEnginePower => thrust * 0.8f * VehicleStats.PowerScale;
 
         public override void DescribeStats(List<string> lines)
         {

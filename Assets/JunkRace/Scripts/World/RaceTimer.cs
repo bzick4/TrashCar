@@ -581,13 +581,13 @@ namespace JunkRace
                     DrawBuild(w);
                     break;
                 case MatchPhase.Countdown:
-                    if (!DrawCountdown(w, h)) paint.Label(new Rect(0, h * 0.3f, w, 160), Mathf.CeilToInt(Remaining).ToString(), StyleBig);
+                    if (!DrawCountdown(paint, Remaining, w, h)) paint.Label(new Rect(0, h * 0.3f, w, 160), Mathf.CeilToInt(Remaining).ToString(), StyleBig);
                     break;
                 case MatchPhase.Race:
                 {
                     float t = Elapsed;
-                    if (t < 1.2f) DrawGo(w, h, t);
-                    placesTop = DrawRaceClock(t);
+                    if (t < 1.2f) DrawGo(paint, w, h, t);
+                    placesTop = DrawRaceClock(paint, t);
                     DrawLapInfo(w, h);
                     DrawPlaces();
                     break;
@@ -630,7 +630,7 @@ namespace JunkRace
         static RectOffset WarnBorder => warnBorder ??= new RectOffset(170, 170, 0, 0);
         static RectOffset PlacesBorder => placesBorder ??= new RectOffset(70, 70, 70, 70);
 
-        bool LoadHud()
+        static bool LoadHud()
         {
             if (!hudLoaded)
             {
@@ -665,7 +665,7 @@ namespace JunkRace
         }
 
         /// <summary>Цифры из картинок (0–9 и двоеточие) по центру области.</summary>
-        void DrawDigits(string text, Rect area, float height)
+        static void DrawDigits(UiPainter paint, string text, Rect area, float height)
         {
             float x = area.center.x - DigitsWidth(text, height) / 2f, y = area.center.y - height / 2f;
             foreach (char c in text)
@@ -702,7 +702,7 @@ namespace JunkRace
             paint.Tex(sign, timerSign);
             var signIn = Inner(sign, SignInner);
             if (dev) paint.Label(signIn, GameSession.IsTutorial ? "УЧЁБА" : "ТЕСТ", StyleSign.With(Mathf.RoundToInt(24f * k)));
-            else DrawDigits($"{(int)(t / 60)}:{(int)(t % 60):00}", signIn, signIn.height * 0.86f);
+            else DrawDigits(paint, $"{(int)(t / 60)}:{(int)(t % 60):00}", signIn, signIn.height * 0.86f);
 
             // Маленькая плашка под таймером — только пока машины ещё нет (меньше двух деталей).
             // Появление и исчезновение — DOTween (выпрыгивает с перелётом, уходит сжимаясь).
@@ -752,20 +752,20 @@ namespace JunkRace
         public static string ProblemOf(ulong id) => CarProblem(id);
 
         /// <summary>Отсчёт 3-2-1 нарисованными цифрами: каждая «выпрыгивает» и чуть уменьшается.</summary>
-        bool DrawCountdown(float w, float h)
+        internal static bool DrawCountdown(UiPainter paint, float remaining, float w, float h)
         {
             if (!LoadHud()) return false;
-            int n = Mathf.CeilToInt(Remaining);
+            int n = Mathf.CeilToInt(remaining);
             if (n < 0 || n > 9) return false;
-            float frac = Remaining - Mathf.Floor(Remaining);   // 1 → 0 за секунду
+            float frac = remaining - Mathf.Floor(remaining);   // 1 → 0 за секунду
             float pop = 1f + 0.35f * Mathf.Pow(Mathf.Clamp01(frac - 0.6f) / 0.4f, 2f);
             float dh = 230f * (h / 1080f) * pop;
-            DrawDigits(n.ToString(), new Rect(0f, h * 0.36f - dh / 2f, w, dh), dh);
+            DrawDigits(paint, n.ToString(), new Rect(0f, h * 0.36f - dh / 2f, w, dh), dh);
             return true;
         }
 
         /// <summary>Время заезда на табличке с секундомером (слева вверху). Возвращает низ таблички — дальше места.</summary>
-        float DrawRaceClock(float t)
+        internal static float DrawRaceClock(UiPainter paint, float t)
         {
             if (!LoadHud() || racePlate == null)
             {
@@ -777,7 +777,7 @@ namespace JunkRace
             var plate = new Rect(16f * k, 12f * k, pw, ph);
             paint.Tex(plate, racePlate);
             var inner = Inner(plate, RaceInner);
-            DrawDigits($"{(int)(t / 60)}:{(int)(t % 60):00}", inner, inner.height * 0.9f);
+            DrawDigits(paint, $"{(int)(t / 60)}:{(int)(t % 60):00}", inner, inner.height * 0.9f);
             return plate.yMax + 4f * k;
         }
 
@@ -797,7 +797,6 @@ namespace JunkRace
 
         // ---- Экран загрузки: случайная картинка из Resources/UI/loading, полоска справа внизу ----
         static Texture2D barFrame, barFill, barPlate;
-        static bool loadingArtLoaded;
         Texture2D loadingArt;
         float loadingArtFor = -1f;
 
@@ -811,13 +810,6 @@ namespace JunkRace
                 loadingTex = new Texture2D(1, 1);
                 loadingTex.SetPixel(0, 0, new Color(0.12f, 0.11f, 0.10f, 1f));
                 loadingTex.Apply();
-            }
-            if (!loadingArtLoaded)
-            {
-                loadingArtLoaded = true;
-                barFrame = Resources.Load<Texture2D>("UI/loading_frame");
-                barFill = Resources.Load<Texture2D>("UI/loading_fill");
-                barPlate = Resources.Load<Texture2D>("UI/loading_plate");
             }
             // Новая загрузка — новая случайная картинка (у каждого своя, это просто фон).
             if (loadingArtFor != loadingStart)
@@ -846,7 +838,18 @@ namespace JunkRace
                     : "Ждём остальных игроков";
             }
 
-            float k = h / 1080f;
+            DrawLoadingBar(p, w, h, progress, title, who);
+        }
+
+        internal static void DrawLoadingBar(UiPainter p, float w, float h, float progress, string title, string who = null)
+        {
+            if (barFrame == null || barFill == null || barPlate == null)
+            {
+                barFrame = Resources.Load<Texture2D>("UI/loading_frame");
+                barFill = Resources.Load<Texture2D>("UI/loading_fill");
+                barPlate = Resources.Load<Texture2D>("UI/loading_plate");
+            }
+            float k = Mathf.Min(h / 1080f, w / 700f);
             if (barFrame != null && barFill != null)
             {
                 float bw = 620f * k, bh = bw * barFrame.height / barFrame.width;
@@ -885,6 +888,11 @@ namespace JunkRace
                 shownPlaces.Clear();
                 shownPlaces.AddRange(Standings());
             }
+            DrawStandings(paint, shownPlaces, placesTop);
+        }
+
+        internal static void DrawStandings(UiPainter paint, List<Racer> shownPlaces, float placesTop)
+        {
             if (shownPlaces.Count == 0) return;
             ulong me = World.LocalId;
             int myPlace = shownPlaces.FindIndex(r => r.Id == me);
@@ -926,13 +934,13 @@ namespace JunkRace
                 wx += wWord + 10f * k;
                 string mine = (myPlace + 1).ToString();
                 float mw = DigitsWidth(mine, dh);
-                DrawDigits(mine, new Rect(wx, y, mw, headH), dh);
+                DrawDigits(paint, mine, new Rect(wx, y, mw, headH), dh);
                 wx += mw + 10f * k;
                 float wOf = paint.Measure("из", left).x;
                 paint.Label(new Rect(wx, y, wOf + 4f, headH), "из", left);
                 wx += wOf + 10f * k;
                 string all = shownPlaces.Count.ToString();
-                DrawDigits(all, new Rect(wx, y, DigitsWidth(all, dh), headH), dh);
+                DrawDigits(paint, all, new Rect(wx, y, DigitsWidth(all, dh), headH), dh);
             }
             y += headH + gap;
             for (int i = 0; i < shownPlaces.Count; i++, y += rowH)
@@ -940,7 +948,7 @@ namespace JunkRace
                 var r = shownPlaces[i];
                 bool me2 = r.Id == me;
                 string pos = (i + 1).ToString();
-                DrawDigits(pos, new Rect(x, y, DigitsWidth(pos, dh), rowH), dh);
+                DrawDigits(paint, pos, new Rect(x, y, DigitsWidth(pos, dh), rowH), dh);
                 string name = me2 ? "<color=#FFB347><b>" + r.Name + "</b></color>" : r.Name;
                 if (r.Finished) name += "  <color=#C8C2B8>" + FormatTime(r.Time) + "</color>";
                 paint.Label(new Rect(x + 34f * k, y, cw - 34f * k, rowH), name, left);
@@ -959,6 +967,17 @@ namespace JunkRace
             int total = GameSession.Laps, n = route.Checkpoints != null ? route.Checkpoints.Length : 0;
             int lap = st == null ? 0 : Mathf.Clamp(st.Lap, 0, total);
             string text = lap == 0 ? $"КРУГ –/{total}" : $"КРУГ {lap}/{total}";
+            DrawLapPlate(paint, text, ref placesTop);
+            if (LapMessageVisible && !string.IsNullOrEmpty(LapMessage))
+            {
+                var big = new UiPainter.Style(Mathf.RoundToInt(44f * k), LapMessageBad ? new Color(1f, 0.45f, 0.35f) : new Color(1f, 0.8f, 0.3f), TextAnchor.MiddleCenter, true, false);
+                paint.Label(new Rect(0f, h * 0.22f, w, 70f * k), LapMessage, big);
+            }
+        }
+
+        internal static void DrawLapPlate(UiPainter paint, string text, ref float placesTop)
+        {
+            float k = Screen.height / 1080f;
             lapPlate ??= Resources.Load<Texture2D>("UI/hud/lap_plate");
             if (lapPlate != null)
             {
@@ -976,12 +995,6 @@ namespace JunkRace
                 paint.Box(new Rect(16f * k, placesTop, 200f * k, 40f * k), new Color(0f, 0f, 0f, 0.45f));
                 paint.Label(new Rect(28f * k, placesTop, 180f * k, 40f * k), text, style);
                 placesTop += 48f * k;
-            }
-
-            if (LapMessageVisible && !string.IsNullOrEmpty(LapMessage))
-            {
-                var big = new UiPainter.Style(Mathf.RoundToInt(44f * k), LapMessageBad ? new Color(1f, 0.45f, 0.35f) : new Color(1f, 0.8f, 0.3f), TextAnchor.MiddleCenter, true, false);
-                paint.Label(new Rect(0f, h * 0.22f, w, 70f * k), LapMessage, big);
             }
         }
 
@@ -1071,7 +1084,7 @@ namespace JunkRace
         static bool resultsLoaded;
 
         /// <summary>«ВПЕРЁД!» после отсчёта: картинка выпрыгивает и к концу тает.</summary>
-        void DrawGo(float w, float h, float t)
+        internal static void DrawGo(UiPainter paint, float w, float h, float t)
         {
             goTex ??= Resources.Load<Texture2D>("UI/hud/go_text");
             if (goTex == null) { paint.Label(new Rect(0, h * 0.3f, w, 160), "ВПЕРЁД!", StyleBig); return; }

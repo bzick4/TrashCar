@@ -15,6 +15,13 @@ namespace JunkRace
         internal void DressParts(Part[] parts)
         {
             if (!_Art || !_Art.SurfaceShader || !_grain) return;
+            DressParts(parts, _Art, _grain, _OwnedAssets);
+            FitHardware(parts);
+        }
+
+        internal static void DressParts(Part[] parts, OpenWorldLandscapeArt art, Texture2D grain, List<Object> owned)
+        {
+            if (!art || !art.SurfaceShader || !grain) return;
             var cache = new Dictionary<(Color, Texture, Mesh, Finish, int), Material>();
             foreach (var part in parts)
             {
@@ -26,7 +33,7 @@ namespace JunkRace
                     for (int i = 0; i < slots.Length; i++)
                     {
                         Material source = slots[i];
-                        if (!source || source.shader != _Art.SurfaceShader || source.GetFloat("_PartFinish") >= 3) continue;
+                        if (!source || source.shader != art.SurfaceShader || source.GetFloat("_PartFinish") >= 3) continue;
                         var finish = Classify(source.name.ToLowerInvariant(), part);
                         if (finish == Finish.Original) continue;
                         // Only the curved paint and tires require mesh-specific projection.
@@ -36,9 +43,10 @@ namespace JunkRace
                         var key = (source.color, source.mainTexture, shape, finish, units);
                         if (!cache.TryGetValue(key, out var mat))
                         {
-                            mat = Own(new Material(source) { name = "JunkRace · " + finish + " · " + source.name });
+                            mat = new Material(source) { name = "JunkRace · " + finish + " · " + source.name };
+                            owned.Add(mat);
                             mat.SetFloat("_PartFinish", (float)finish);
-                            mat.SetTexture("_PartGrain", _grain);
+                            mat.SetTexture("_PartGrain", grain);
                             mat.SetFloat("_RampSoftness", .48f);
                             mat.SetFloat("_AmbientStrength", .52f);
                             mat.SetFloat("_SpecStrength", finish switch
@@ -61,7 +69,6 @@ namespace JunkRace
                     if (changed) renderer.sharedMaterials = slots;
                 }
             }
-            FitHardware(parts);
         }
 
         static Color FinishColor(Finish finish, Color source)

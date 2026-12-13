@@ -9,11 +9,35 @@ namespace JunkRace
     sealed class GameLoading : MonoBehaviour
     {
         static GameLoading screen;
-        static readonly string[] Artwork = { "UI/loading/Loading1", "UI/loading/Loading2", "UI/loading/Loading3", "UI/loading/Loading4" };
+        static readonly string[] Artwork = { "UI/loading/Loading1 1", "UI/loading/loading2 1", "UI/loading/loading3 1" };
         string destination;
         string localLoad;
         UiText label;
         int revision;
+        UiPainter loadingBar;
+        string barTitle;
+        AsyncOperation trackLoad;
+        float progress, targetProgress;
+
+        internal static void WorldProgress(float value)
+        {
+            if (screen == null || screen.destination != GameSession.OpenWorldScene) return;
+            screen.targetProgress = Mathf.Max(screen.targetProgress, Mathf.Clamp01(value));
+        }
+
+        void LateUpdate()
+        {
+            if (barTitle == null) return;
+            if (trackLoad != null)
+                targetProgress = Mathf.Max(targetProgress, trackLoad.progress);
+            var canvas = (RectTransform)transform;
+            loadingBar ??= new UiPainter("Прогресс загрузки", canvas);
+            progress = targetProgress >= 1f ? 1f :
+                Mathf.MoveTowards(progress, targetProgress, Time.unscaledDeltaTime * .55f);
+            loadingBar.Begin();
+            RaceTimer.DrawLoadingBar(loadingBar, canvas.rect.width, canvas.rect.height, progress, barTitle);
+            loadingBar.End();
+        }
 
         internal static bool Active => screen != null;
 
@@ -35,7 +59,13 @@ namespace JunkRace
 
         internal static Texture2D PickArtwork()
         {
-            return Resources.Load<Texture2D>(Artwork[Random.Range(0, Artwork.Length)]);
+            int start = Random.Range(0, Artwork.Length);
+            for (int i = 0; i < Artwork.Length; i++)
+            {
+                var art = Resources.Load<Texture2D>(Artwork[(start + i) % Artwork.Length]);
+                if (art != null) return art;
+            }
+            return null;
         }
 
         internal static void Show(string scene)
@@ -63,15 +93,20 @@ namespace JunkRace
             }
             if (screen.destination == scene && !string.IsNullOrEmpty(scene)) return;
             screen.destination = scene;
+            screen.trackLoad = null;
+            screen.barTitle = scene switch
+            {
+                GameSession.OpenWorldScene => "Создаём мир",
+                GameSession.TrackScene => GameSession.IsTutorial ? "Обучение" : "Свалка",
+                _ => null
+            };
+            screen.label.transform.parent.gameObject.SetActive(screen.barTitle == null);
+            if (screen.loadingBar != null) screen.loadingBar.Visible = screen.barTitle != null;
+            screen.progress = .02f;
+            screen.targetProgress = .08f;
             screen.localLoad = null;
             screen.revision++;
-            screen.label.text = scene switch
-            {
-                GameSession.OpenWorldScene => "Загружаем свободный мир…",
-                GameSession.TrackScene => GameSession.IsTutorial ? "Загружаем обучение…" : "Загружаем свалку…",
-                GameSession.MenuScene => "Загружаем меню…",
-                _ => "Загружаем игру…"
-            };
+            screen.label.text = scene == GameSession.MenuScene ? "Загружаем меню…" : "Загружаем игру…";
         }
 
         internal static void Load(string scene)
@@ -89,8 +124,9 @@ namespace JunkRace
             if (request != revision) yield break;
             try
             {
-                if (!Application.CanStreamedLevelBeLoaded(scene) || SceneManager.LoadSceneAsync(scene) == null)
-                    LoadFailed(scene);
+                var operation = Application.CanStreamedLevelBeLoaded(scene) ? SceneManager.LoadSceneAsync(scene) : null;
+                if (operation == null) LoadFailed(scene);
+                else if (scene == GameSession.TrackScene) trackLoad = operation;
             }
             catch (System.Exception error)
             {
@@ -134,6 +170,7 @@ namespace JunkRace
             if (string.IsNullOrEmpty(screen.destination)) Show(scene.name);
             if (screen.destination != scene.name) return;
             screen.localLoad = null;
+            if (scene.name == GameSession.TrackScene) screen.targetProgress = 1f;
             // Мир снимает окно после генерации и первого кадра. Гонка продолжает своим экраном подготовки.
             if (scene.name != GameSession.OpenWorldScene)
                 screen.StartCoroutine(screen.RevealAfterFrame(scene.name, screen.revision));

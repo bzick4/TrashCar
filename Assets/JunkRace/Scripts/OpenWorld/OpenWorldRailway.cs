@@ -37,6 +37,7 @@ namespace JunkRace
         {
             public readonly List<Rigidbody> Cars = new(4);
             public int Route;          // 0 = main loop, 1.. = index into RailBranches
+            public int HomeRoute, PairSide, PassMask;
             public float Phase;        // сдвиг вдоль кольца/маршрута
             public float MainDist;     // дистанция на основном кольце (для занятости стрелки)
             public int BranchIndex = -1; // -1 = на кольце; >=0 = на ветке
@@ -74,7 +75,6 @@ namespace JunkRace
         public void Build(OpenWorldIsland island, OpenWorldSave world)
         {
             _Layout = island.Layout;
-            if (_Layout.HasRailTurnouts) BuildTurnoutService();
             Distance = Mathf.Repeat(world.TrainDistance, LoopLength);
             if (_Layout.HasPerimeterRail) { BuildCircuitRailway(island, world); return; }
             BuildCrossingList();

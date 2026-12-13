@@ -46,6 +46,8 @@ namespace JunkRace
         int seed;
         OpenWorldIsland island;
         System.Random islandRandom;
+        bool firstIslandPass = true;
+        const double IslandPlayerChance = .60;
         bool islandSmoke;
 
         internal static void Build(Transform parent, RouteMap map, List<RoutePath> reversed, int seed)
@@ -103,7 +105,7 @@ namespace JunkRace
                     airliner = Aircraft(airliner.model, linerMaterial, "Белый пассажирский самолёт", 34f),
                     contrail = Trail("След лайнера", smokeMaterial, new Color(0.98f, 0.98f, 1f), 0.73f, 0.9f, 5.5f)
                 });
-                nextFlybyCheck = NextIslandFlightDelay();
+                nextFlybyCheck = 60f + (float)islandRandom.NextDouble() * 30f;
                 return;
             }
             float far = map.Start.Pos.z;
@@ -245,9 +247,13 @@ namespace JunkRace
         {
             if (elapsed >= nextFlybyCheck)
             {
-                nextFlybyCheck = elapsed + NextIslandFlightDelay();
                 flybyActive = PlanIslandFlight();
-                if (flybyActive) flybyStart = elapsed;
+                if (flybyActive)
+                {
+                    flybyStart = elapsed;
+                    if (islandSmoke) firstIslandPass = false;
+                }
+                nextFlybyCheck = elapsed + (!flybyActive ? 10f : firstIslandPass ? 45f : NextIslandFlightDelay());
             }
             if (flybyActive)
                 Fly(redPlane, redSmoke, flybyCenter, flybyHeading, elapsed - flybyStart,
@@ -268,11 +274,12 @@ namespace JunkRace
             int count = 0;
             foreach (var avatar in World.All())
                 if (avatar.HoldPoint != null && islandRandom.Next(++count) == 0) target = avatar;
+            if (firstIslandPass && World.Local?.HoldPoint != null) target = World.Local;
             if (target == null) return false;
 
             island.PruneFlightObstacles();
             var observer = target.Driving != null ? target.Driving.transform : target.HoldPoint;
-            bool overPlayer = islandRandom.NextDouble() < 0.30;
+            bool overPlayer = firstIslandPass || islandRandom.NextDouble() < IslandPlayerChance;
             var position = observer.position;
             // Под крышей тоннеля выбираем обычный облёт вместо снижения к игроку.
             if (island.FlightObstacleHeight(position) > position.y + 3f) overPlayer = false;
@@ -289,7 +296,7 @@ namespace JunkRace
                 var heading = Quaternion.Euler(0f, attempt * 45f + (islandRandom.Next(2) == 0 ? 0f : 180f), 0f) * forward;
                 var across = Vector3.Cross(Vector3.up, heading);
                 float safeHeight = IslandFlightHeight(position, heading, across);
-                if (safeHeight > targetHeight + 2f) continue;
+                if (safeHeight > targetHeight + 10f) continue;
                 flybyCenter = new Vector3(position.x, Mathf.Max(safeHeight, targetHeight), position.z);
                 flybyHeading = heading;
                 islandSmoke = true;

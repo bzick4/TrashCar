@@ -53,9 +53,9 @@ namespace JunkRace
         public override float AsWheelSuspension => suspension;
         public override float AsWheelSpring => spring;
         public override float AsWheelDamper => damper;
-        public override float AsWheelTraction => traction;
+        public override float AsWheelTraction => traction * VehicleStats.TractionScale;
         public override float AsWheelGrip => grip;
-        public override float AsWheelRollingResistance => rollingResistance;
+        public override float AsWheelRollingResistance => rollingResistance * VehicleStats.RollingScale;
         public override float AsWheelMaxSteerAngle => steerable ? maxSteerAngle : 0f;
         public override float AsWheelPaddle => paddle;
 

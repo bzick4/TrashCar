@@ -15,7 +15,7 @@ namespace JunkRace
 
     sealed class OpenWorldMap : MonoBehaviour, IPointerClickHandler
     {
-        const int Resolution = 256;
+        const int Resolution = 512;
         const int Cells = 40;
         const float CellSize = IslandLayout.HalfSize * 2f / Cells;
         static readonly string[] MarkerNames = { "Деталь", "Машина", "Опасность", "Встреча", "Короткий путь", "Интересное место" };
@@ -52,7 +52,7 @@ namespace JunkRace
             Ui.Column(_Panel, 8f);
             _Texture = new Texture2D(Resolution, Resolution, TextureFormat.RGBA32, false)
             {
-                filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp,
             };
             CollectPois(layout);
             var image = Ui.Raw("Рельеф", _Panel, _Texture);
@@ -175,7 +175,7 @@ namespace JunkRace
         }
 
         Color32[] _DrawPixels;
-        readonly List<(int pixel, int cell, bool road)> _Transport = new();
+        readonly List<(int pixel, int cell, Color32 color)> _Transport = new();
 
         bool _Ready;
         Texture2D _Arrow;
@@ -277,8 +277,15 @@ namespace JunkRace
                     : (Color32)(color * Mathf.Lerp(0.82f, 1.21f, Mathf.InverseLerp(0, 170, height)));
                 int i = y * Resolution + x;
                 _BasePixels[i].a = 255;
-                if (_Layout.RoadDistance(p, out _) < 10f) _Transport.Add((i, Cell(p), true));
-                else if (_Layout.RailClearance(p) < 10f) _Transport.Add((i, Cell(p), false));
+                // Blend the edges once during baking. Discovery only reveals cached pixels.
+                const float step = IslandLayout.HalfSize * 2f / (Resolution - 1);
+                float road = Mathf.Clamp01(.5f + (10f - _Layout.RoadDistance(p, out _)) / step);
+                float rail = Mathf.Clamp01(.5f + (8f - _Layout.RailClearance(p)) / step);
+                if (road > 0 || rail > 0)
+                {
+                    var tint = Color32.Lerp(_BasePixels[i], new Color32(238, 210, 156, 255), road);
+                    _Transport.Add((i, Cell(p), Color32.Lerp(tint, new Color32(61, 58, 60, 255), rail)));
+                }
             }
         }
 
@@ -329,8 +336,7 @@ namespace JunkRace
             Array.Copy(_BasePixels, pixels, pixels.Length);
             foreach (var item in _Transport)
                 if (_Discovered.Contains(item.cell))
-                    pixels[item.pixel] = item.road
-                        ? new Color32(238, 210, 156, 255) : new Color32(61, 58, 60, 255);
+                    pixels[item.pixel] = item.color;
 
             Dot(pixels, _Layout.MainYard, new Color32(245, 163, 76, 255), 3);
             for (int i = 0; i < 4; i++) DrawDiscovered(pixels, _Layout.RegionalYard(i));
@@ -463,10 +469,19 @@ namespace JunkRace
         static void Dot(Color32[] pixels, Vector2 p, Color32 color, int radius)
         {
             Vector2 uv = (p / IslandLayout.HalfSize + Vector2.one) * 0.5f;
-            int px = Mathf.RoundToInt(uv.x * (Resolution - 1)), py = Mathf.RoundToInt(uv.y * (Resolution - 1));
-            for (int y = Mathf.Max(0, py - radius); y <= Mathf.Min(Resolution - 1, py + radius); y++)
-            for (int x = Mathf.Max(0, px - radius); x <= Mathf.Min(Resolution - 1, px + radius); x++)
-                pixels[y * Resolution + x] = color;
+            Vector2 center = uv * (Resolution - 1);
+            float r = (radius + .5f) * Resolution / 256f;
+            int x0 = Mathf.Max(0, Mathf.FloorToInt(center.x - r));
+            int x1 = Mathf.Min(Resolution - 1, Mathf.CeilToInt(center.x + r));
+            int y0 = Mathf.Max(0, Mathf.FloorToInt(center.y - r));
+            int y1 = Mathf.Min(Resolution - 1, Mathf.CeilToInt(center.y + r));
+            for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+            {
+                float coverage = r + .5f - Vector2.Distance(center, new Vector2(x, y));
+                int index = y * Resolution + x;
+                if (coverage > 0) pixels[index] = Color32.Lerp(pixels[index], color, coverage);
+            }
         }
 
         static int Cell(Vector2 p)

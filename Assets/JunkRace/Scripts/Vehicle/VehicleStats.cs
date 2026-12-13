@@ -27,6 +27,12 @@ namespace JunkRace
     {
         public const float MinSpeedForPower = 3f;   // ниже этой скорости тяга мотора не растёт бесконечно
 
+        /// <summary>Масштаб скорости: мощность/тяга ×1.4, сопротивления ниже — максималка ~+40%.</summary>
+        public const float PowerScale = 1.4f;
+        public const float TractionScale = 1.4f;
+        public const float AirDragScale = 0.51f;   // ≈ 1.4 / 1.4³
+        public const float RollingScale = 0.71f;   // ≈ 1.4 / 1.4²
+
         public static VehicleEstimate Estimate(IEnumerable<(Part part, SlotType slot)> mounts)
         {
             float mass = 0f, power = 0f, drag = 0f, traction = 0f, rolling = 0f, buoyancy = 0f, steer = 0f, protection = 0f;

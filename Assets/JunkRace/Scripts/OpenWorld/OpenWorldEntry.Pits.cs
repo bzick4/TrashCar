@@ -14,7 +14,11 @@ namespace JunkRace
         Ui.UiButton pitButton;
         int selectedStop = -1, option, lastInvite, boardToken, activeToken;
         string pageState;
-        float startTime, resultUntil;
+        float resultUntil, hudStart, countdownAt, nextRanking;
+        int hudToken, countdownDigit = -1;
+        UiPainter pitHud;
+        readonly List<RaceTimer.Racer> standings = new();
+        readonly List<(PitDriver driver, float distance)> order = new();
         PitGuide guide;
         PitRace Lobby => _Activities.Lobby;
         PitCourses Courses => _Activities.Courses;
@@ -252,12 +256,12 @@ namespace JunkRace
                     {
                         _Map.Guide(l.Stop, _Activities.Course, 1);
                         guide.Show(_Activities.Course, 1, pos, World.Local.Driving, l.Laps == 1);
-                        text = $"{Description(l.Stop, l.Option)}\nСтарт через {l.Countdown}";
+                        text = Description(l.Stop, l.Option);
                     }
                     else if (me.Time > 0) text = $"Финиш · {me.Time:F1} с · ждём остальных";
                     else
                     {
-                        if (activeToken != l.Token) { activeToken = l.Token; startTime = Time.time; previousGate = 1; }
+                        if (activeToken != l.Token) { activeToken = l.Token; previousGate = 1; }
                         if (previousGate != me.Next)
                         {
                             previousGate = me.Next;
@@ -293,6 +297,89 @@ namespace JunkRace
             return $"Пит-стоп №{selectedStop + 1} · {delta.magnitude:F0} м · {side}";
         }
 
+        void LateUpdate()
+        {
+            var race = _Activities != null ? Lobby : null;
+            var me = race != null && race.Started && World.Local != null ? race.Find(World.LocalId) : null;
+            if (me == null || me.Out || GameLoading.Active)
+            {
+                if (pitHud != null) { pitHud.Destroy(); pitHud = null; }
+                return;
+            }
+
+            if (hudToken != race.Token || countdownDigit != race.Countdown)
+            {
+                hudToken = race.Token;
+                countdownDigit = race.Countdown;
+                countdownAt = Time.unscaledTime;
+                if (countdownDigit == 0) hudStart = Time.time;
+                nextRanking = 0;
+            }
+
+            pitHud ??= new UiPainter("Заезд на острове", 10);
+            pitHud.Begin();
+            if (!MenuOpen && !InGameMenu.IsOpen)
+            {
+                if (countdownDigit > 0)
+                {
+                    float remaining = countdownDigit - Mathf.Clamp(Time.unscaledTime - countdownAt, .001f, .999f);
+                    RaceTimer.DrawCountdown(pitHud, remaining, Screen.width, Screen.height);
+                }
+                else
+                {
+                    var course = _Activities.Course;
+                    float elapsed = me.Time > 0 ? me.Time : Time.time - hudStart;
+                    if (elapsed < 1.2f) RaceTimer.DrawGo(pitHud, Screen.width, Screen.height, elapsed);
+                    float top = RaceTimer.DrawRaceClock(pitHud, elapsed);
+                    if (race.Laps > 1)
+                    {
+                        int lap = Mathf.Min(race.Laps, 1 + (me.Next - 1) / (course.Gates.Length - 1));
+                        RaceTimer.DrawLapPlate(pitHud, $"КРУГ {lap}/{race.Laps}", ref top);
+                    }
+                    if (Time.unscaledTime >= nextRanking)
+                    {
+                        nextRanking = Time.unscaledTime + .25f;
+                        UpdateStandings(race, course);
+                    }
+                    RaceTimer.DrawStandings(pitHud, standings, top);
+                }
+            }
+            pitHud.End();
+        }
+
+        void UpdateStandings(PitRace race, PitCourses.Course course)
+        {
+            order.Clear();
+            foreach (var d in race.Drivers)
+            {
+                if (d.Out) continue;
+                int gate = (d.Next - 1) % (course.Gates.Length - 1) + 1;
+                var avatar = World.Get(d.Id);
+                float distance = avatar == null ? float.PositiveInfinity :
+                    (OpenWorldActivities.Position(avatar) - course.Path[course.Gates[gate]]).sqrMagnitude;
+                order.Add((d, distance));
+            }
+            order.Sort((a, b) =>
+            {
+                var x = a.driver;
+                var y = b.driver;
+                if ((x.Time > 0) != (y.Time > 0)) return x.Time > 0 ? -1 : 1;
+                int cmp = x.Time > 0 ? x.Time.CompareTo(y.Time) : y.Next.CompareTo(x.Next);
+                if (cmp == 0 && x.Time <= 0) cmp = a.distance.CompareTo(b.distance);
+                return cmp != 0 ? cmp : x.Id.CompareTo(y.Id);
+            });
+            while (standings.Count < order.Count) standings.Add(new RaceTimer.Racer());
+            if (standings.Count > order.Count) standings.RemoveRange(order.Count, standings.Count - order.Count);
+            for (int i = 0; i < order.Count; i++)
+            {
+                var d = order[i].driver;
+                var row = standings[i];
+                row.Id = d.Id;
+                row.Name = Short(d.Name) ?? "Игрок";
+                row.Time = d.Time > 0 ? d.Time : -1;
+            }
+        }
+
         string RaceInfo(PitRace l, PitDriver me, Vector3 pos)
         {
             var course = _Activities.Course;
@@ -300,20 +387,11 @@ namespace JunkRace
             int gate = (me.Next - 1) % count + 1;
             int lap = (me.Next - 1) / count + 1;
             _Map.Guide(l.Stop, course, gate);
-            int rank = 1;
             var target = course.Path[course.Gates[gate]];
-            foreach (var other in l.Drivers)
-            {
-                if (other.Out || other.Id == me.Id) continue;
-                if (other.Next > me.Next) rank++;
-                else if (other.Next == me.Next && World.Get(other.Id) is IAvatar rival &&
-                    (OpenWorldActivities.Position(rival) - target).sqrMagnitude < (pos - target).sqrMagnitude) rank++;
-            }
-            string place = l.Drivers.Count > 1 ? $" · место {rank}/{l.Drivers.Count}" : "";
-            string mode = l.Laps > 1 ? $"Круг {lap}/{l.Laps}" : $"Спринт · {(course.Length - course.Distance[course.Gates[gate]] + Vector3.Distance(pos, target)) / 1000:F1} км";
+            string mode = l.Laps > 1 ? "" : $"Спринт · {(course.Length - course.Distance[course.Gates[gate]] + Vector3.Distance(pos, target)) / 1000:F1} км · ";
             string best = me.Best > 0 ? $" · лучший {me.Best:F1} с" : "";
             var hint = guide.Show(course, gate, pos, World.Local.Driving, lap == l.Laps);
-            return $"{mode} · КП {gate}/{count}{place} · {Time.time - startTime:F1} с{best}\n{hint}";
+            return $"{mode}КП {gate}/{count}{best}\n{hint}";
         }
     }
 }

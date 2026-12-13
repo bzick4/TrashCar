@@ -39,6 +39,8 @@ namespace JunkRace
         {
             const int ringSegments = 16;
             const int samples = 64;
+            const int sharedSegments = 8;
+            int span = PairedSwitches ? 2 * ringSegments + sharedSegments : ringSegments;
             const float turnoutClearance = 180f;
             var outer = _RailCircuits[0];
             var inner = _RailCircuits[JunctionRing];
@@ -58,7 +60,7 @@ namespace JunkRace
                 for (int start = 0; start < ringCount; start += 3)
                 {
                     double score = 0;
-                    for (int i = 0; i <= ringSegments; i++)
+                    for (int i = 0; i <= span; i++)
                     {
                         int at = (start + i) % ringCount;
                         Vector3 sample = (inner.Points[at] + outer.Points[OutsideIndex(at)]) * 0.5f;
@@ -78,6 +80,13 @@ namespace JunkRace
                     bestStart = start;
                 }
 
+                AddLink(bestStart, fromOuter);
+                if (PairedSwitches)
+                    AddLink((bestStart + ringSegments + sharedSegments) % ringCount, !fromOuter);
+            }
+
+            void AddLink(int bestStart, bool fromOuter)
+            {
                 var path = new Vector3[samples + 1];
                 for (int i = 0; i <= samples; i++)
                 {

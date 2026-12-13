@@ -5,9 +5,6 @@ namespace JunkRace
 {
     sealed partial class OpenWorldRailway
     {
-        IslandLayout.RailCircuit _TurnoutService;
-        readonly List<(int route, float start, float end, float trackStart)> _ServiceSpans = new();
-
         void BuildCircuitRailway(OpenWorldIsland island, OpenWorldSave world)
         {
             var ballast = island.MaterialFor(new Color(0.39f, 0.28f, 0.20f));
@@ -16,24 +13,42 @@ namespace JunkRace
             var livery = island.MaterialFor(Color.white);
             livery.mainTexture = Resources.Load<Texture2D>("Railway/Textures/colormap");
             _Trains.Clear();
+            PlanSwitches();
             _Crossings.Clear();
 
             for (int route = 0; route < _Layout.RailCircuits.Count; route++)
             {
                 var circuit = _Layout.RailCircuits[route];
                 BuildCircuitStrips(island, circuit, route, ballast, steel, bridge);
-                if (_Layout.HasRailTurnouts && route >= 2) continue;
-                var service = GetTrainCircuit(route);
-                float phase = _TurnoutService == null ? route * 0.23f * service.Length
-                    : route == 1 ? _ServiceSpans.Find(span => span.route >= 2).start - 80f : 0f;
-                var train = new Train
+                // Короткие съезды между кольцами не являются самостоятельными линиями.
+                if (!circuit.Closed && (circuit.StartRingTrack != 1 || circuit.EndRingTrack != 1)) continue;
+                int copies = circuit.Closed ? 2 : 1;
+                for (int i = 0; i < copies; i++)
                 {
-                    Route = route,
-                    Phase = phase,
-                    MainDist = Mathf.Repeat(Distance / LoopLength * CircuitLaps(route) * service.Length + phase, service.Length),
-                };
-                CreateRailCars(world, livery, train, route, route < 2 ? 5 : 3);
-                _Trains.Add(train);
+                    var train = new Train
+                    {
+                        HomeRoute = route, PairSide = circuit.Closed ? i : route % 2,
+                        Route = route, Phase = ServicePhase(route, i)
+                    };
+                    train.MainDist = ServiceDistance(train);
+                    CreateRailCars(world, livery, train, _Trains.Count, route < 2 ? 5 : 3);
+                    _Trains.Add(train);
+                }
+            }
+
+            if (_Layout.PairedSwitches)
+            {
+                PlanCrossovers();
+                foreach (var train in _Trains)
+                {
+                    train.MainDist = ServiceDistance(train);
+                    for (int i = 0; i < train.Cars.Count; i++)
+                    {
+                        TrainPose(train, i, out var pos, out var rot);
+                        train.Cars[i].position = pos;
+                        train.Cars[i].rotation = rot;
+                    }
+                }
             }
 
             foreach (var (route, distance, _) in _Layout.CircuitRoadCrossings) _Crossings.Add((route, distance));
@@ -115,7 +130,7 @@ namespace JunkRace
             {
                 if (deck.Count > 1)
                 {
-                    island.MakeStrip("Настил ж/д моста", deck, 1.85f, bridge);
+                    island.MakeStrip("Настил ж/д моста", deck, 1.85f, bridge, collision: true);
                     BuildBridgeGirders(island, deck, bridge);
                 }
                 deck.Clear();
@@ -157,6 +172,7 @@ namespace JunkRace
             node.transform.SetParent(island.transform, false);
             node.AddComponent<MeshFilter>().sharedMesh = mesh;
             node.AddComponent<MeshRenderer>().sharedMaterial = material;
+            node.AddComponent<MeshCollider>().sharedMesh = mesh;
         }
 
         void BuildCircuitTunnel(OpenWorldIsland island, Vector3[] track, int first, int last, Material material)
@@ -212,32 +228,208 @@ namespace JunkRace
             }
         }
 
-        IslandLayout.RailCircuit GetTrainCircuit(int route) =>
-            route == 1 && _TurnoutService != null ? _TurnoutService : _Layout.RailCircuits[route];
+        float RingLength => _Layout.RailCircuits[0].Length;
+        float CircuitClockLength => RingLength * (_Layout.HasRailTurnouts ? 4 : 1);
 
-        float CircuitClockLength => _Layout.HasRailTurnouts && _TurnoutService != null
-            ? _TurnoutService.Length : _Layout.RailCircuits[0].Length;
+        // Две пары поочерёдно меняются заданиями с парой внутреннего кольца.
+        // Решение принимается на общем участке, когда все четыре хвоста уже за стрелками.
+        // Фаза расписания входит в Distance, поэтому загрузка и подключение не требуют истории.
+        readonly float[] switchAt = new float[2];
 
-        int CircuitLaps(int route) => _TurnoutService != null && route == 0
-            ? Mathf.Max(1, Mathf.RoundToInt(_TurnoutService.Length / _Layout.RailCircuits[0].Length)) : 1;
+        void PlanSwitches()
+        {
+            if (!_Layout.HasRailTurnouts) return;
+            var ring = _Layout.RailCircuits[1];
+            for (int pair = 0; pair < 2; pair++)
+            {
+                int first = 2 + pair * 2;
+                float best = 60f;
+                switchAt[pair] = -1;
+                if (first + 1 >= _Layout.RailCircuits.Count) continue;
+                for (int step = 0; step < 512; step++)
+                {
+                    float clock = step / 512f;
+                    float clearance = ring.Length;
+                    for (int side = 0; side < 2; side++)
+                    {
+                        int route = first + side;
+                        var lane = _Layout.RailCircuits[route];
+                        if (lane.StartRingTrack != 1 || lane.EndRingTrack != 1) { clearance = 0; break; }
+                        float entry = ring.DistanceAtPoint(lane.RingStart);
+                        float exit = ring.DistanceAtPoint(lane.RingEnd);
+                        float back = Mathf.Repeat(entry - exit, ring.Length);
+                        for (int group = 0; group < 2; group++)
+                        {
+                            float phase = group == 0 ? ServicePhase(1, side) : ServicePhase(route, 0);
+                            float d = Mathf.Repeat((clock + phase) * ring.Length - exit, ring.Length);
+                            clearance = Mathf.Min(clearance, Mathf.Min(d, back - d));
+                        }
+                    }
+                    if (clearance <= best) continue;
+                    best = clearance;
+                    switchAt[pair] = clock;
+                }
+            }
+        }
+
+        int ScheduledRoute(Train train, float clock)
+        {
+            if (!_Layout.HasRailTurnouts || train.HomeRoute == 0) return train.HomeRoute;
+            int pair = clock < 2f ? 0 : 1;
+            float since = clock - pair * 2f - switchAt[pair];
+            if (switchAt[pair] < 0 || since < 0 || since >= 1f) return train.HomeRoute;
+            int branch = 2 + pair * 2 + train.PairSide;
+            if (train.HomeRoute == 1) return branch;
+            return train.HomeRoute == branch ? 1 : train.HomeRoute;
+        }
+
+        // Два состава на кольцо. У поперечной линии по одному на каждую встречную ветку.
+        // Шесть разных фаз внутреннего кольца сохраняют интервалы при слиянии путей.
+        static float ServicePhase(int route, int copy) =>
+            route < 2 ? copy * .5f : (route / 2) / 6f + (route % 2) * .5f;
+
+        // На ветке заменяем пропущенную дугу кольца проездом через остров за то же время.
+        // MainDist измеряется в реальных метрах, поэтому сцепка не растягивается на стрелке.
+        sealed class Crossover
+        {
+            public int Ring;
+            public float Start, Span, OppositeStart, OppositeSpan;
+            public IslandLayout.RailCircuit Path;
+        }
+
+        readonly Crossover[] bypasses = new Crossover[2];
+
+        void PlanCrossovers()
+        {
+            var tracks = _Layout.RailCircuits;
+            // Each pair has a departure, a stretch of opposing rail and a return.
+            // Outer traffic runs against the sample order of the connectors.
+            for (int ring = 0; ring < 2; ring++)
+            {
+                int first = tracks.Count - 4 + ring * 2;
+                var a = tracks[first];
+                var b = tracks[first + 1];
+                var home = tracks[ring];
+                var opposite = tracks[1 - ring];
+                if (a.StartRingTrack != ring || b.EndRingTrack != ring) continue;
+                var path = new List<Vector3>(a.Points);
+                int n = opposite.Points.Length - 1;
+                int step = ring == 0 ? 1 : -1;
+                for (int i = a.RingEnd; i != b.RingStart;)
+                {
+                    i = (i + step + n) % n;
+                    path.Add(opposite.Points[i]);
+                }
+                for (int i = 1; i < b.Points.Length; i++) path.Add(b.Points[i]);
+                if (ring == 0) path.Reverse();
+                float start = home.DistanceAtPoint(ring == 0 ? b.RingEnd : a.RingStart);
+                float end = home.DistanceAtPoint(ring == 0 ? a.RingStart : b.RingEnd);
+                // Reserve the entire parallel section, including the converging ends.
+                int count = home.Points.Length - 1;
+                float otherStart = opposite.DistanceAtPoint((count - (ring == 0 ? a.RingStart : b.RingEnd)) % count);
+                float otherEnd = opposite.DistanceAtPoint((count - (ring == 0 ? b.RingEnd : a.RingStart)) % count);
+                bypasses[ring] = new Crossover {
+                    Ring = ring, Path = new IslandLayout.RailCircuit(path.ToArray(), closed:false),
+                    Start = start, Span = Mathf.Repeat(end - start, home.Length),
+                    OppositeStart = otherStart, OppositeSpan = Mathf.Repeat(otherEnd - otherStart, opposite.Length)
+                };
+            }
+
+            // All traffic shares one deterministic clock. Reserve four laps in advance,
+            // so clients joining mid-manoeuvre reach the same decision as the host.
+            foreach (var train in _Trains)
+            {
+                int ring = train.HomeRoute == 0 ? 0 : 1;
+                var link = bypasses[ring];
+                if (link == null) continue;
+                float length = tracks[ring].Length;
+                for (int lap = 0; lap < 4; lap++)
+                {
+                    float clock = Mathf.Repeat(lap + link.Start / length - train.Phase, 4f);
+                    float duration = (link.Span + (train.Cars.Count - 1) * Spacing + 12f) / length;
+                    if (ScheduledRoute(train, clock) != ring ||
+                        ScheduledRoute(train, Mathf.Repeat(clock + duration, 4f)) != ring) continue;
+                    if (ClearForPass(link, clock, duration)) train.PassMask |= 1 << lap;
+                }
+            }
+        }
+
+        bool ClearForPass(Crossover link, float clock, float duration)
+        {
+            float length = _Layout.RailCircuits[1 - link.Ring].Length;
+            foreach (var other in _Trains)
+            {
+                if ((other.HomeRoute == 0) == (link.Ring == 0)) continue;
+                // Even a train currently on a branch retains its merge slot on the ring.
+                float nose = Mathf.Repeat(clock + other.Phase, 1f) * length;
+                float tail = (other.Cars.Count - 1) * Spacing;
+                float gap = Mathf.Repeat(link.OppositeStart - nose + link.OppositeSpan + tail + SwitchWindow, length);
+                if (gap <= link.OppositeSpan + tail + 2 * SwitchWindow + duration * length) return false;
+            }
+            return true;
+        }
+
+        void TrainPose(Train train, int car, out Vector3 position, out Quaternion rotation)
+        {
+            float distance = train.MainDist - car * Spacing;
+            if (train.Route < 2 && train.PassMask != 0)
+            {
+                var link = bypasses[train.Route];
+                float length = _Layout.RailCircuits[train.Route].Length;
+                float along = Mathf.Repeat(distance - link.Start, length);
+                int lap = Mathf.RoundToInt(Distance / RingLength + train.Phase -
+                    (car * Spacing + link.Start + along) / length) & 3;
+                if (along <= link.Span && (train.PassMask & (1 << lap)) != 0)
+                {
+                    float d = along * link.Path.Length / link.Span;
+                    position = link.Path.Position(d) + Vector3.up * .17f;
+                    rotation = Quaternion.LookRotation(link.Path.Position(d + 1.8f) - link.Path.Position(d - 1.8f));
+                    return;
+                }
+            }
+            CircuitPose(train.Route, distance, out position, out rotation, forTrain:true);
+        }
+
+        float ServiceDistance(Train train)
+        {
+            float clock = Distance / RingLength;
+            train.Route = ScheduledRoute(train, clock);
+            var line = _Layout.RailCircuits[train.Route];
+            float phase = Mathf.Repeat(clock + train.Phase, 1f);
+            if (line.Closed) return phase * line.Length;
+            var ring = _Layout.RailCircuits[1];
+            float entry = ring.DistanceAtPoint(line.RingStart);
+            float skipped = Mathf.Repeat(ring.DistanceAtPoint(line.RingEnd) - entry, ring.Length);
+            float d = Mathf.Repeat(phase * ring.Length - entry, ring.Length);
+            return d < skipped ? line.Length * (d / skipped) : line.Length + d - skipped;
+        }
+
+        Vector3 CircuitPoint(int route, float distance, bool forTrain)
+        {
+            var line = _Layout.RailCircuits[route];
+            if (!forTrain || line.Closed || (distance >= 0 && distance <= line.Length))
+                return line.Position(distance);
+            var ring = _Layout.RailCircuits[1];
+            return distance < 0 ? ring.Position(ring.DistanceAtPoint(line.RingStart) + distance)
+                : ring.Position(ring.DistanceAtPoint(line.RingEnd) + distance - line.Length);
+        }
 
         void CircuitPose(int route, float distance, out Vector3 position, out Quaternion rotation, bool forTrain = false)
         {
-            var circuit = forTrain ? GetTrainCircuit(route) : _Layout.RailCircuits[route];
-            position = circuit.Position(distance) + Vector3.up * 0.17f;
-            rotation = Quaternion.LookRotation(circuit.Position(distance + 1.8f) - circuit.Position(distance - 1.8f));
+            position = CircuitPoint(route, distance, forTrain) + Vector3.up * 0.17f;
+            rotation = Quaternion.LookRotation(CircuitPoint(route, distance + 1.8f, forTrain) -
+                CircuitPoint(route, distance - 1.8f, forTrain));
         }
 
         void PlaceCircuitTrains(bool immediate)
         {
             foreach (var train in _Trains)
             {
-                var circuit = GetTrainCircuit(train.Route);
-                train.MainDist = Mathf.Repeat(Distance / LoopLength * CircuitLaps(train.Route) * circuit.Length + train.Phase, circuit.Length);
+                train.MainDist = ServiceDistance(train);
                 for (int i = 0; i < train.Cars.Count; i++)
                 {
                     var car = train.Cars[i];
-                    CircuitPose(train.Route, train.MainDist - i * Spacing, out var position, out var rotation, forTrain: true);
+                    TrainPose(train, i, out var position, out var rotation);
                     if (immediate)
                     {
                         car.position = position;
@@ -253,74 +445,51 @@ namespace JunkRace
             }
         }
 
-        void BuildTurnoutService()
-        {
-            var ring = _Layout.RailCircuits[1];
-            int count = ring.Points.Length - 1;
-            var points = new List<Vector3>(ring.Points.Length * 4) { ring.Points[0] };
-            _ServiceSpans.Clear();
-            float length = 0f;
-            int cursor = 0;
-
-            // Make one full lap before alternating through the two corridors.
-            RingTo(0, fullLap: true);
-            for (int route = 2; route < _Layout.RailCircuits.Count; route++)
-            {
-                var lane = _Layout.RailCircuits[route];
-                if (lane.StartRingTrack != 1 || lane.EndRingTrack != 1) continue;
-                RingTo(lane.RingStart);
-                float start = length;
-                for (int i = 1; i < lane.Points.Length; i++) Append(lane.Points[i]);
-                _ServiceSpans.Add((route, start, length, 0f));
-                cursor = lane.RingEnd;
-            }
-            RingTo(0);
-            _TurnoutService = new IslandLayout.RailCircuit(points.ToArray());
-
-            void RingTo(int target, bool fullLap = false)
-            {
-                if (cursor == target && !fullLap) return;
-                float from = length;
-                float trackStart = ring.DistanceAtPoint(cursor);
-                do
-                {
-                    cursor = (cursor + 1) % count;
-                    Append(ring.Points[cursor]);
-                }
-                while (cursor != target);
-                _ServiceSpans.Add((1, from, length, trackStart));
-            }
-
-            void Append(Vector3 p)
-            {
-                length += Vector3.Distance(points[^1], p);
-                points.Add(p);
-            }
-        }
-
         bool CircuitCrossingOccupied((int branch, float distance) crossing)
         {
-            if (_TurnoutService != null && crossing.branch > 0)
+            var crossingLine = _Layout.RailCircuits[crossing.branch];
+            // Treat a crossing across the two close tracks as one protected area.
+            if (_Layout.PairedSwitches && (crossing.branch < 2 || crossingLine.StartRingTrack != crossingLine.EndRingTrack))
             {
-                var train = _Trains[1];
-                float trackLength = _Layout.RailCircuits[crossing.branch].Length;
-                foreach (var span in _ServiceSpans)
+                var point = crossingLine.Position(crossing.distance);
+                foreach (var train in _Trains)
                 {
-                    if (span.route != crossing.branch) continue;
-                    float along = span.start + Mathf.Repeat(crossing.distance - span.trackStart, trackLength);
-                    if (along <= span.end + 0.02f && NearTrain(train, along, _TurnoutService.Length)) return true;
+                    if (train.Route > 1 || train.PassMask == 0) continue;
+                    var ring = _Layout.RailCircuits[train.Route];
+                    var link = bypasses[train.Route];
+                    float ahead = DeltaAlong(ring.Length, train.MainDist, link.Start);
+                    if (ahead > 110f || ahead < -link.Span - 45f) continue;
+                    if ((ring.Position(train.MainDist) - point).sqrMagnitude < 110f * 110f) return true;
                 }
-                return false;
             }
-
-            return NearTrain(_Trains[crossing.branch], crossing.distance, _Layout.RailCircuits[crossing.branch].Length);
-
-            bool NearTrain(Train train, float distance, float length)
+            foreach (var train in _Trains)
             {
-                float remaining = DeltaAlong(length, train.MainDist, distance);
-                float currentSpeed = Speed * CircuitLaps(train.Route) * length / LoopLength;
-                return remaining >= -(train.Cars.Count - 1) * Spacing - 5f && remaining <= currentSpeed * 4f;
+                var line = _Layout.RailCircuits[train.Route];
+                float length = line.Length, along = crossing.distance;
+                float speed = Speed * length / RingLength;
+                if (line.Closed)
+                {
+                    if (train.Route != crossing.branch) continue;
+                }
+                else
+                {
+                    if (crossing.branch != train.Route && crossing.branch != 1) continue;
+                    var ring = _Layout.RailCircuits[1];
+                    float exit = ring.DistanceAtPoint(line.RingEnd);
+                    float back = Mathf.Repeat(ring.DistanceAtPoint(line.RingStart) - exit, ring.Length);
+                    length += back;
+                    if (crossing.branch == 1)
+                    {
+                        float offset = Mathf.Repeat(crossing.distance - exit, ring.Length);
+                        if (offset > back + .02f) continue;
+                        along = line.Length + offset;
+                    }
+                    speed = Speed * ring.Length / RingLength * Mathf.Max(1f, line.Length / (ring.Length - back));
+                }
+                float remaining = DeltaAlong(length, train.MainDist, along);
+                if (remaining >= -(train.Cars.Count - 1) * Spacing - 5f && remaining <= speed * 4f) return true;
             }
+            return false;
         }
     }
 }

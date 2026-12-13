@@ -38,7 +38,7 @@ namespace JunkRace
         public float Mass => mass;
         public float BreakImpulse => breakImpulse;
         public float Buoyancy => buoyancy;
-        public float AirDrag => airDrag;
+        public float AirDrag => airDrag * VehicleStats.AirDragScale;
         public string Description => description;
 
         static readonly string[] CategoryNames = { "Корпус", "Движение", "Управление", "Спец", "Защита" };
