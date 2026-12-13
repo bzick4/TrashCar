@@ -41,7 +41,7 @@ namespace JunkRace
                 yield return steps.Current;
 
             _Art = Resources.Load<OpenWorldLandscapeArt>("Environment/OpenWorldLandscapeArt");
-            if (OpenWorldVisualPreview.Enabled && _Art != null && _Art.BenchmarkRoadShader != null)
+            if (_Art != null && _Art.BenchmarkRoadShader != null)
             {
                 _LandscapeMatte = Own(new Material(_Art.BenchmarkRoadShader) { name = "Benchmark · cliffs and firs" });
                 _LandscapeMatte.SetFloat("_WorldLighting", 1f);
@@ -62,6 +62,11 @@ namespace JunkRace
                 if ((z & 7) == 7) yield return null;
             }
             data.SetHeights(0, 0, heights);
+            if (_LandscapeMatte != null)
+            {
+                var lighting = InSlices(PrepareLighting(heights), .012);
+                while (lighting.MoveNext()) yield return null;
+            }
             yield return null;
 
             // URP Terrain читает гладкость из альфа-канала цветовой текстуры, если нет маски.
@@ -89,7 +94,7 @@ namespace JunkRace
                     yardWeight = Mathf.Max(yardWeight, 1f - Mathf.SmoothStep(0f, 1f,
                         Mathf.InverseLerp(12f, 25f, Vector2.Distance(p, Layout.RegionalYard(i)))));
                 // Compacted earth still shows the local biome through the yard.
-                if (OpenWorldVisualPreview.Enabled) yardWeight *= 0.62f;
+                yardWeight *= 0.62f;
                 colors[z, x, 4] = yardWeight;
                 for (int dz = -1; dz <= 1; dz++)
                 for (int dx = -1; dx <= 1; dx++)
@@ -143,8 +148,7 @@ namespace JunkRace
                     terrainMaterial.SetFloat("_PatchScale", 0.0032f);
                 if (terrainMaterial.HasProperty("_PatchStrength"))
                     terrainMaterial.SetFloat("_PatchStrength", 0.72f);
-                if (OpenWorldVisualPreview.Enabled)
-                    OpenWorldVisualPreview.TintGround(terrainMaterial);
+                OpenWorldGraphics.TintGround(terrainMaterial);
                 _Terrain.materialTemplate = terrainMaterial;
             }
 
@@ -228,7 +232,7 @@ namespace JunkRace
         System.Collections.IEnumerator BuildRoads()
         {
             var roads = new Material[4];
-            Shader roadShader = OpenWorldVisualPreview.Enabled && _Art != null ? _Art.BenchmarkRoadShader : null;
+            Shader roadShader = _Art != null ? _Art.BenchmarkRoadShader : null;
             for (int i = 0; i < roads.Length; i++)
             {
                 roads[i] = roadShader != null
@@ -236,7 +240,7 @@ namespace JunkRace
                     : LandscapeMaterial(_Art != null ? _Art.Roads[i] : null, new Color(0.43f, 0.34f, 0.25f));
                 if (roadShader != null)
                 {
-                    roads[i].SetColor("_BaseColor", OpenWorldVisualPreview.RoadColor(i));
+                    roads[i].SetColor("_BaseColor", OpenWorldGraphics.RoadColor(i));
                     roads[i].SetFloat("_Road", 1f);
                 }
             }
@@ -615,13 +619,18 @@ namespace JunkRace
 
         void BuildWater()
         {
-            bool benchmark = OpenWorldVisualPreview.Enabled && _Art != null && _Art.BenchmarkWaterShader != null;
+            bool benchmark = _Art != null && _Art.BenchmarkWaterShader != null;
             var water = benchmark ? Own(new Material(_Art.BenchmarkWaterShader) { name = "Benchmark · water" })
                 : MaterialFor(new Color(0.20f, 0.49f, 0.54f));
-            if (benchmark) VisualBenchmark.ConfigureWater(water);
+            if (benchmark)
+            {
+                VisualBenchmark.ConfigureWater(water);
+                water.SetColor("_DeepColor", new Color(.23f,.42f,.61f,.98f));
+                water.SetFloat("_RippleStrength", .025f);
+            }
             MakeWaterVisual("Море", Vector2.zero, IslandLayout.SeaLevel, Vector2.one * (benchmark ? 10000f : 4000f), water);
-            var lake = !benchmark && OpenWorldVisualPreview.Enabled ? MaterialFor(new Color(0.16f, 0.37f, 0.56f)) : water;
-            if (Layout.HasBenchmarkValley || Layout.RaisedLake) BuildBenchmarkLake(lake);
+            var lake = !benchmark ? MaterialFor(new Color(0.16f, 0.37f, 0.56f)) : water;
+            if (Layout.HasBenchmarkValley || Layout.RaisedLake) BuildBenchmarkLake(_alpineWater != null ? _alpineWater : lake);
             else MakeWaterVisual("Озеро", Layout.LakeCenter, IslandLayout.LakeLevel, new Vector2(155f, 155f), lake);
             if (Layout.Natural)
             {
@@ -1227,25 +1236,25 @@ namespace JunkRace
         TerrainLayer Layer(int biome, Color color)
         {
             Texture2D diffuse = _Art == null ? null : biome == 4 ? _Art.Yard : _Art.Grounds[biome];
-            if (biome == 4 && OpenWorldVisualPreview.Enabled)
+            if (biome == 4)
             {
-                diffuse = Own(OpenWorldVisualPreview.MakeGranite(new Color(0.19f, 0.12f, 0.075f),
+                diffuse = Own(OpenWorldGraphics.MakeGranite(new Color(0.19f, 0.12f, 0.075f),
                     new Color(0.34f, 0.235f, 0.15f)));
             }
-            bool meadow = biome == 0 && OpenWorldVisualPreview.Enabled;
-            if (meadow) diffuse = Own(OpenWorldVisualPreview.MakeMeadow());
-            bool granite = Layout.HasMountainRanges && OpenWorldVisualPreview.Enabled &&
+            bool natural = biome is 0 or 1 or 3;
+            if (natural) diffuse = Own(OpenWorldGraphics.MakeGround((RaceBiome)(biome + 1)));
+            bool granite = Layout.HasMountainRanges &&
                 biome == (int)RaceBiome.Mountains - 1;
-            if (granite) diffuse = Own(OpenWorldVisualPreview.MakeGranite());
+            if (granite) diffuse = Own(OpenWorldGraphics.MakeGranite());
             if (diffuse != null)
                 return Own(new TerrainLayer
                 {
                     diffuseTexture = diffuse,
-                    tileSize = Vector2.one * (meadow || granite ? OpenWorldVisualPreview.MeadowSpan : biome == 4 ? (OpenWorldVisualPreview.Enabled ? 48f : 13f) : 24f),
+                    tileSize = Vector2.one * (natural || granite ? OpenWorldGraphics.MeadowSpan : biome == 4 ? 48f : 24f),
                     smoothness = 0f,
                     metallic = 0f,
                     maskMapTexture = _MatteGroundMask,
-                    diffuseRemapMax = Layout.HasMountainRanges && OpenWorldVisualPreview.Enabled &&
+                    diffuseRemapMax = Layout.HasMountainRanges &&
                         biome == (int)RaceBiome.Snow - 1 ? new Vector4(0.61f, 0.68f, 0.78f, 1) : Vector4.one,
                 });
             var texture = Own(new Texture2D(1, 1));
@@ -1270,6 +1279,7 @@ namespace JunkRace
 
         void OnDestroy()
         {
+            ReleaseLighting();
             if (Active == this) Active = null;
             foreach (var filter in _GrassChunks.Values)
                 if (filter != null) Destroy(filter.sharedMesh);

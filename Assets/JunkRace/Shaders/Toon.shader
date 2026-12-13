@@ -27,6 +27,9 @@ Shader "JunkRace/Toon"
         _NoiseScale("Масштаб пятен", Float) = 1.2
         _NoiseStrength("Сила пятен", Range(0, 0.5)) = 0.1
 
+        [HideInInspector] _PartGrain("Part grain", 2D) = "gray" {}
+        [HideInInspector] _PartCenter("Part center", Vector) = (0,0,0,0)
+        [HideInInspector] _PartScale("Part scale", Vector) = (1,1,1,0)
         [HideInInspector] _ObjectFinish("Object finish", Float) = 0
         [HideInInspector] _LandscapeSurface("Landscape surface", Vector) = (0, 0, 0, 0)
         [HideInInspector] _Cutoff("Alpha Cutoff", Range(0, 1)) = 0.5
@@ -57,6 +60,7 @@ Shader "JunkRace/Toon"
             #pragma multi_compile_instancing
 
             #include "ToonInput.hlsl"
+            #include "PartFinish.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
             half _JRLandscapeLook;
@@ -184,7 +188,9 @@ Shader "JunkRace/Toon"
                 half noise = JR_Noise(np) * 0.65 + JR_Noise(np * 2.7 + 13.1) * 0.35;
                 albedo *= 1.0 + (noise - 0.5) * 2.0 * _NoiseStrength;
 
-                if (surfaceType < 0.5 && landscape > 0.0)
+                if (_ObjectFinish >= 3)
+                    albedo = PartPigment(input.positionOS, tex.rgb * _BaseColor.rgb);
+                else if (surfaceType < 0.5 && landscape > 0.0)
                 {
                     half lightness = dot(albedo, half3(0.2126, 0.7152, 0.0722));
                     half3 neutral = lightness * half3(1.06, 1.01, 0.91);

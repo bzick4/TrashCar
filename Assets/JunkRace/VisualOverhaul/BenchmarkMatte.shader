@@ -31,6 +31,8 @@ Shader "JunkRace/Visual Overhaul/Matte Landscape"
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Fog.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "../Shaders/AtmosphereCommon.hlsl"
+            #include "AlpineLight.hlsl"
+            #include "IslandGround.hlsl"
 
             TEXTURE2D(_BaseMap);
             SAMPLER(sampler_BaseMap);
@@ -66,6 +68,7 @@ Shader "JunkRace/Visual Overhaul/Matte Landscape"
                 float3 positionOS : TEXCOORD2;
                 half3 normalOS : TEXCOORD3;
                 float across : TEXCOORD4;
+                float along : TEXCOORD5;
             };
 
             Varyings Vert(Attributes v)
@@ -76,6 +79,7 @@ Shader "JunkRace/Visual Overhaul/Matte Landscape"
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.color = v.color;
                 o.across = _Verge.w > 0.5 ? 1 + v.uv.x : v.uv.x * 2 - 1;
+                o.along = v.uv.y * 9;
                 o.positionOS = v.positionOS.xyz;
                 o.normalOS = v.normalOS;
                 return o;
@@ -117,6 +121,14 @@ Shader "JunkRace/Visual Overhaul/Matte Landscape"
                     float shoulder = smoothstep(0.62, 1.0, edge + grain * 0.13);
                     albedo = _BaseColor.rgb * (1 + grain * (_Detail + shoulder * 0.20) + shade * 0.28)
                         * (1 - rut * (0.18 + grain * 0.09) - shoulder * 0.10);
+                    if (_JR_IslandUV.x > 0)
+                    {
+                        half streak = SAMPLE_TEXTURE2D(_JR_IslandGrain, sampler_JR_IslandGrain,
+                            float2(i.across * .14, i.along * .0028)).r - .5;
+                        half chips = SAMPLE_TEXTURE2D(_JR_IslandGrain, sampler_JR_IslandGrain,
+                            i.positionWS.xz * float2(.17,.135)).b - .502;
+                        albedo *= 1 + streak * (.10 + rut * .22) - rut * .11 + chips * (.25 + shoulder * .82);
+                    }
                     // Ground-locked chips fade before their footprint drops below a pixel.
                     if (dist < 48)
                     {
@@ -134,6 +146,13 @@ Shader "JunkRace/Visual Overhaul/Matte Landscape"
                         half3 ground = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, uv).rgb * _GroundTint.rgb;
                         float dust = 1.65 + shade * 1.6 + Grain(i.positionWS.xz * 0.81) * 0.84;
                         float blend = smoothstep(0, max(0.48, dust), (edge - 1) * (1 + grain * 0.72));
+                        if (_JR_IslandUV.x > 0)
+                        {
+                            // Match warm dry grass to the soil and cool down the outer edge.
+                            half grass = smoothstep(.02,.13,ground.g - ground.b);
+                            ground *= lerp(1,half3(.76,.75,.90),grass);
+                            ground *= lerp(1,half3(1.42,1.04,.74),grass * (1 - smoothstep(1,7,edge)));
+                        }
                         albedo = lerp(albedo, ground * (1 + grain * 0.16), blend);
                     }
                 }
@@ -157,7 +176,15 @@ Shader "JunkRace/Visual Overhaul/Matte Landscape"
                 ambient = lerp(ambient, half3(0.23, 0.32, 0.52), daylight);
                 direct *= lerp(half3(1, 1, 1), half3(1.28, 1.11, 0.91), daylight);
                 ambient *= lerp(1.0, 0.20, _JR_AtmoNight.x * max(_Road, _WorldLighting));
+                if (_Road > .5 && _JR_IslandUV.x > 0)
+                {
+                    half day = 1 - _JR_AtmoNight.x;
+                    ambient = AlpineFill(normalize(i.normalWS), day);
+                    direct *= half3(1.27,1.17,1.07);
+                    albedo *= IslandGroundLight(i.positionWS,sun.direction);
+                }
                 half3 shaded = albedo * lerp(ambient + direct, 1, _Unlit);
+                if (_Road > .5 && _JR_IslandUV.x > 0) return half4(shaded,1);
                 return half4(lerp(shaded, JR_ApplyAtmosphere(shaded, i.positionWS), _Atmosphere), 1);
             }
             ENDHLSL

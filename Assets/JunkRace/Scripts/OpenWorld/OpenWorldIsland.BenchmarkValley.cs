@@ -16,16 +16,25 @@ namespace JunkRace
             if (material == null)
             {
                 var source = renderers[0].sharedMaterial;
-                material = LandscapeMaterial(pine && source != null ? source.mainTexture as Texture2D : null, Color.white);
-                material.color = pine ? new Color(0.53f, 0.57f, 0.40f) : new Color(0.45f, 0.40f, 0.35f);
-                if (material.HasProperty("_ShadowColor"))
-                    material.SetColor("_ShadowColor", new Color(0.48f, 0.53f, 0.66f));
+                if (pine && _alpineFirs != null && source != null && source.mainTexture != null)
+                {
+                    material = Own(new Material(_alpineFirs));
+                    material.SetTexture("_BaseMap", source.mainTexture);
+                    material.SetVector("_LandscapeSurface", new Vector4(6,0,0,1));
+                }
+                else
+                {
+                    material = LandscapeMaterial(pine && source != null ? source.mainTexture as Texture2D : null, Color.white);
+                    material.color = pine ? new Color(0.53f, 0.57f, 0.40f) : new Color(0.45f, 0.40f, 0.35f);
+                    if (material.HasProperty("_ShadowColor"))
+                        material.SetColor("_ShadowColor", new Color(0.48f, 0.53f, 0.66f));
+                }
             }
             foreach (var renderer in renderers) renderer.sharedMaterial = material;
         }
         readonly Dictionary<Transform, List<Mesh>> _SceneryMeshes = new();
 
-        GameObject ChunkLandscape(Transform parent, Mesh mesh, string label)
+        GameObject ChunkLandscape(Transform parent, Mesh mesh, string label, Material surface = null)
         {
             if (!_SceneryMeshes.TryGetValue(parent, out var meshes))
                 _SceneryMeshes.Add(parent, meshes = new List<Mesh>());
@@ -34,7 +43,7 @@ namespace JunkRace
             var node = new GameObject(label);
             node.transform.SetParent(parent, false);
             node.AddComponent<MeshFilter>().sharedMesh = mesh;
-            node.AddComponent<MeshRenderer>().sharedMaterial = _LandscapeMatte != null ? _LandscapeMatte : _MountainMaterial;
+            node.AddComponent<MeshRenderer>().sharedMaterial = surface != null ? surface : _LandscapeMatte != null ? _LandscapeMatte : _MountainMaterial;
             return node;
         }
 
@@ -70,7 +79,7 @@ namespace JunkRace
                 var spur = VisualBenchmark.MakeMountain(center.x, center.z, height * 1.12f, height * 0.83f,
                     height, seed & 8191, biome == RaceBiome.Snow,
                     (x, z) => _Terrain.SampleHeight(new Vector3(x, 0, z)) + HeightOrigin);
-                var foothill = ChunkLandscape(parent, spur, "Горный отрог");
+                var foothill = ChunkLandscape(parent, spur, "Горный отрог", _alpinePeaks);
                 foothill.AddComponent<MeshCollider>().sharedMesh = spur;
                 AddFlightObstacle(foothill.transform, spur.bounds);
                 return true;
@@ -92,7 +101,7 @@ namespace JunkRace
             mesh.vertices = points;
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
-            var node = ChunkLandscape(parent, mesh, "Скальная стена");
+            var node = ChunkLandscape(parent, mesh, "Скальная стена", _alpineRock);
             node.AddComponent<MeshCollider>().sharedMesh = mesh;
             AddFlightObstacle(node.transform, mesh.bounds);
             return true;
@@ -110,9 +119,9 @@ namespace JunkRace
             node.AddComponent<MeshFilter>().sharedMesh = mesh;
             var material = Own(new Material(_Art.BenchmarkRoadShader));
             material.SetFloat("_WorldLighting", 1f);
-            node.AddComponent<MeshRenderer>().sharedMaterial = material;
+            node.AddComponent<MeshRenderer>().sharedMaterial = _alpineRock != null ? _alpineRock : material;
             node.AddComponent<MeshCollider>().sharedMesh = mesh;
-            BuildBenchmarkFirs(origin, material);
+            BuildBenchmarkFirs(origin, _alpineFirs != null ? _alpineFirs : material);
         }
 
         void BuildBenchmarkFirs(Vector2 origin, Material material)
@@ -179,6 +188,13 @@ namespace JunkRace
             }
 
             var mesh = Own(new Mesh { name = "Озеро эталонной долины", vertices = vertices, triangles = triangles });
+            if (_alpineWater != null && material == _alpineWater)
+            {
+                // Fan interpolation follows each generated shoreline, including asymmetric lakes.
+                var bankDistance = new Vector2[vertices.Length];
+                bankDistance[0] = new Vector2(70f * Layout.LakeScale, 0f);
+                mesh.uv = bankDistance;
+            }
             mesh.RecalculateNormals();
             var node = new GameObject(mesh.name);
             node.transform.SetParent(transform, false);

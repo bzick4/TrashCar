@@ -4,42 +4,21 @@ using UnityEngine.Rendering.Universal;
 
 namespace JunkRace
 {
-    static class OpenWorldVisualPreview
+    static class OpenWorldGraphics
     {
-#if UNITY_EDITOR
-        const string Preference = "JunkRace.OpenWorld.VisualBenchmarkPreview";
-        const string MenuPath = "JunkRace/Visual Overhaul/Preview in Free World (next load)";
-
-        internal static bool Enabled => UnityEditor.EditorPrefs.GetBool(Preference, true);
-#else
-        internal const bool Enabled = true;
-#endif
-
         internal static readonly Color DaylightSun = new Color(1f, 0.90f, 0.78f);
         internal static readonly StylizedAtmosphere.Palette Daylight = new()
         {
-            Zenith = new Color(0.48f, 0.62f, 0.85f),
-            Horizon = new Color(0.71f, 0.78f, 0.95f),
-            Near = new Color(0.54f, 0.66f, 0.84f),
+            Zenith = new Color(0.35f, 0.57f, 0.91f),
+            Horizon = new Color(0.47f, 0.65f, 0.87f),
+            Near = new Color(0.35f, 0.49f, 0.67f),
             Glow = DaylightSun,
             GlowStrength = 0.12f
         };
 
-#if UNITY_EDITOR
-        [UnityEditor.MenuItem(MenuPath)]
-        static void Toggle() => UnityEditor.EditorPrefs.SetBool(Preference, !Enabled);
-
-        [UnityEditor.MenuItem(MenuPath, true)]
-        static bool Validate()
-        {
-            UnityEditor.Menu.SetChecked(MenuPath, Enabled);
-            return true;
-        }
-#endif
-
         internal static Color RoadColor(int biome) => biome switch
         {
-            0 => VisualBenchmark.Earth.gamma,
+            0 => new Color(.362f,.213f,.144f).gamma,
             1 => new Color(0.73f, 0.56f, 0.40f),
             2 => new Color(0.57f, 0.47f, 0.40f),
             _ => new Color(0.69f, 0.72f, 0.76f)
@@ -48,7 +27,7 @@ namespace JunkRace
         internal const int MeadowSpan = 256;
 
         // Bake once per island. Blend opposite noise samples for seamless repeat on terrain and shoulders.
-        internal static Texture2D MakeMeadow()
+        internal static Texture2D MakeGround(RaceBiome biome)
         {
             const int n = MeadowSpan;
             var pixels = new Color32[n * n];
@@ -63,17 +42,20 @@ namespace JunkRace
                 // Replace the fixed foreground highlight with warm patches throughout the island.
                 float zone = Patch(1) * 0.72f + Patch(5) * 0.28f;
                 float dry = Mathf.SmoothStep(0.04f, 0.96f, Mathf.InverseLerp(0.36f, 0.66f, zone));
-                var tint = Color.Lerp(VisualBenchmark.Meadow, VisualBenchmark.Ochre, dry);
-                // Terrain/Lit receives sky irradiance in addition to direct sunlight.
-                // Bake its correction into the shared map so shoulders match the field.
-                tint *= new Color(0.48f, 0.58f, 0.25f);
+                // Work in linear colour for the terrain and its matching road strip.
+                var tint = biome switch
+                {
+                    RaceBiome.Desert => Color.Lerp(new Color(.38f,.193f,.085f), new Color(.71f,.443f,.225f), dry),
+                    RaceBiome.Snow => Color.Lerp(new Color(.57f,.685f,.84f), new Color(.94f,.963f,1f), dry),
+                    _ => Color.Lerp(new Color(.108f,.167f,.043f), new Color(.49f,.346f,.074f), dry)
+                };
                 // Terrain/Lit reads diffuse alpha as smoothness without the mask variant.
                 tint.a = 0f;
                 pixels[z * n + x] = tint;
             }
             var map = new Texture2D(n, n, TextureFormat.RGBA32, true, true)
             {
-                name = "Benchmark Meadow", filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Repeat
+                name = "Island · " + biome, filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Repeat
             };
             map.SetPixels32(pixels);
             map.Apply(true, true);
@@ -126,14 +108,14 @@ namespace JunkRace
             VolumeProfile profile, Bloom bloom)
         {
             atmosphere.ApplyBenchmarkHaze();
-            clock.VisualBenchmarkPreview = true;
+            clock.UseIslandPalette = true;
 
             bloom.intensity.Override(0f);
-            profile.Add<Tonemapping>().mode.Override(TonemappingMode.None);
+            profile.Add<Tonemapping>().mode.Override(TonemappingMode.Neutral);
             var color = profile.Add<ColorAdjustments>();
-            color.contrast.Override(6f);
-            color.saturation.Override(2f);
-            color.postExposure.Override(0.04f);
+            color.contrast.Override(9f);
+            color.saturation.Override(3f);
+            color.postExposure.Override(0.09f);
         }
     }
 }

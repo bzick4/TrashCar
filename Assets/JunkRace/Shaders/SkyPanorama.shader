@@ -44,6 +44,7 @@ Shader "JunkRace/Sky Panorama"
             CBUFFER_END
 
             float4 _JR_SkyBlend;   // веса: x день, y закат, z сумерки, w ночь
+            float4 _JR_IslandUV;
             float _JR_SkyYaw;      // азимут солнца, радианы (как atan2(x, z) направления на солнце)
 
             struct Attributes { float4 positionOS : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
@@ -81,11 +82,23 @@ Shader "JunkRace/Sky Panorama"
                 float2 uvMoon = PanoUV(dir, _JR_SkyYaw + PI);
 
                 half3 c = 0;
-                if (w.x > 0.001) c += w.x * SAMPLE_TEXTURE2D_LOD(_DayTex, sampler_DayTex, uvSun, 0).rgb;
+                half3 day = 0;
+                if (w.x > 0.001) day = SAMPLE_TEXTURE2D_LOD(_DayTex, sampler_DayTex, uvSun, 0).rgb;
                 if (w.y > 0.001) c += w.y * SAMPLE_TEXTURE2D_LOD(_SunsetTex, sampler_SunsetTex, uvSun, 0).rgb;
                 if (w.z > 0.001) c += w.z * SAMPLE_TEXTURE2D_LOD(_DuskTex, sampler_DuskTex, uvMoon, 0).rgb;
                 if (w.w > 0.001) c += w.w * SAMPLE_TEXTURE2D_LOD(_NightTex, sampler_NightTex, uvMoon, 0).rgb;
-                c *= _Exposure;
+                // Keep the panorama's sun and weather, simplify the daylight
+                // clouds into warm lit tops and cool undersides on the island.
+                if (_JR_IslandUV.x > 0 && w.x > 0)
+                {
+                    half3 blue = lerp(half3(.51,.82,1.38),half3(.10,.31,1.08),
+                        1 - pow(1 - saturate(dir.y),3.8));
+                    half cloud = smoothstep(.42,.58,day.r) * (1 - smoothstep(.21,.41,day.b-day.r));
+                    half3 cotton = lerp(half3(.59,.58,.75),half3(1.63,1.13,.81),smoothstep(.56,.86,day.r));
+                    half sun = smoothstep(.98,.9998,dot(dir,_JR_AtmoSunDir.xyz));
+                    day = lerp(day,lerp(blue,cotton,cloud),.84 * (1 - sun));
+                }
+                c = (c + w.x * day) * _Exposure;
 
                 // Непогода: небо затягивает цветом горизонта дымки.
                 float weather = saturate(_JR_AtmoNight.y);

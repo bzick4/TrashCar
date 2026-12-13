@@ -18,6 +18,8 @@ namespace JunkRace
         public GameObject[] SnowMountains;
         public Shader SurfaceShader;
         public Shader BenchmarkRoadShader;
+        public Shader AlpineShader;
+        public Shader AlpineLakeShader;
         public Shader BenchmarkWaterShader;
         public GameObject BenchmarkPine;
         public GameObject BenchmarkBoulder;

@@ -268,7 +268,7 @@ namespace JunkRace
 
             if (vertices.Count > 0)
             {
-                var grove = ChunkLandscape(parent, VisualBenchmark.BuildMesh(vertices, indices, colors), "Хвойная роща");
+                var grove = ChunkLandscape(parent, VisualBenchmark.BuildMesh(vertices, indices, colors), "Хвойная роща", _alpineFirs);
                 if (_TreeDecorLayer >= 0) grove.layer = _TreeDecorLayer;
             }
 
@@ -318,8 +318,12 @@ namespace JunkRace
                     if (grovePass) height *= Mathf.Lerp(0.92f, 1.42f, Mathf.InverseLerp(0.34f, 0.72f, grove));
                     if (_LandscapeMatte != null && (biome == RaceBiome.Forest || alpine))
                     {
+                        int first = vertices.Count;
                         VisualBenchmark.AddFir(vertices, indices, colors, position - Vector3.up * 0.32f,
                             height, yaw * Mathf.Deg2Rad, foliage, trunk: true);
+                        if (_alpineFirs != null)
+                            for (int v = first; v < vertices.Count; v++)
+                                colors[v] *= Mathf.Lerp(.52f,1.32f,(vertices[v].y-position.y)/height);
                         var trunk = parent.gameObject.AddComponent<CapsuleCollider>();
                         trunk.center = position + Vector3.up * height * 0.36f;
                         trunk.height = height * 0.76f;

@@ -141,8 +141,7 @@ namespace JunkRace
             var bloom = _LookOverride.Add<UnityEngine.Rendering.Universal.Bloom>();
             bloom.intensity.Override(0.18f);
             bloom.threshold.Override(1.2f);
-            if (OpenWorldVisualPreview.Enabled)
-                OpenWorldVisualPreview.Apply(atmosphere, _DayNight, _LookOverride, bloom);
+            OpenWorldGraphics.Apply(atmosphere, _DayNight, _LookOverride, bloom);
             var look = gameObject.AddComponent<Volume>();
             look.isGlobal = true;
             look.priority = 100f;
@@ -218,7 +217,7 @@ namespace JunkRace
             _LoadingCamera = Camera.main;
             if (_LoadingCamera == null || !_LoadingCamera.isActiveAndEnabled)
                 throw new System.InvalidOperationException("Нет активной камеры мира.");
-            if (OpenWorldVisualPreview.Enabled) OpenWorldVisualPreview.EnablePostProcessing(_LoadingCamera);
+            OpenWorldGraphics.EnablePostProcessing(_LoadingCamera);
         }
 
         bool InitialNetworkStateApplied() => _Sync.InitialStateApplied && _Net != null && _Net.InitialStateApplied;

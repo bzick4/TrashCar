@@ -171,7 +171,7 @@ namespace JunkRace
                 choice ^= choice >> 16;
                 uint roll = choice % 100;
                 int variant = roll < 46 ? 0 : roll < 85 ? 1 : roll < 95 ? 2 : 3;
-                float gold = _LandscapeMatte == null ? 0 : Mathf.Max(patchWeight * 0.7f,
+                float gold = _LandscapeMatte == null ? 0 : Mathf.Max(.43f + patchWeight * .45f,
                     1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(7f, 29f, roadDist)));
                 AddGrassTuft(vertices, triangles, colors, uv0,
                     new Vector3(px, groundY - 0.015f, pz), yaw, heightScale, density, variant, dense, gold);

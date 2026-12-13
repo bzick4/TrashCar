@@ -7,6 +7,7 @@ namespace JunkRace
     public sealed partial class VisualBenchmark
     {
         MeshCollider groundCollider;
+        Material soil;
         internal static readonly Color Meadow = new(0.39f, 0.41f, 0.17f);
         internal static readonly Color Ochre = new(0.72f, 0.43f, 0.11f);
         internal static readonly Color Earth = new(0.57f, 0.33f, 0.20f);
@@ -69,6 +70,7 @@ namespace JunkRace
                 0f,1f,2f,3f,4f,5f,6f,7f,9f,12f,16f,21f,27f,33f,40f,48f,57f,68f,80f,93f,108f,126f,
                 148f,170f,198f,230f,270f,315f,370f,440f };
             var verts = new List<Vector3>();
+            var roadCoordinates = new List<Vector2>();
             var colors = new List<Color>();
             var tris = new List<int>();
             int rows = 0;
@@ -80,6 +82,7 @@ namespace JunkRace
                     // Dense samples along the shore keep the beach from stair-stepping.
                     float x = RoadX(z) + offset;
                     float height = GroundHeight(x, z);
+                    roadCoordinates.Add(new Vector2(offset, RoadHalfWidth(z)));
                     verts.Add(new Vector3(x, height, z));
                     colors.Add(GroundColor(x, z, height));
                     if (rows == 0 || i == 0) continue;
@@ -89,9 +92,54 @@ namespace JunkRace
                 }
                 rows++;
             }
-            var ground = MeshNode("Долина и грунтовая дорога", BuildMesh(verts, tris, colors), landscape, solid: true);
+            var mesh = BuildMesh(verts, tris, colors);
+            mesh.SetUVs(0, roadCoordinates);
+            reliefSurfaces.Add(mesh);
+            soil = Alpine(Surface.Soil);
+            // Share the lake footprint with its wet-sand mask.
+            soil.SetVector("_LandscapeSurface", new Vector4((int)Surface.Soil, LakeX, LakeZ, LakeLevel));
+            soil.SetTextureScale("_BaseMap", new Vector2(1f / LakeRadiusX, 1f / LakeRadiusZ));
+            var ground = MeshNode("Долина и грунтовая дорога", mesh, soil, solid: true);
             groundCollider = ground.GetComponent<MeshCollider>();
+            BuildHorizon(verts, lateral.Count);
             Physics.SyncTransforms();
+        }
+
+        // Continue the visible surface beyond the physical terrain, sharing its
+        // boundary exactly. This skirt never participates in placement or physics.
+        void BuildHorizon(List<Vector3> ground, int columns)
+        {
+            var points = new List<Vector3>();
+            var indices = new List<int>();
+            var colors = new List<Color>();
+            var uv = new List<Vector2>();
+            const int width = 17;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                int first = side < 0 ? 0 : columns - 1;
+                for (int row = first; row < ground.Count; row += columns)
+                {
+                    Vector3 edge = ground[row];
+                    for (int j = 0; j < width; j++)
+                    {
+                        float x = edge.x + side * j * 16f;
+                        float rise = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(395, 570, Mathf.Abs(x)));
+                        float y = GroundHeight(x, edge.z) + rise * (42 + 24 * MeadowNoise(x, edge.z));
+                        points.Add(j == 0 ? edge : new Vector3(x, y, edge.z));
+                        colors.Add(GroundColor(x, edge.z, y) * (1 - .3f * rise));
+                        uv.Add(new Vector2(x - RoadX(edge.z), RoadHalfWidth(edge.z)));
+                        if (j == 0 || row == first) continue;
+                        int d = points.Count - 1, c = d - 1, b = d - width, a = b - 1;
+                        if (side < 0) { (a, b) = (b, a); (c, d) = (d, c); }
+                        indices.Add(a); indices.Add(c); indices.Add(b);
+                        indices.Add(b); indices.Add(c); indices.Add(d);
+                    }
+                }
+            }
+            var mesh = BuildMesh(points, indices, colors);
+            mesh.SetUVs(0, uv);
+            reliefSurfaces.Add(mesh);
+            MeshNode("Дальние склоны", mesh, soil).shadowCastingMode = ShadowCastingMode.Off;
         }
 
         float SurfaceHeight(float x, float z)
@@ -105,15 +153,14 @@ namespace JunkRace
         static Color GroundColor(float x, float z, float height)
         {
             float zone = MeadowNoise(x, z);
-            float sunGrass = Mathf.Clamp01(zone * 0.78f + 0.42f * Mathf.Exp(-Mathf.Max(z, 0f) / 185f));
-            var grass = Color.Lerp(Meadow, Ochre, sunGrass);
-            float d = Mathf.Abs(x - RoadX(z));
-            float width = RoadHalfWidth(z);
-            float edge = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(width - 0.45f, width + 1.7f, d));
-            float rut = Mathf.Exp(-Mathf.Pow((d - width * 0.38f) * 1.9f, 2f));
-            var road = Color.Lerp(Earth * 0.91f, Earth * 1.09f, zone) * (1f - rut * 0.12f);
-            if (LakeField(x,z) < 1.12f && height < LakeLevel + 1.3f) grass = Color.Lerp(new Color(0.61f, 0.52f, 0.36f), grass, 0.36f);
-            return Color.Lerp(road, grass, edge);
+            float distance = Mathf.Abs(x - RoadX(z)) - RoadHalfWidth(z);
+            float dry = Mathf.Exp(-Mathf.Abs(distance) / 11f - Mathf.Max(0f, z) / 130f);
+            Color meadow = Color.Lerp(new Color(0.104f, 0.153f, 0.038f),
+                new Color(0.43f, 0.337f, 0.072f), Mathf.Clamp01(zone * 1.47f - 0.26f));
+            Color grass = Color.Lerp(meadow, new Color(0.66f, 0.32f, 0.056f), dry);
+            if (LakeField(x,z) < 1.12f && height < LakeLevel + 1.3f)
+                grass = Color.Lerp(new Color(0.61f, 0.52f, 0.36f), grass, 0.36f);
+            return grass;
         }
 
         internal static void ConfigureWater(Material water)
@@ -127,17 +174,25 @@ namespace JunkRace
             water.SetFloat("_ShoreDepth", 0.36f);
         }
 
+        const float LakeX = -126f, LakeZ = 193f, LakeRadiusX = 102f, LakeRadiusZ = 81f;
+
         void BuildLake()
         {
-            var water = Own(new Material(waterShader) { name = "Benchmark · still blue lake" });
-            ConfigureWater(water);
+            Shader lake = alpineShader.GetDependency("Lake");
+            var water = Own(new Material(lake ? lake : waterShader) { name = "Benchmark · still blue lake" });
+            if (lake)
+            {
+                water.SetTexture("_Grain", landscape.GetTexture("_Grain"));
+                water.SetVector("_Basin", new Vector4(LakeX, LakeZ, 1f / LakeRadiusX, 1f / LakeRadiusZ));
+            }
+            else ConfigureWater(water);
             const int sections = 100;
-            var points = new List<Vector3> { new Vector3(-126f, LakeLevel, 193f) };
+            var points = new List<Vector3> { new Vector3(LakeX, LakeLevel, LakeZ) };
             var triangles = new List<int>();
             for (int i = 0; i < sections; i++)
             {
                 float angle = i * Mathf.PI * 2f / sections;
-                points.Add(new Vector3(-126f + Mathf.Cos(angle) * 102f, LakeLevel, 193f + Mathf.Sin(angle) * 81f));
+                points.Add(new Vector3(LakeX + Mathf.Cos(angle) * LakeRadiusX, LakeLevel, LakeZ + Mathf.Sin(angle) * LakeRadiusZ));
                 triangles.Add(0);
                 triangles.Add((i + 1) % sections + 1);
                 triangles.Add(i + 1);
@@ -161,8 +216,19 @@ namespace JunkRace
             }
         }
 
-        void Mountain(string label, float x, float z, float rx, float rz, float top, int seed, bool snowy) =>
-            MeshNode(label, MakeMountain(x, z, rx, rz, top, seed, snowy), landscape);
+        void Mountain(string label, float x, float z, float rx, float rz, float top, int seed, bool snowy)
+        {
+            var mesh = MakeMountain(x, z, rx, rz, top, seed, snowy);
+            // Only the test scene uses the elevation mask. Shared geometry stays intact.
+            var points = mesh.vertices;
+            var mask = new Vector2[points.Length];
+            for (int i = 0; i < points.Length; i++)
+                mask[i] = new Vector2((points[i].y - (snowy ? 21f : 27f)) / top, snowy ? 2f : 1f);
+            mesh.uv = mask;
+            if (snowy) mesh.uv2 = new Vector2[points.Length];
+            else reliefSurfaces.Add(mesh);
+            MeshNode(label, mesh, landscape).shadowCastingMode = ShadowCastingMode.Off;
+        }
 
         internal static Mesh MakeMountain(float x, float z, float rx, float rz, float top, int seed,
             bool snowy, System.Func<float, float, float> ground = null)
@@ -237,7 +303,16 @@ namespace JunkRace
                     AddFace(verts, triangles, colors, c, b, d, foot);
                 }
             }
-            return BuildMesh(verts, triangles, colors);
+            var mountain = BuildMesh(verts, triangles, colors);
+            if (world)
+            {
+                // Store height per peak before several ranges are batched together.
+                var mask = new Vector2[verts.Count];
+                for (int i = 0; i < mask.Length; i++)
+                    mask[i] = new Vector2((verts[i].y - baseY) / Mathf.Max(1f, top), snowy ? 2f : 1f);
+                mountain.uv = mask;
+            }
+            return mountain;
 
             void Face(int a, int b, int c)
             {
@@ -271,8 +346,12 @@ namespace JunkRace
             }
         }
 
-        void BuildCliff() =>
-            MeshNode("Высокая правая скальная стена", MakeCliffMesh(GroundHeight), landscape, solid: true);
+        void BuildCliff()
+        {
+            var cliff = MakeCliffMesh(GroundHeight);
+            reliefSurfaces.Add(cliff);
+            MeshNode("Высокая правая скальная стена", cliff, Alpine(Surface.Granite), solid: true);
+        }
 
         internal static Mesh MakeCliffMesh(System.Func<float, float, float> ground, int seed = 734, Color? stone = null)
         {

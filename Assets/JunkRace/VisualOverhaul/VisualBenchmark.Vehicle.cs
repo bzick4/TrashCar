@@ -14,16 +14,31 @@ namespace JunkRace
                 new Vector3(2.02f, 0.87f, 2.90f), Quaternion.identity, longestAxisForward: true);
             if (body != null && enamel != null)
             {
-                var ceramic = Own(new Material(landscapeShader) { name = "Benchmark · enamel and wear" });
-                ceramic.SetFloat("_Enamel", 1f);
-                ceramic.SetTexture("_DetailMap", enamel);
                 var oxide = Matte(new Color(0.42f, 0.24f, 0.12f), "Benchmark · exposed iron");
-                foreach (var renderer in body.GetComponentsInChildren<Renderer>(true))
+                var ceramic = Alpine(Surface.Enamel);
+                ceramic.SetTexture("_BaseMap", enamel);
+                foreach (var renderer in body.GetComponentsInChildren<MeshRenderer>(true))
                 {
+                    var filter = renderer.GetComponent<MeshFilter>();
+                    if (!filter || !filter.sharedMesh || !filter.sharedMesh.isReadable) continue;
+                    // Bake metre-scale paint coordinates on this instance only.
+                    var copy = Own(Instantiate(filter.sharedMesh));
+                    var toCar = car.worldToLocalMatrix * filter.transform.localToWorldMatrix;
+                    var points = copy.vertices;
+                    var paint = new Vector2[points.Length];
+                    for (int j = 0; j < points.Length; j++)
+                    {
+                        var v = toCar.MultiplyPoint3x4(points[j]);
+                        paint[j] = new Vector2(v.x + Mathf.Clamp(v.x * 2f, -1f, 1f) * Mathf.Max(0f, v.z + 1.2f), v.y);
+                    }
+                    copy.uv = paint;
+                    filter.sharedMesh = copy;
                     var slots = renderer.sharedMaterials;
                     for (int i = 0; i < slots.Length; i++)
-                        if (renderer.name.Contains("oxide")) slots[i] = oxide;
-                        else if (i == 0 || slots[i].name.Contains("Enamel")) slots[i] = ceramic;
+                    {
+                        string label = slots[i].name.ToLowerInvariant();
+                        slots[i] = label.Contains("oxide") ? oxide : label.Contains("steel") ? metal : ceramic;
+                    }
                     renderer.sharedMaterials = slots;
                 }
             }
@@ -160,7 +175,12 @@ namespace JunkRace
                         matte = Matte(source.HasProperty("_BaseColor") || source.HasProperty("_Color") ? source.color : Color.white,
                             source.name + " · benchmark");
                         matte.mainTexture = source.mainTexture;
-                        if (prefab == pine) matte.color *= new Color(0.53f, 0.57f, 0.40f);
+                        if (prefab == pine)
+                        {
+                            // Warm up the saturated green in the pine palette texture.
+                            matte.color *= new Color(0.66f, 0.44f, 0.33f);
+                            matte.SetFloat("_NoiseStrength", 0.045f);
+                        }
                         matteCopies.Add(source, matte);
                     }
                     materials[i] = matte;

@@ -96,12 +96,12 @@ namespace JunkRace
             if (solid.vertices.Count > 0)
             {
                 var mesh = solid.Mesh();
-                var node = ChunkLandscape(parent, mesh, "Скальные выступы");
+                var node = ChunkLandscape(parent, mesh, "Скальные выступы", _alpineRock);
                 node.AddComponent<MeshCollider>().sharedMesh = mesh;
             }
             if (loose.vertices.Count > 0)
             {
-                var node = ChunkLandscape(parent, loose.Mesh(), "Каменная осыпь");
+                var node = ChunkLandscape(parent, loose.Mesh(), "Каменная осыпь", _alpineRock);
                 node.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
                 if (_SmallDecorLayer >= 0) node.layer = _SmallDecorLayer;
             }

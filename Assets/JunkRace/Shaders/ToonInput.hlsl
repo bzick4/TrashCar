@@ -22,6 +22,8 @@ CBUFFER_START(UnityPerMaterial)
     half _NoiseStrength;
     float4 _LandscapeSurface;
     half _ObjectFinish;
+    float4 _PartCenter;
+    float4 _PartScale;
 CBUFFER_END
 
 #endif

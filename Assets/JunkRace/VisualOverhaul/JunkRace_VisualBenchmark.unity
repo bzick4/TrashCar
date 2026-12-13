@@ -179,6 +179,7 @@ MonoBehaviour:
   pine: {fileID: 467623581086349252, guid: 1898d5c64d48b4f6db8ddda8b89a33d2, type: 3}
   boulder: {fileID: 3046390880031369020, guid: 3a8129923073b4b6b8666fa678fa94f4, type: 3}
   landscapeShader: {fileID: 4800000, guid: 178b11d0c96e4dc8b74b2be0b0f372ab, type: 3}
+  alpineShader: {fileID: 4800000, guid: 8ae5c4520ea34964b09f3de795ac5bd2, type: 3}
   waterShader: {fileID: 4800000, guid: 8acf72647361d4f75932e39e669418aa, type: 3}
   skyShader: {fileID: 4800000, guid: 08c3bae5e46ca439e844e2efd71c7b6d, type: 3}
   toonShader: {fileID: 4800000, guid: 3805d05efa3124386b1c820f759f22db, type: 3}

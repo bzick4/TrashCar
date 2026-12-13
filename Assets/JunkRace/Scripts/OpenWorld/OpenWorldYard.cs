@@ -50,6 +50,7 @@ namespace JunkRace
             for (int i = 0; i < _DiscoveryTargets.Length; i++)
                 _DiscoveryTargets[i] = island.GroundPoint(island.Layout.RegionalYard(i)) + Vector3.up * 2.6f;
             var parts = yard.GetComponentsInChildren<Part>(true);
+            island.DressParts(parts);
             for (int i = 0; i < parts.Length; i++)
             {
                 var part = parts[i];

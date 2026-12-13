@@ -247,9 +247,9 @@ namespace JunkRace
 
         internal void ApplyBenchmarkHaze()
         {
-            startDistance = 115f;
-            halfDistance = 980f;
-            maxOpacity = 0.67f;
+            startDistance = 42f;
+            halfDistance = 840f;
+            maxOpacity = 0.78f;
             baseHeight = 12f;
             heightFalloff = 0.0017f;
             heightStrength = 0.32f;

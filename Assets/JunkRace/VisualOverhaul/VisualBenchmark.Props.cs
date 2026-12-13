@@ -6,10 +6,19 @@ namespace JunkRace
 {
     public sealed partial class VisualBenchmark
     {
-        void BuildVegetation()
+        void BuildVegetation(AlpineRelief relief)
         {
             var rng = new System.Random(862);
+            // The benchmark sun is fixed. Bake the distant tree shadows once instead
+            // of keeping the entire forest in the realtime shadow cascades.
+            const int size = 1024;
+            var shade = new byte[size * size];
+            Vector3 light = RenderSettings.sun.transform.forward;
+            Vector2 direction = new Vector2(light.x, light.z) / Mathf.Max(0.1f, -light.y);
             var trees = Node("Хвойные группы и валуны", transform);
+            var nearPoints = new List<Vector3>();
+            var nearIndices = new List<int>();
+            var nearColors = new List<Color>();
             var vertices = new List<Vector3>();
             var indices = new List<int>();
             var colors = new List<Color>();
@@ -24,10 +33,22 @@ namespace JunkRace
                     noise < 0.38f || rng.NextDouble() > noise * 0.93f) continue;
                 float height = Mathf.Lerp(3.6f, 11f, (float)rng.NextDouble());
                 var at = new Vector3(px, h - 0.35f, pz);
+                ShadeTree(px, pz, height);
                 if (pz < 96f && Mathf.Abs(px) < 74f && pine != null)
-                    FitModel(pine, trees, at, new Vector3(height * 0.46f, height, height * 0.46f),
-                        Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f), groundPivot: true);
-                else AddFir(vertices, indices, colors, at, height, (float)rng.NextDouble() * Mathf.PI * 2, rng);
+                    AddNearFir(at, height, (float)rng.NextDouble() * Mathf.PI * 2);
+                else
+                {
+                    int first = vertices.Count;
+                    AddFir(vertices, indices, colors, at, height, (float)rng.NextDouble() * Mathf.PI * 2, rng, trunk: pz < 270f);
+                    // Sky reaches the crown more easily than the lower branches.
+                    Vector2 shadeAtRoot = relief.Shade(at);
+                    float exposure = 1 - .26f * shadeAtRoot.x - .35f * shadeAtRoot.y;
+                    for (int v = first; v < vertices.Count; v++)
+                    {
+                        float level = Mathf.Clamp01((vertices[v].y - at.y) / height);
+                        colors[v] *= exposure * Mathf.Lerp(.48f, 1.32f, level);
+                    }
+                }
             }
             if (pine != null)
             {
@@ -51,13 +72,89 @@ namespace JunkRace
                     PlaceRock(RoadX(z) + (i % 2 == 0 ? offset : -offset), z, Mathf.Lerp(0.55f, 3.1f, (float)rng.NextDouble()));
                 }
             }
-            MeshNode("Дальние хвойные леса", BuildMesh(vertices, indices, colors), landscape).shadowCastingMode = ShadowCastingMode.Off;
-            BuildGrassAndGravel(rng);
+            if (nearPoints.Count > 0)
+                MeshNode("Ближняя хвоя", BuildMesh(nearPoints, nearIndices, nearColors), landscape);
+            MeshNode("Дальние хвойные леса", BuildMesh(vertices, indices, colors), Alpine(Surface.Firs)).shadowCastingMode = ShadowCastingMode.Off;
+            var canopy = Own(new Texture2D(size, size, TextureFormat.R8, true, true)
+            {
+                name = "Medium · pine shadows", wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Trilinear
+            });
+            canopy.SetPixelData(shade, 0);
+            canopy.Apply(true, true);
+            soil.SetTexture("_Canopy", canopy);
+            BuildGrassAndGravel(rng, relief);
 
-            void PlacePine(float x, float z, float height) =>
-                FitModel(pine, trees, new Vector3(x, SurfaceHeight(x, z), z),
-                    new Vector3(height * 0.47f, height, height * 0.47f),
-                    Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f), groundPivot: true);
+            // One texel per metre. The taper follows the tree silhouette, with
+            // extra occlusion at the base to anchor even the tiniest distant pines.
+            void ShadeTree(float x, float z, float height)
+            {
+                var root = new Vector2(x + size * .5f, z + 64f);
+                var axis = direction * height;
+                float lengthSquared = Mathf.Max(.01f, axis.sqrMagnitude);
+                float width = height * .25f + .8f;
+                int x0 = Mathf.Max(0, Mathf.FloorToInt(root.x + Mathf.Min(axis.x, 0) - width));
+                int x1 = Mathf.Min(size - 1, Mathf.CeilToInt(root.x + Mathf.Max(axis.x, 0) + width));
+                int y0 = Mathf.Max(0, Mathf.FloorToInt(root.y + Mathf.Min(axis.y, 0) - width));
+                int y1 = Mathf.Min(size - 1, Mathf.CeilToInt(root.y + Mathf.Max(axis.y, 0) + width));
+                for (int j = y0; j <= y1; j++)
+                for (int i = x0; i <= x1; i++)
+                {
+                    Vector2 delta = new Vector2(i + .5f, j + .5f) - root;
+                    float t = Mathf.Clamp01(Vector2.Dot(delta, axis) / lengthSquared);
+                    float radius = width * (1f - .74f * t);
+                    float density = 1f - (delta - axis * t).sqrMagnitude / (radius * radius);
+                    int index = j * size + i;
+                    if (density > 0) shade[index] = (byte)Mathf.Max(shade[index], density * 255f);
+                }
+            }
+
+            void PlacePine(float x, float z, float height)
+            {
+                ShadeTree(x, z, height);
+                AddNearFir(new Vector3(x, SurfaceHeight(x, z), z), height, (float)rng.NextDouble() * Mathf.PI * 2);
+            }
+
+            // Use the original height, yaw and root. Shape variation comes from
+            // the yaw itself so the world random sequence remains unchanged.
+            void AddNearFir(Vector3 foot, float height, float yaw)
+            {
+                Vector3 Point(float a, float r, float y) => foot +
+                    new Vector3(Mathf.Cos(a) * r, y, Mathf.Sin(a) * r) * height;
+                var bark = new Color(.115f, .052f, .023f);
+                for (int j = 0; j < 7; j++)
+                {
+                    float a = yaw + j * Mathf.PI * 2 / 7, b = a + Mathf.PI * 2 / 7;
+                    Vector3 u = Point(a,.039f,-.035f), v = Point(b,.039f,-.035f);
+                    Vector3 top = Point(a,.021f,.54f), end = Point(b,.021f,.54f);
+                    AddFace(nearPoints,nearIndices,nearColors,u,top,v,bark);
+                    AddFace(nearPoints,nearIndices,nearColors,v,top,end,bark);
+                }
+                var needle = Color.Lerp(new Color(.071f,.097f,.035f),new Color(.164f,.193f,.051f),
+                    .5f + .5f * Mathf.Sin(yaw * 3));
+                for (int tier = 0; tier < 4; tier++)
+                {
+                    float r = .232f - tier * .046f;
+                    float y = .21f + tier * .181f;
+                    float tip = tier == 3 ? 1 : y + .41f - tier * .023f;
+                    Vector3 peak = Point(yaw + tier, .014f, tip);
+                    Vector3 Rim(int j)
+                    {
+                        float a = yaw + tier * .89f + j * Mathf.PI / 5;
+                        float reach = j % 2 == 0 ? 1.02f : .76f;
+                        return Point(a, r * (reach + .075f * Mathf.Sin(a * 3)),
+                            y + .023f * Mathf.Sin(a * 2) + (j % 2) * .037f);
+                    }
+                    for (int j = 0; j < 10; j++)
+                    {
+                        Vector3 u = Rim(j), v = Rim((j+1)%10);
+                        Color leaves = needle * (.84f + tier * .113f);
+                        AddFace(nearPoints, nearIndices, nearColors, u, peak, v, leaves);
+                        nearColors[^2] = leaves * 1.26f;
+                        AddFace(nearPoints, nearIndices, nearColors, u, v, Point(0,0,y+.027f), needle * .43f);
+                    }
+                }
+            }
 
             void PlaceRock(float x, float z, float size)
             {
@@ -112,11 +209,12 @@ namespace JunkRace
             }
         }
 
-        void BuildGrassAndGravel(System.Random rng)
+        void BuildGrassAndGravel(System.Random rng, AlpineRelief relief)
         {
             var verts = new List<Vector3>();
             var tris = new List<int>();
             var colors = new List<Color>();
+            var uv = new List<Vector2>();
             for (int i = 0; i < 9700; i++)
             {
                 float z = Mathf.Lerp(-9f, 208f, Mathf.Pow((float)rng.NextDouble(), 1.52f));
@@ -131,17 +229,33 @@ namespace JunkRace
                     (float)rng.NextDouble());
                 float height = Mathf.Lerp(0.12f, 0.52f, (float)rng.NextDouble());
                 float angle = (float)rng.NextDouble() * Mathf.PI * 2f;
-                for (int blade = 0; blade < 3; blade++)
+                // Cross two cutouts at the existing tuft root. No extra scene
+                // objects or random samples, so gravel and trees stay in place.
+                Vector2 occlusion = relief.Shade(at);
+                float dryness = GroundColor(x, z, y).r;
+                float brightness = Mathf.Lerp(.88f, 1.29f, color.r) * (1 - occlusion.x * .26f - occlusion.y * .38f);
+                var tint = new Color(brightness, Mathf.SmoothStep(.45f, 1f, dryness * 1.7f), 0, (i % 3) / 3f);
+                for (int plane = 0; plane < 2; plane++)
                 {
-                    float a = angle + blade * Mathf.PI * 0.33f;
-                    Vector3 cross = new(Mathf.Cos(a), 0f, Mathf.Sin(a));
-                    Vector3 lean = Vector3.Cross(Vector3.up, cross) * (0.08f + blade * 0.025f);
-                    Vector3 left = at - cross * 0.044f, right = at + cross * 0.044f;
-                    Vector3 tip = at + lean + Vector3.up * (height * (0.79f + blade * 0.13f));
-                    AddFace(verts, tris, colors, left, tip, right, color);
+                    float a = angle + plane * Mathf.PI * .5f;
+                    Vector3 halfWidth = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * (height * .83f);
+                    Vector3 up = Vector3.up * (height * 1.13f);
+                    int start = verts.Count;
+                    verts.Add(at - halfWidth); verts.Add(at - halfWidth + up);
+                    verts.Add(at + halfWidth + up); verts.Add(at + halfWidth);
+                    uv.Add(Vector2.zero); uv.Add(Vector2.up); uv.Add(Vector2.one); uv.Add(Vector2.right);
+                    for (int j = 0; j < 4; j++) colors.Add(tint);
+                    tris.Add(start); tris.Add(start + 1); tris.Add(start + 2);
+                    tris.Add(start); tris.Add(start + 2); tris.Add(start + 3);
                 }
             }
-            MeshNode("Золотистая трава", BuildMesh(verts, tris, colors), landscape).shadowCastingMode = ShadowCastingMode.Off;
+            var grassShader = Resources.Load<Shader>("Environment/MeadowGrass");
+            var grassAtlas = Resources.Load<Texture2D>("Environment/GrassTuft");
+            var grass = Own(new Material(grassShader) { name = "Medium · dry meadow", mainTexture = grassAtlas });
+            grass.SetVector("_GrassFadeRange", new Vector4(58f, 98f, 0, 0));
+            var tufts = BuildMesh(verts, tris, colors);
+            tufts.SetUVs(0, uv);
+            MeshNode("Золотистая трава", tufts, grass).shadowCastingMode = ShadowCastingMode.Off;
 
             verts.Clear();
             tris.Clear();
@@ -196,6 +310,8 @@ namespace JunkRace
 
         static void AddCloudLobe(Vector3 center, Vector3 scale, List<Vector3> verts, List<int> tris, List<Color> colors)
         {
+            int first = verts.Count;
+            Vector3 toSun = -RenderSettings.sun.transform.forward;
             Vector3 Point(int row, int i)
             {
                 float p = -Mathf.PI * 0.5f + Mathf.PI * row / 5f;
@@ -210,9 +326,19 @@ namespace JunkRace
                 var b = Point(row + 1, i);
                 var c = Point(row, i + 1);
                 var d = Point(row + 1, i + 1);
-                var color = Color.Lerp(new Color(0.74f, 0.69f, 0.70f), new Color(1.05f, 0.84f, 0.66f), row / 4f);
-                AddFace(verts, tris, colors, a, b, c, color);
-                AddFace(verts, tris, colors, c, b, d, color);
+                AddFace(verts, tris, colors, a, b, c, Color.white);
+                AddFace(verts, tris, colors, c, b, d, Color.white);
+            }
+            for (int i = first; i < verts.Count; i++) colors[i] = Tint(verts[i]);
+
+            // Interpolate across shared corners. Keep a cool, flat underside.
+            Color Tint(Vector3 point)
+            {
+                Vector3 offset = point - center;
+                Vector3 normal = new Vector3(offset.x / scale.x, offset.y / scale.y, offset.z / scale.z);
+                float side = Vector3.Dot(normal, toSun);
+                float light = Mathf.SmoothStep(0, 1, .26f + .58f * side + .47f * normal.y);
+                return Color.Lerp(new Color(.56f, .565f, .78f), new Color(1.74f, 1.11f, .765f), light);
             }
         }
 

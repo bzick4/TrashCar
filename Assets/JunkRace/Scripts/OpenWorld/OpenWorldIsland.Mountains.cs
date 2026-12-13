@@ -39,7 +39,7 @@ namespace JunkRace
                 go.transform.SetParent(root, false);
                 go.AddComponent<MeshFilter>().sharedMesh = Own(mesh);
                 var renderer = go.AddComponent<MeshRenderer>();
-                renderer.sharedMaterial = material;
+                renderer.sharedMaterial = _alpinePeaks != null ? _alpinePeaks : material;
                 if (solid)
                 {
                     go.AddComponent<MeshCollider>().sharedMesh = mesh;

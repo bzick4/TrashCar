@@ -24,6 +24,8 @@ Shader "JunkRace/Meadow Grass"
                 float4 _GrassFadeRange;
             CBUFFER_END
             float4 _GrassVehicles[4];
+            float4 _JR_IslandUV;
+            float4 _JR_AtmoNight;
             struct Attributes { float4 positionOS : POSITION; float2 uv : TEXCOORD0; half4 tint : COLOR; };
             struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; half4 tint : COLOR; float2 fadeFog : TEXCOORD1; };
 
@@ -63,6 +65,12 @@ Shader "JunkRace/Meadow Grass"
                 // benchmark grass palette while shaded parts retain the blade texture.
                 half3 gold = lerp(half3(0.64, 0.46, 0.13), half3(0.94, 0.61, 0.17), input.uv.y);
                 half3 blade = lerp(tuft.rgb, gold * (0.42 + tuft.g), input.tint.g);
+                if (_JR_IslandUV.x > 0)
+                {
+                    half3 olive = half3(.24,.274,.075) * (.48 + tuft.g);
+                    blade = lerp(olive, gold * (.42 + tuft.g),input.tint.g);
+                    light *= lerp(1,.4,_JR_AtmoNight.x);
+                }
                 return half4(MixFog(blade * input.tint.r * lerp(0.74, 1.1, input.uv.y) * light, input.fadeFog.y), 1);
             }
             ENDHLSL
