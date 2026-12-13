@@ -15,13 +15,17 @@ MonoBehaviour:
   hullDisplayName: "\u0412\u0430\u043D\u043D\u0430"
   vehicleClass: 0
   chassisModel: bathtub_buggy
-  wheelFrontLeft: {x: -0.7285, y: 0.18999985, z: 0.77756524}
-  wheelFrontRight: {x: 0.7285, y: 0.18999985, z: 0.77756524}
-  wheelRearLeft: {x: -0.7285, y: 0.18999985, z: -0.77756524}
-  wheelRearRight: {x: 0.7285, y: 0.18999985, z: -0.77756524}
+  extraPerSide: 0
+  extraPerEnd: 0
+  powerFront: {x: 0, y: 0.24299985, z: 1.9375652}
+  powerRear: {x: 0, y: 0.24299985, z: -1.9375652}
+  wheelFrontLeft: {x: -0.9373, y: 0.18999985, z: 1.9375652}
+  wheelFrontRight: {x: 0.9373, y: 0.18999985, z: 1.9375652}
+  wheelRearLeft: {x: -0.9373, y: 0.18999985, z: -1.9375652}
+  wheelRearRight: {x: 0.9373, y: 0.18999985, z: -1.9375652}
   wheelMiddleLeft: {x: 0, y: 0, z: 0}
   wheelMiddleRight: {x: 0, y: 0, z: 0}
   bodyOffset: {x: 0, y: 0.4917273, z: 0}
   bodyEuler: {x: 0, y: 0, z: 0}
-  colliderCenter: {x: 0, y: 0.25586358, z: 0}
-  colliderSize: {x: 1.5500001, y: 0.27172744, z: 2.0462244}
+  colliderCenter: {x: 0, y: 0.25586355, z: -0.000000030501315}
+  colliderSize: {x: 2.0396001, y: 0.27172786, z: 4.2061296}

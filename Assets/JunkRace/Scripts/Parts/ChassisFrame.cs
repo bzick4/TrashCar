@@ -8,7 +8,7 @@ namespace JunkRace
     /// точек колёс. Поднеси к совместимому корпусу и подтверди: корпус защёлкивается в Body,
     /// рама принимает конфигурацию (FBX шасси, позиции колёс, коллайдер).
     ///
-    /// Рама — корень машины (Vehicle). Колёса крепятся только к раме; моторы, руль и кресла —
+    /// Рама — корень машины (Vehicle). Колёса и дополнительные моторы крепятся к раме, руль и кресла —
     /// к штатным точкам корпуса. Визуал меняется подменой FBX в контейнере configVisuals —
     /// код установки от модели не зависит.
     /// </summary>
@@ -34,6 +34,36 @@ namespace JunkRace
 
         public override SlotType NativeSlot => SlotType.Body;
         public override bool WorksInBody => true;
+
+        AttachPoint frontPower, rearPower;
+
+        protected override void Awake()
+        {
+            // Добавляем в конец до кеширования Points, сохраняя сетевые индексы старых точек.
+            frontPower = PowerMount("AP_FramePowerFront", "Перед рамы · мотор / ускоритель");
+            rearPower = PowerMount("AP_FramePowerRear", "Зад рамы · мотор / ускоритель");
+            base.Awake();
+        }
+
+        AttachPoint PowerMount(string key, string title)
+        {
+            var node = transform.Find(key);
+            if (node == null)
+            {
+                node = new GameObject(key).transform;
+                node.SetParent(transform, false);
+            }
+            node.gameObject.SetActive(false);
+            if (!node.TryGetComponent(out AttachPoint ap)) ap = node.gameObject.AddComponent<AttachPoint>();
+            ap.ConfigureFramePowerMount(title);
+            return ap;
+        }
+
+        static void PlacePowerMount(AttachPoint ap, Vector3 anchor)
+        {
+            ap.transform.localPosition = anchor;
+            ap.gameObject.SetActive(true);
+        }
 
         void OnEnable() => registry.Add(this);
         void OnDisable() => registry.Remove(this);
@@ -154,6 +184,30 @@ namespace JunkRace
             InstalledBody = hull;
             active = cfg;
 
+            RememberCompact();
+            ShowConfigVisual(cfg);
+            RefreshDimensions();
+            TransferWheelsFrom(hull);
+        }
+
+        Vector3 compactCenter, compactSize;
+        readonly Dictionary<AttachPoint, Vector3> compactPoints = new();
+        MeshFilter extension;
+        Mesh railMesh;
+
+        void RememberCompact()
+        {
+            if (compactPoints.Count != 0) return;
+            if (box != null) { compactCenter = box.center; compactSize = box.size; }
+            foreach (var p in Points)
+                if (p != null && ChassisConfig.IsWheelPointName(p.name))
+                    compactPoints.Add(p, p.transform.localPosition);
+        }
+
+        public void RefreshDimensions()
+        {
+            var cfg = active;
+            if (cfg == null) return;
             // Позиции точек колёс из конфигурации; уже стоящие колёса едут с точками.
             // Средняя пара включается только если в конфиге задана (4 или 6 точек).
             foreach (var p in Points)
@@ -166,12 +220,46 @@ namespace JunkRace
             if (box != null)
             {
                 box.center = cfg.colliderCenter;
-                box.size = cfg.colliderSize;
+                box.size = cfg.ExpandedSize;
             }
 
-            TransferWheelsFrom(hull);
-            ShowConfigVisual(cfg);
+            PlacePowerMount(frontPower, cfg.powerFront + Vector3.forward * cfg.extraPerEnd);
+            PlacePowerMount(rearPower, cfg.powerRear - Vector3.forward * cfg.extraPerEnd);
+            UpdateRails(cfg);
             Vehicle?.MarkMassDirty();
+        }
+
+        void UpdateRails(ChassisConfig cfg)
+        {
+            if (cfg.extraPerSide == 0 && cfg.extraPerEnd == 0 || chassisModelInstance == null)
+            {
+                if (extension != null) extension.gameObject.SetActive(false);
+                return;
+            }
+
+            if (extension == null)
+            {
+                extension = new GameObject("Лонжероны и выносные оси").AddComponent<MeshFilter>();
+                extension.transform.SetParent(transform, false);
+                extension.gameObject.AddComponent<MeshRenderer>();
+                railMesh = new Mesh { name = "Профиль рамы" };
+                extension.sharedMesh = railMesh;
+            }
+            extension.gameObject.SetActive(true);
+            var renderer = extension.GetComponent<MeshRenderer>();
+            foreach (var source in chassisModelInstance.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (source.sharedMaterial == null) continue;
+                renderer.sharedMaterial = source.sharedMaterial;
+                break;
+            }
+            ChassisRails.Build(railMesh, cfg);
+            if (OpenWorldIsland.Active) OpenWorldIsland.Active.FitRailHardware(extension.transform, cfg);
+        }
+
+        void OnDestroy()
+        {
+            if (railMesh != null) Destroy(railMesh);
         }
 
         public void OnBodyDetached(Part hull)
@@ -180,6 +268,12 @@ namespace JunkRace
             InstalledBody = null;
             active = null;
             ShowCompactVisual();
+            if (!frontPower.Occupied) frontPower.gameObject.SetActive(false);
+            if (!rearPower.Occupied) rearPower.gameObject.SetActive(false);
+            if (extension != null) extension.gameObject.SetActive(false);
+            if (box != null) { box.center = compactCenter; box.size = compactSize; }
+            foreach (var pair in compactPoints)
+                if (pair.Key != null) pair.Key.transform.localPosition = pair.Value;
             // Колёсные точки корпуса могли быть сняты — на раме всегда 4 угла.
             foreach (var p in Points)
                 if (p != null && ChassisConfig.IsWheelPointName(p.name))

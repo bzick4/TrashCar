@@ -15,13 +15,17 @@ MonoBehaviour:
   hullDisplayName: "\u0414\u0438\u0432\u0430\u043D"
   vehicleClass: 0
   chassisModel: sofa_kart
-  wheelFrontLeft: {x: -0.6237891, y: 0.18999994, z: 0.7714003}
-  wheelFrontRight: {x: 0.6237891, y: 0.18999994, z: 0.7714003}
-  wheelRearLeft: {x: -0.6237891, y: 0.18999994, z: -0.7714003}
-  wheelRearRight: {x: 0.6237891, y: 0.18999994, z: -0.7714003}
+  extraPerSide: 0
+  extraPerEnd: 0
+  powerFront: {x: 0, y: 0.24299994, z: 1.3314003}
+  powerRear: {x: 0, y: 0.24299994, z: -1.3314003}
+  wheelFrontLeft: {x: -0.8325891, y: 0.18999994, z: 1.3314003}
+  wheelFrontRight: {x: 0.8325891, y: 0.18999994, z: 1.3314003}
+  wheelRearLeft: {x: -0.8325891, y: 0.18999994, z: -1.3314003}
+  wheelRearRight: {x: 0.8325891, y: 0.18999994, z: -1.3314003}
   wheelMiddleLeft: {x: 0, y: 0, z: 0}
   wheelMiddleRight: {x: 0, y: 0, z: 0}
   bodyOffset: {x: 0, y: 0.7900001, z: 0}
   bodyEuler: {x: 0, y: 0, z: 0}
-  colliderCenter: {x: 0, y: 0.23500001, z: 0}
-  colliderSize: {x: 1.3272108, y: 0.23000015, z: 2.0300007}
+  colliderCenter: {x: 0, y: 0.49449992, z: -0.000000058948988}
+  colliderSize: {x: 1.8191782, y: 0.7490003, z: 2.9938004}

@@ -15,13 +15,17 @@ MonoBehaviour:
   hullDisplayName: "\u0414\u0432\u0435\u0440\u044C"
   vehicleClass: 1
   chassisModel: door_flatbed
-  wheelFrontLeft: {x: -0.655, y: 0.2660005, z: 1.2149999}
-  wheelFrontRight: {x: 0.655, y: 0.2660005, z: 1.2149999}
-  wheelRearLeft: {x: -0.69, y: 0.31199956, z: -1.2150002}
-  wheelRearRight: {x: 0.69, y: 0.31199956, z: -1.2150002}
+  extraPerSide: 0
+  extraPerEnd: 0
+  powerFront: {x: 0, y: 0.3190005, z: 1.7749999}
+  powerRear: {x: 0, y: 0.36499956, z: -1.7750001}
+  wheelFrontLeft: {x: -0.8638, y: 0.2660005, z: 1.7749999}
+  wheelFrontRight: {x: 0.8638, y: 0.2660005, z: 1.7749999}
+  wheelRearLeft: {x: -0.8988, y: 0.31199956, z: -1.7750001}
+  wheelRearRight: {x: 0.8988, y: 0.31199956, z: -1.7750001}
   wheelMiddleLeft: {x: 0, y: 0, z: 0}
   wheelMiddleRight: {x: 0, y: 0, z: 0}
   bodyOffset: {x: 0, y: 0.33000007, z: 0.15999988}
   bodyEuler: {x: 0, y: 0, z: 0}
-  colliderCenter: {x: -0.00020873547, y: 0.3373612, z: 0.07147992}
-  colliderSize: {x: 1.3776028, y: 0.345959, z: 2.9829597}
+  colliderCenter: {x: 0, y: 0.3373612, z: -0.00000015942587}
+  colliderSize: {x: 1.8971, y: 0.34595937, z: 3.8809998}

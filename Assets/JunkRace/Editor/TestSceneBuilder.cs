@@ -1678,7 +1678,7 @@ namespace JunkRace.EditorTools
                 // Точный масштаб 1: позиции точек конфигурации = пустые узлы FBX.
                 var inst = (GameObject)PrefabUtility.InstantiatePrefab(model, holder.transform);
                 inst.transform.localPosition = Vector3.zero;
-                inst.transform.localRotation = ChassisModelRotation(cfg.chassisModel) * model.transform.localRotation;
+                inst.transform.localRotation = model.transform.localRotation;
                 inst.transform.localScale = Vector3.one;
                 foreach (var c in inst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
                 foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
@@ -1755,25 +1755,6 @@ namespace JunkRace.EditorTools
                 }
                 cfg.hullDisplayName = specs[i].hull;
                 cfg.chassisModel = specs[i].model;
-                // Расстояние от дна кузова до его pivot в координатах DressHull.
-                float hullBottomToPivot = specs[i].file switch
-                {
-                    "bathtub_buggy" => 0.10f,
-                    "sofa_kart" => 0.44f,
-                    "cabinet_hauler" => WardrobeDepth,
-                    "flamingo_roadster" => 0.375f,
-                    "pallet_flat" => 0.20f,
-                    "table_flat" => 0.06f,
-                    "cart_frame_low" => 0.425f,
-                    "fishing_boat_chassis" => 0.55f,
-                    "construction_skip_chassis" => 0.55f,
-                    _ => 0f,
-                };
-                if (hullBottomToPivot > 0f)
-                {
-                    cfg.wheelFrontLeft = cfg.wheelFrontRight = Vector3.zero;
-                    cfg.wheelRearLeft = cfg.wheelRearRight = Vector3.zero;
-                }
                 CaptureWheelPointsFromFbx(cfg, $"Assets/Prefab/Car/Chassis/{specs[i].model}.fbx");
                 cfg.vehicleClass = specs[i].file switch
                 {
@@ -1781,37 +1762,12 @@ namespace JunkRace.EditorTools
                     "construction_skip_chassis" or "fishing_boat_chassis" => VehicleClass.Heavy,
                     _ => VehicleClass.Medium,
                 };
-                if (hullBottomToPivot > 0f)
-                    FitNewChassis(cfg, hullBottomToPivot, specs[i].file == "construction_skip_chassis");
                 EditorUtility.SetDirty(cfg);
                 result[i] = cfg;
             }
             AssetDatabase.SaveAssets();
             return result;
         }
-
-        static void FitNewChassis(ChassisConfig cfg, float hullBottomToPivot, bool sixWheels)
-        {
-            // Если FBX не содержит всех меток, опора корпуса и недостающие крепления
-            // считаются по границам уже ориентированной модели.
-            Vector3 center = cfg.colliderCenter;
-            Vector3 half = cfg.colliderSize * 0.5f;
-            cfg.bodyOffset = new Vector3(0f, center.y + half.y + hullBottomToPivot, 0f);
-            float x = half.x * 0.94f;
-            float y = Mathf.Min(center.y, center.y - half.y + 0.07f);
-            var front = new Vector3(x, y, center.z + half.z * 0.76f);
-            var rear = new Vector3(x, y, center.z - half.z * 0.76f);
-            if (cfg.wheelFrontRight == Vector3.zero) cfg.wheelFrontRight = front;
-            if (cfg.wheelRearRight == Vector3.zero) cfg.wheelRearRight = rear;
-            var mirror = new Vector3(-1f, 1f, 1f);
-            if (cfg.wheelFrontLeft == Vector3.zero) cfg.wheelFrontLeft = Vector3.Scale(cfg.wheelFrontRight, mirror);
-            if (cfg.wheelRearLeft == Vector3.zero) cfg.wheelRearLeft = Vector3.Scale(cfg.wheelRearRight, mirror);
-            cfg.wheelMiddleLeft = sixWheels ? new Vector3(-x, y, center.z) : Vector3.zero;
-            cfg.wheelMiddleRight = sixWheels ? new Vector3(x, y, center.z) : Vector3.zero;
-        }
-
-        static Quaternion ChassisModelRotation(string model) =>
-            model is "cabinet_hauler" or "sofa_kart" ? Quaternion.Euler(0f, 90f, 0f) : Quaternion.identity;
 
         /// <summary>Считать пустые узлы колёс и Body из FBX (координаты Unity после импорта).</summary>
         static void CaptureWheelPointsFromFbx(ChassisConfig cfg, string fbxPath)
@@ -1821,7 +1777,6 @@ namespace JunkRace.EditorTools
             var inst = Object.Instantiate(go);
             try
             {
-                inst.transform.rotation = ChassisModelRotation(cfg.chassisModel) * inst.transform.rotation;
                 // Имена узлов в новых FBX: "Wheel bracket Front L" и т.п. Собираем кандидатов,
                 // затем разбираем по именам, а безымянные («Wheel bracket.003») — по позиции.
                 var brackets = new List<Transform>();
@@ -1833,6 +1788,8 @@ namespace JunkRace.EditorTools
                     switch (bare)
                     {
                         case "Body": cfg.bodyOffset = local; break;
+                        case "FramePowerFront": cfg.powerFront = local; break;
+                        case "FramePowerRear": cfg.powerRear = local; break;
                         case "Wheel_FrontLeft": cfg.wheelFrontLeft = local; break;
                         case "Wheel_FrontRight": cfg.wheelFrontRight = local; break;
                         case "Wheel_RearLeft": cfg.wheelRearLeft = local; break;

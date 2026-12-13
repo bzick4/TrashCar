@@ -29,6 +29,7 @@ Shader "JunkRace/Toon"
 
         [HideInInspector] _PartGrain("Part grain", 2D) = "gray" {}
         [HideInInspector] _PartCenter("Part center", Vector) = (0,0,0,0)
+        [HideInInspector] _PartFinish("Part finish", Float) = 0
         [HideInInspector] _PartScale("Part scale", Vector) = (1,1,1,0)
         [HideInInspector] _ObjectFinish("Object finish", Float) = 0
         [HideInInspector] _LandscapeSurface("Landscape surface", Vector) = (0, 0, 0, 0)
@@ -188,8 +189,8 @@ Shader "JunkRace/Toon"
                 half noise = JR_Noise(np) * 0.65 + JR_Noise(np * 2.7 + 13.1) * 0.35;
                 albedo *= 1.0 + (noise - 0.5) * 2.0 * _NoiseStrength;
 
-                if (_ObjectFinish >= 3)
-                    albedo = PartPigment(input.positionOS, tex.rgb * _BaseColor.rgb);
+                if (_PartFinish > 0.5)
+                    albedo = PartPigment(input.positionOS, input.normalWS, tex.rgb * _BaseColor.rgb);
                 else if (surfaceType < 0.5 && landscape > 0.0)
                 {
                     half lightness = dot(albedo, half3(0.2126, 0.7152, 0.0722));

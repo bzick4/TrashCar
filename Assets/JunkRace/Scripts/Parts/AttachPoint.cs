@@ -57,7 +57,18 @@ namespace JunkRace
         void OnDisable() => All.Remove(this);
 
         /// <summary>Ставить можно что угодно куда угодно — как оно будет работать, решает слот.</summary>
-        public bool Accepts(Part part) => part != null;
+        public bool Accepts(Part part) => part != null && (!FramePowerMount ||
+            (Owner is ChassisFrame frame && frame.IsConfigured && (part is EnginePart || part is ThrusterPart)));
+
+        internal bool FramePowerMount { get; private set; }
+
+        internal void ConfigureFramePowerMount(string title)
+        {
+            // Side сохраняет и привод двигателя, и режим нитро у ускорителя.
+            slot = SlotType.Side;
+            label = title;
+            FramePowerMount = true;
+        }
 
         string DefaultLabel()
         {

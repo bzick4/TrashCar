@@ -500,6 +500,7 @@ namespace JunkRace
                 DestroyImmediate(sound);
                 if (src != null) DestroyImmediate(src);
             }
+            if (World.Net != null) World.Net.UnregisterVehicle(hullVehicle);
             DestroyImmediate(hullVehicle);
             if (hull.TryGetComponent(out Vehicle _))
             {
@@ -629,8 +630,6 @@ namespace JunkRace
         bool SettleOnModel(Part part, AttachPoint point, Part owner)
         {
             var frame = point.transform;
-            var hullPts = HullShape.Points(owner, frame);
-            if (hullPts.Count == 0) return false;
 
             bool any = false;
             Bounds b = default;
@@ -656,6 +655,13 @@ namespace JunkRace
             }
             if (!any) return false;
 
+            if (point.FramePowerMount)
+            {
+                part.transform.localPosition -= new Vector3(b.center.x, b.min.y, b.center.z);
+                return true;
+            }
+            var hullPts = HullShape.Points(owner, frame);
+            if (hullPts.Count == 0) return false;
             const float maxGap = 0.6f, maxSink = 0.35f, clearance = 0.005f;
             Vector3 axis = Vector3.down;
             float gap = 0f;
@@ -734,6 +740,16 @@ namespace JunkRace
             else
             {
                 rb.isKinematic = true;
+            }
+
+            // Обратная операция к ApplyInstallHull. Vehicle.Awake требует готовый Rigidbody
+            // и восстанавливает RootPart, Part.Vehicle и звук до события снятия.
+            if (mount != null && mount.Owner is ChassisFrame && mount.Slot == SlotType.Body)
+            {
+                SetSeat(transform.Find("Seat"));
+                var hullVehicle = part.gameObject.AddComponent<Vehicle>();
+                hullVehicle.SetSeat(part.transform.Find("Seat"));
+                if (World.Net != null) World.Net.RegisterVehicle(hullVehicle);
             }
 
             MarkMassDirty();

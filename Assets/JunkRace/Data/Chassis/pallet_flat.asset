@@ -15,13 +15,17 @@ MonoBehaviour:
   hullDisplayName: "\u041F\u0430\u043B\u043B\u0435\u0442"
   vehicleClass: 1
   chassisModel: pallet_frame
-  wheelFrontLeft: {x: -0.8224999, y: 0.1899999, z: 0.608}
-  wheelFrontRight: {x: 0.8224999, y: 0.1899999, z: 0.608}
-  wheelRearLeft: {x: -0.8224999, y: 0.1899999, z: -0.608}
-  wheelRearRight: {x: 0.8224999, y: 0.1899999, z: -0.608}
+  extraPerSide: 0
+  extraPerEnd: 0
+  powerFront: {x: 0, y: 0.2429999, z: 1.638}
+  powerRear: {x: 0, y: 0.2429999, z: -1.638}
+  wheelFrontLeft: {x: -1.0312998, y: 0.1899999, z: 1.638}
+  wheelFrontRight: {x: 1.0312998, y: 0.1899999, z: 1.638}
+  wheelRearLeft: {x: -1.0312998, y: 0.1899999, z: -1.638}
+  wheelRearRight: {x: 1.0312998, y: 0.1899999, z: -1.638}
   wheelMiddleLeft: {x: 0, y: 0, z: 0}
   wheelMiddleRight: {x: 0, y: 0, z: 0}
   bodyOffset: {x: 0, y: 0.48000008, z: 0}
   bodyEuler: {x: 0, y: 0, z: 0}
-  colliderCenter: {x: 0.00000011920929, y: 0.19999999, z: 0}
-  colliderSize: {x: 1.7499998, y: 0.16000019, z: 1.5999999}
+  colliderCenter: {x: 0, y: 0.19749995, z: -0.00000002354383}
+  colliderSize: {x: 2.2235997, y: 0.16500056, z: 3.6069999}

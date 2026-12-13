@@ -3,7 +3,12 @@ guid: d3f12c1779aa3494ab59f4cabd24f836
 ModelImporter:
   serializedVersion: 24200
   internalIDToNameTable: []
-  externalObjects: {}
+  externalObjects:
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: JR_FramePaint
+    second: {fileID: 2100000, guid: bea5e89d64eb04bce90a1172548db4f0, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0

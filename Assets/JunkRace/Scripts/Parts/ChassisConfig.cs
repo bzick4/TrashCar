@@ -19,7 +19,18 @@ namespace JunkRace
         [Tooltip("Имя FBX в Assets/Prefab/Car/Chassis без расширения.")]
         public string chassisModel = "bathtub_buggy";
 
-        [Header("Колёса (локальные, Unity)")]
+        [Header("Расширение рамы · метры")]
+        [Min(0), InspectorName("На каждую сторону"), Tooltip("Добавка слева и справа. Общая прибавка к колее вдвое больше.")]
+        public float extraPerSide;
+        [Min(0), InspectorName("Вперёд и назад"), Tooltip("Добавка с каждого торца. Средняя ось остаётся на месте.")]
+        public float extraPerEnd;
+
+        public Vector3 ExpandedSize => colliderSize + new Vector3(2 * extraPerSide, 0, 2 * extraPerEnd);
+
+        [Header("Крепления двигателя и ускорителя из FBX")]
+        public Vector3 powerFront, powerRear;
+
+        [Header("Исходные точки колёс из FBX")]
         public Vector3 wheelFrontLeft;
         public Vector3 wheelFrontRight;
         public Vector3 wheelRearLeft;
@@ -41,6 +52,16 @@ namespace JunkRace
             !string.IsNullOrEmpty(n) && n.StartsWith("AP_") ? n.Substring(3) : n;
 
         public Vector3 WheelLocal(string pointName)
+        {
+            var point = OriginalWheel(pointName);
+            if (point == Vector3.zero) return point;
+            return Extend(point, Bare(pointName).Contains("Middle"));
+        }
+
+        internal Vector3 Extend(Vector3 p, bool middle = false) =>
+            p + new Vector3(Mathf.Sign(p.x) * extraPerSide, 0, middle ? 0 : Mathf.Sign(p.z) * extraPerEnd);
+
+        Vector3 OriginalWheel(string pointName)
         {
             switch (Bare(pointName))
             {

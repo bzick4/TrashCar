@@ -15,13 +15,17 @@ MonoBehaviour:
   hullDisplayName: "\u0422\u0435\u043B\u0435\u0436\u043A\u0430"
   vehicleClass: 1
   chassisModel: cart_frame_low
-  wheelFrontLeft: {x: -0.317, y: 0.08100021, z: 0.63}
-  wheelFrontRight: {x: 0.317, y: 0.08100021, z: 0.63}
-  wheelRearLeft: {x: -0.447, y: 0.08099973, z: -0.64}
-  wheelRearRight: {x: 0.447, y: 0.08099973, z: -0.64}
+  extraPerSide: 0
+  extraPerEnd: 0
+  powerFront: {x: 0, y: 0.13400021, z: 1.19}
+  powerRear: {x: 0, y: 0.13399974, z: -1.2}
+  wheelFrontLeft: {x: -0.5258, y: 0.08100021, z: 1.19}
+  wheelFrontRight: {x: 0.5258, y: 0.08100021, z: 1.19}
+  wheelRearLeft: {x: -0.6558, y: 0.08099973, z: -1.2}
+  wheelRearRight: {x: 0.6558, y: 0.08099973, z: -1.2}
   wheelMiddleLeft: {x: 0, y: 0, z: 0}
   wheelMiddleRight: {x: 0, y: 0, z: 0}
   bodyOffset: {x: 0, y: 0.7319072, z: 0}
   bodyEuler: {x: 0, y: 0, z: 0}
-  colliderCenter: {x: 0, y: 0.18095344, z: 0.03999996}
-  colliderSize: {x: 1.106, y: 0.25190747, z: 1.74}
+  colliderCenter: {x: 0, y: 0.16395348, z: -0.0050000143}
+  colliderSize: {x: 1.3978028, y: 0.2859076, z: 2.6899998}

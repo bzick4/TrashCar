@@ -87,19 +87,31 @@ namespace JunkRace
             registered = true;
         }
 
+        internal void RegisterVehicle(Vehicle vehicle)
+        {
+            if (vehicles.Contains(vehicle)) return;
+            vehicles.Add(vehicle);
+            if (!IsServer) return;
+            vehicle.PartAttached += BroadcastAttach;
+            vehicle.PartDetached += BroadcastDetach;
+        }
+
+        internal void UnregisterVehicle(Vehicle vehicle)
+        {
+            vehicles.Remove(vehicle);
+            vehicle.PartAttached -= BroadcastAttach;
+            vehicle.PartDetached -= BroadcastDetach;
+        }
+
         void Start()
         {
             if (!enabled) return;
 
-            vehicles.AddRange(FindObjectsByType<Vehicle>(FindObjectsSortMode.None));
+            foreach (var vehicle in FindObjectsByType<Vehicle>(FindObjectsSortMode.None))
+                RegisterVehicle(vehicle);
 
             if (IsServer)
             {
-                foreach (var v in vehicles)
-                {
-                    v.PartAttached += BroadcastAttach;
-                    v.PartDetached += BroadcastDetach;
-                }
                 RaceTimer.Finished += BroadcastFinish;
                 RaceTimer.PhaseChanged += BroadcastPhase;
                 RaceTimer.BuildReadyChanged += BroadcastBuildReady;

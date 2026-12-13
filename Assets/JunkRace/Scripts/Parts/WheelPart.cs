@@ -31,6 +31,7 @@ namespace JunkRace
         [SerializeField] float paddle = 0.5f;
 
         [SerializeField] Transform visual;
+        internal Transform VisualRoot => visual;
         [Tooltip("Разворачивать модель с лицевой стороной +X наружу на обоих бортах.")]
         [SerializeField] bool faceOutward;
 
@@ -341,6 +342,7 @@ namespace JunkRace
             foreach (var mf in visual.GetComponentsInChildren<MeshFilter>(true))
             {
                 if (mf.sharedMesh == null) continue;
+                if (mf.sharedMesh.name.StartsWith("Fittings · ", System.StringComparison.Ordinal)) continue;
                 Matrix4x4 m = toLocal * mf.transform.localToWorldMatrix;
                 Bounds b = mf.sharedMesh.bounds;
                 for (int i = 0; i < 8; i++)

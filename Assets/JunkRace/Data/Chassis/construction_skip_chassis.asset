@@ -16,13 +16,17 @@ MonoBehaviour:
     \u043A\u043E\u0432\u0448"
   vehicleClass: 2
   chassisModel: construction_skip_chassis
-  wheelFrontLeft: {x: -0.75482, y: 0.08499951, z: 1.0677785}
-  wheelFrontRight: {x: 0.75482, y: 0.08499951, z: 1.0677785}
-  wheelRearLeft: {x: -0.75482, y: 0.08499951, z: -1.0677785}
-  wheelRearRight: {x: 0.75482, y: 0.08499951, z: -1.0677785}
-  wheelMiddleLeft: {x: -0.75482, y: 0.08499951, z: 0}
-  wheelMiddleRight: {x: 0.75482, y: 0.08499951, z: 0}
+  extraPerSide: 0
+  extraPerEnd: 0
+  powerFront: {x: 0, y: 0.1379995, z: 1.6277785}
+  powerRear: {x: 0, y: 0.1379995, z: -1.6277785}
+  wheelFrontLeft: {x: -0.96362, y: 0.08499951, z: 1.6277785}
+  wheelFrontRight: {x: 0.96362, y: 0.08499951, z: 1.6277785}
+  wheelRearLeft: {x: -0.96362, y: 0.08499951, z: -1.6277785}
+  wheelRearRight: {x: 0.96362, y: 0.08499951, z: -1.6277785}
+  wheelMiddleLeft: {x: -0.96362, y: 0.08499951, z: 0}
+  wheelMiddleRight: {x: 0.96362, y: 0.08499951, z: 0}
   bodyOffset: {x: 0, y: 0.74000037, z: 0}
   bodyEuler: {x: 0, y: 0, z: 0}
-  colliderCenter: {x: 0.000000059604645, y: 0.10249992, z: 0}
-  colliderSize: {x: 1.606, y: 0.17500082, z: 2.8099434}
+  colliderCenter: {x: 0, y: 0.15558057, z: -0.00000001854665}
+  colliderSize: {x: 2.08724, y: 0.3011625, z: 3.5555568}
